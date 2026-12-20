@@ -3,6 +3,7 @@ using ForgeMind.Application;
 using ForgeMind.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 
+const string analysisOperation = "discovery.analyze";
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddDbContext<FactoryDb>((services, options) =>
 {
@@ -10,11 +11,12 @@ builder.Services.AddDbContext<FactoryDb>((services, options) =>
     var connection = config.GetConnectionString("Factory");
     switch (config["Storage"] ?? "Sqlite")
     {
-        case "Sqlite": options.UseSqlite(connection ?? "Data Source=ForgeMind-A02.db"); break;
+        case "Sqlite": options.UseSqlite(connection ?? "Data Source=ForgeMind-A02-v2.db"); break;
         case "SqlServer": options.UseSqlServer(connection ?? throw new InvalidOperationException("Missing Factory connection")); break;
         default: throw new InvalidOperationException("Unknown storage");
     }
 });
+builder.Services.AddScoped<LocalOwner>();
 var app = builder.Build();
 using (var scope = app.Services.CreateScope())
 {
@@ -24,7 +26,9 @@ using (var scope = app.Services.CreateScope())
 
 // Local prototype only. Bind a configured credential to one stable owner.
 var users = app.Configuration.GetSection("LocalUsers").GetChildren()
-    .Where(u => u.Value is { Length: >= 32 }).ToArray();
+    .Where(u => u.Value is { Length: >= 32 } && Guid.TryParseExact(u.Key, "D", out var id)
+        && id != Guid.Empty && u.Key.Length == 36)
+    .Select(u => (Id: Guid.Parse(u.Key), Authorization: "Bearer " + u.Value)).ToArray();
 app.Use(async (context, next) =>
 {
     if (context.Connection.RemoteIpAddress is { } ip && !System.Net.IPAddress.IsLoopback(ip))
@@ -33,31 +37,29 @@ app.Use(async (context, next) =>
         return;
     }
     var authorization = context.Request.Headers.Authorization.ToString();
-    var owners = users.Where(u => authorization.Equals("Bearer " + u.Value, StringComparison.Ordinal)).Take(2).ToArray();
+    var owners = users.Where(u => authorization.Equals(u.Authorization, StringComparison.Ordinal)).Take(2).ToArray();
     if (owners.Length != 1)
     {
         context.Response.StatusCode = 401;
         return;
     }
-    context.User = new System.Security.Claims.ClaimsPrincipal(
-        new System.Security.Claims.ClaimsIdentity(
-            [new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Name, owners[0].Key)], "Local"));
+    context.RequestServices.GetRequiredService<LocalOwner>().Id = owners[0].Id;
     await next();
 });
 
-app.MapPost("/api/projects", async (CreateProject input, FactoryDb db, System.Security.Claims.ClaimsPrincipal user, CancellationToken ct) =>
+app.MapPost("/api/projects", async (CreateProject input, FactoryDb db, LocalOwner owner, CancellationToken ct) =>
 {
     if (string.IsNullOrWhiteSpace(input.Name)) return Results.BadRequest();
-    var project = new Project(Guid.NewGuid(), user.Identity!.Name!, input.Name.Trim());
+    var project = new Project(Guid.NewGuid(), owner.Id, input.Name.Trim());
     db.Projects.Add(project);
     await db.SaveChangesAsync(ct);
     return Results.Created($"/api/projects/{project.Id}", new { projectId = project.Id });
 });
 
-app.MapPost("/api/projects/{projectId:guid}/ideas", async (Guid projectId, RegisterIdea input, FactoryDb db, System.Security.Claims.ClaimsPrincipal user, CancellationToken ct) =>
+app.MapPost("/api/projects/{projectId:guid}/ideas", async (Guid projectId, RegisterIdea input, FactoryDb db, LocalOwner owner, CancellationToken ct) =>
 {
     if (!input.IsValid) return Results.BadRequest();
-    if (!await db.Projects.AnyAsync(p => p.Id == projectId && p.OwnerId == user.Identity!.Name, ct)) return Results.NotFound();
+    if (!await db.Projects.AnyAsync(p => p.Id == projectId && p.OwnerId == owner.Id, ct)) return Results.NotFound();
     var idea = new Idea(Guid.NewGuid(), projectId);
     var revision = new Revision(Guid.NewGuid(), projectId, idea.Id, input.Name!, input.Idea!);
     db.AddRange(idea, revision);
@@ -65,43 +67,48 @@ app.MapPost("/api/projects/{projectId:guid}/ideas", async (Guid projectId, Regis
     return Results.Created($"/api/ideas/{idea.Id}", new { ideaId = idea.Id, revisionId = revision.Id });
 });
 
-app.MapGet("/api/projects/{id:guid}", async (Guid id, FactoryDb db, System.Security.Claims.ClaimsPrincipal user, CancellationToken ct) =>
-    await db.Projects.AsNoTracking().SingleOrDefaultAsync(p => p.Id == id && p.OwnerId == user.Identity!.Name, ct) is { } project
+app.MapGet("/api/projects/{id:guid}", async (Guid id, FactoryDb db, LocalOwner owner, CancellationToken ct) =>
+    await db.Projects.AsNoTracking().SingleOrDefaultAsync(p => p.Id == id && p.OwnerId == owner.Id, ct) is { } project
         ? Results.Ok(new { projectId = project.Id, project.Name })
         : Results.NotFound());
 
-app.MapGet("/api/ideas/{id:guid}", async (Guid id, FactoryDb db, System.Security.Claims.ClaimsPrincipal user, CancellationToken ct) =>
+app.MapGet("/api/ideas/{id:guid}", async (Guid id, FactoryDb db, LocalOwner owner, CancellationToken ct) =>
 {
     // A01 has one initial revision per idea. A06 will track the current revision explicitly.
     var saved = await db.Revisions.AsNoTracking().SingleOrDefaultAsync(r => r.IdeaId == id &&
-        db.Projects.Any(p => p.Id == r.ProjectId && p.OwnerId == user.Identity!.Name), ct);
+        db.Projects.Any(p => p.Id == r.ProjectId && p.OwnerId == owner.Id), ct);
     return saved is null ? Results.NotFound() : Results.Ok(new
     {
         ideaId = saved.IdeaId, revisionId = saved.Id, saved.Name, idea = saved.Body
     });
 });
 
-app.MapPost("/api/ideas/{ideaId:guid}/analyses", async (Guid ideaId, RequestAnalysis input, HttpRequest request, FactoryDb db, System.Security.Claims.ClaimsPrincipal user, CancellationToken ct) =>
+app.MapPost("/api/ideas/{ideaId:guid}/analyses", async (Guid ideaId, RequestAnalysis input, HttpRequest request, FactoryDb db, LocalOwner owner, CancellationToken ct) =>
 {
-    if (!Guid.TryParse(request.Headers["Idempotency-Key"], out var key) || key == Guid.Empty || input.Provider != "Mock")
+    if (!Guid.TryParse(request.Headers["Idempotency-Key"], out var key) || key == Guid.Empty ||
+        input.RevisionId == Guid.Empty || string.IsNullOrWhiteSpace(input.Provider) ||
+        input.TeamEnabled is not bool teamEnabled)
         return Results.BadRequest();
     var revision = await db.Revisions.AsNoTracking().SingleOrDefaultAsync(r =>
         r.Id == input.RevisionId && r.IdeaId == ideaId &&
-        db.Projects.Any(p => p.Id == r.ProjectId && p.OwnerId == user.Identity!.Name), ct);
+        db.Projects.Any(p => p.Id == r.ProjectId && p.OwnerId == owner.Id), ct);
     if (revision is null)
         return Results.NotFound();
     Task<Analysis?> FindExisting() => db.Executions.AsNoTracking()
-        .SingleOrDefaultAsync(e => e.ProjectId == revision.ProjectId && e.RequestKey == key, ct);
+        .SingleOrDefaultAsync(e => e.OwnerId == owner.Id && e.ProjectId == revision.ProjectId &&
+            e.Operation == analysisOperation && e.RequestKey == key, ct);
 
     var job = await FindExisting();
     if (job is null)
     {
+        if (input.Provider != "Mock") return Results.BadRequest();
         var snapshot = System.Text.Json.JsonSerializer.Serialize(new
         {
             name = revision.Name, idea = revision.Body, template = "discovery-v1",
             tools = Array.Empty<string>(), maxAttempts = 2
         });
-        job = new Analysis(Guid.NewGuid(), revision.ProjectId, snapshot, input.RevisionId, key, input.Provider, input.TeamEnabled, DateTimeOffset.UtcNow, "QUEUED");
+        job = new Analysis(Guid.NewGuid(), owner.Id, revision.ProjectId, analysisOperation,
+            snapshot, input.RevisionId, key, input.Provider, teamEnabled, DateTimeOffset.UtcNow, "QUEUED");
         db.Add(job);
         try
         {
@@ -117,15 +124,21 @@ app.MapPost("/api/ideas/{ideaId:guid}/analyses", async (Guid ideaId, RequestAnal
             if (job is null) throw;
         }
     }
-    if (job.RevisionId != input.RevisionId || job.TeamEnabled != input.TeamEnabled) return Results.Conflict();
+    if (job.RevisionId != input.RevisionId || job.TeamEnabled != teamEnabled || job.Provider != input.Provider)
+        return Results.Conflict();
     return Results.Accepted($"/api/executions/{job.Id}", new { executionId = job.Id, job.RevisionId });
 });
 
-app.MapGet("/api/executions/{id:guid}", async (Guid id, FactoryDb db, System.Security.Claims.ClaimsPrincipal user, CancellationToken ct) =>
+app.MapGet("/api/executions/{id:guid}", async (Guid id, FactoryDb db, LocalOwner owner, CancellationToken ct) =>
     await db.Executions.AsNoTracking().SingleOrDefaultAsync(e => e.Id == id &&
-        db.Projects.Any(p => p.Id == e.ProjectId && p.OwnerId == user.Identity!.Name), ct) is { } job
+        db.Projects.Any(p => p.Id == e.ProjectId && p.OwnerId == owner.Id), ct) is { } job
         ? Results.Ok(new { executionId = job.Id, job.RevisionId, job.Status })
         : Results.NotFound());
 
 app.Run();
 public partial class Program { }
+
+internal sealed class LocalOwner
+{
+    public Guid Id { get; set; }
+}

@@ -1,8 +1,9 @@
 CREATE TABLE [Projects] (
     [Id] uniqueidentifier NOT NULL,
-    [OwnerId] nvarchar(max) NOT NULL,
+    [OwnerId] uniqueidentifier NOT NULL,
     [Name] nvarchar(max) NOT NULL,
-    CONSTRAINT [PK_Projects] PRIMARY KEY ([Id])
+    CONSTRAINT [PK_Projects] PRIMARY KEY ([Id]),
+    CONSTRAINT [AK_Projects_OwnerId_Id] UNIQUE ([OwnerId], [Id])
 );
 GO
 
@@ -32,7 +33,9 @@ GO
 
 CREATE TABLE [Executions] (
     [Id] uniqueidentifier NOT NULL,
+    [OwnerId] uniqueidentifier NOT NULL,
     [ProjectId] uniqueidentifier NOT NULL,
+    [Operation] nvarchar(64) NOT NULL,
     [InputJson] nvarchar(max) NOT NULL,
     [RevisionId] uniqueidentifier NOT NULL,
     [RequestKey] uniqueidentifier NOT NULL,
@@ -41,12 +44,13 @@ CREATE TABLE [Executions] (
     [CreatedUtc] datetimeoffset NOT NULL,
     [Status] nvarchar(max) NOT NULL,
     CONSTRAINT [PK_Executions] PRIMARY KEY ([Id]),
+    CONSTRAINT [FK_Executions_Projects_OwnerId_ProjectId] FOREIGN KEY ([OwnerId], [ProjectId]) REFERENCES [Projects] ([OwnerId], [Id]),
     CONSTRAINT [FK_Executions_Revisions_ProjectId_RevisionId] FOREIGN KEY ([ProjectId], [RevisionId]) REFERENCES [Revisions] ([ProjectId], [Id]) ON DELETE CASCADE
 );
 GO
 
 
-CREATE UNIQUE INDEX [IX_Executions_ProjectId_RequestKey] ON [Executions] ([ProjectId], [RequestKey]);
+CREATE UNIQUE INDEX [IX_Executions_OwnerId_ProjectId_Operation_RequestKey] ON [Executions] ([OwnerId], [ProjectId], [Operation], [RequestKey]);
 GO
 
 
@@ -56,6 +60,3 @@ GO
 
 CREATE INDEX [IX_Revisions_ProjectId_IdeaId] ON [Revisions] ([ProjectId], [IdeaId]);
 GO
-
-
-

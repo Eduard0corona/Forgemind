@@ -28,6 +28,8 @@ public sealed class DiscoveryTests : IDisposable
     FactoryDb LocalDb() => new(new DbContextOptionsBuilder<FactoryDb>()
         .UseSqlServer(sqlConnection).Options);
 
+    readonly Guid aliceId = Guid.NewGuid();
+    readonly Guid bobId = Guid.NewGuid();
     readonly string alice = Guid.NewGuid().ToString("N");
     readonly string bob = Guid.NewGuid().ToString("N");
     HttpClient Client(WebApplicationFactory<Program> host, string? token = null)
@@ -39,7 +41,7 @@ public sealed class DiscoveryTests : IDisposable
 
     WebApplicationFactory<Program> Host() => new WebApplicationFactory<Program>()
         .WithWebHostBuilder(b => b.UseSetting("Storage", sql ? "SqlServer" : "Sqlite")
-            .UseSetting("LocalUsers:alice", alice).UseSetting("LocalUsers:bob", bob)
+            .UseSetting($"LocalUsers:{aliceId:D}", alice).UseSetting($"LocalUsers:{bobId:D}", bob)
             .UseSetting("ConnectionStrings:Factory", sql ? sqlConnection : $"Data Source={file};Pooling=False"));
 
     static async Task<Guid> Project(HttpClient client)
@@ -290,6 +292,41 @@ public sealed class DiscoveryTests : IDisposable
         var entity = db.Model.FindEntityType(typeof(Analysis))!;
         Assert.Contains(entity.GetIndexes(), i => i.IsUnique &&
             i.Properties.Select(p => p.Name).SequenceEqual(new[] { "OwnerId", "ProjectId", "Operation", "RequestKey" }));
+    }
+
+    [Fact]
+    public async Task TextAliasesCannotActAsOwnerIds()
+    {
+        var tokens = new[] { Guid.NewGuid().ToString("N"), Guid.NewGuid().ToString("N") };
+        using var original = Host();
+        using var host = original.WithWebHostBuilder(b =>
+            b.UseSetting("LocalUsers:Jose", tokens[0]).UseSetting("LocalUsers:José", tokens[1]));
+        foreach (var token in tokens)
+        {
+            using var client = Client(host, token);
+            var result = await client.PostAsJsonAsync("/api/projects", new { name = "Test" });
+            Assert.Equal(HttpStatusCode.Unauthorized, result.StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task SameKeyInAnotherOperationDoesNotShadowAnalysis()
+    {
+        using var host = Host();
+        using var client = Client(host);
+        var project = await Project(client);
+        var idea = await SaveIdea(client, project, "Test");
+        var key = Guid.NewGuid();
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<FactoryDb>();
+        db.Executions.Add(new Analysis(Guid.NewGuid(), aliceId, project, "test.other", "{}",
+            idea.Revision, key, "Mock", false, DateTimeOffset.UtcNow, "QUEUED"));
+        await db.SaveChangesAsync();
+        client.DefaultRequestHeaders.Add("Idempotency-Key", key.ToString());
+        var accepted = await Analyze(client, idea);
+        Assert.Equal(HttpStatusCode.Accepted, accepted.StatusCode);
+        Assert.Equal(2, await db.Executions.CountAsync());
+        Assert.Equal(accepted.Headers.Location, (await Analyze(client, idea)).Headers.Location);
     }
 
     public void Dispose()
