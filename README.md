@@ -1,24 +1,23 @@
-# ForgeMind · A01
-Primera entrega técnica de SPEC-001 v0.2. Solo API local para una persona. La interfaz React y el ejecutor corresponden a tareas posteriores. Una ejecución en QUEUED es el resultado previsto.
+# ForgeMind · A02
 
-## Inicio con .NET 10
-Desde la carpeta de la solución, ejecutar en PowerShell
+API .NET 10 de descubrimiento, solo para pruebas locales. El trabajo se guarda en QUEUED. El Worker llega en A03. Ver [reglas de contribución](CONTRIBUTING.md).
+
+## Ejecución en PowerShell
+
+Desde la raíz de la solución, usar una consola local. El token de demostración solo se mantiene en la sesión. No pegarlo en GitHub.
 
     dotnet test ForgeMind.slnx -m:1
+    $env:LocalUsers__demo = [guid]::NewGuid().ToString("N")
     dotnet run --project src/ForgeMind.Api -- --urls http://127.0.0.1:5168
 
-En otra terminal, desde la misma carpeta
+Abrir la segunda consola desde la primera con `Start-Process powershell` después de definir el token y antes de ejecutar dotnet run. La segunda heredará la variable y podrá ejecutar `./demo.ps1`. Si la política del equipo impide scripts, realizar las llamadas con un cliente HTTP local y Authorization Bearer.
 
-    ./demo.ps1
+Cada clave de configuración LocalUsers identifica un propietario estable. Usar valores distintos de al menos 32 caracteres aleatorios. No reutilizar el nombre de un propietario para otra persona. La API rechaza credenciales ausentes o ambiguas con 401 y devuelve 404 para recursos de otro propietario. La autenticación local no es adecuada para un despliegue público. No exponer por proxy.
 
-Copiar la dirección de Location. Reiniciar la API y consultar esa URL para recuperar la misma ejecución. La configuración local crea ForgeMind.db con SQLite. Usar solo datos de prueba. No publicar en Azure ni exponer por proxy hasta implementar autenticación y aislamiento.
+## Datos de prueba
 
-## SQL Server
-En una base vacía de pruebas, aplicar infra/initial.sql una sola vez. Configurar las variables Storage=SqlServer y ConnectionStrings__Factory con acceso a esa base mediante el entorno, sin versionar secretos. El script proviene del modelo EF Core. No se validó con un servidor SQL en vivo.
+SQLite crea ForgeMind-A02.db sin modificar el archivo de A01. Para SQL Server aplicar infra/initial.sql en una base nueva y definir Storage=SqlServer y ConnectionStrings__Factory fuera del repositorio. No hay migración de datos desde A01. Conservar cualquier base anterior por separado.
 
-## Evidencia y límites
-AC-001 y AC-002 · las cinco pruebas iniciales fallaron con HTTP 404. Después de implementar el flujo pasaron las cinco con SQLite. El test de recuperación destruye el host y abre otro sobre el mismo archivo. La validación no invoca modelos. A02 queda pendiente para carreras entre solicitudes, alcance de clave por proyecto, identidad y permisos. El proveedor Mock es una selección registrada. Todavía no se genera contenido.
+La clave de idempotencia se reserva por proyecto y solicitud de análisis. Las revisiones pertenecen a un solo proyecto y los proyectos a un solo propietario. Una repetición idéntica recupera la ejecución. Otra revisión o cambio de TeamEnabled devuelve 409. La entrada de la cola fija los datos de esa revisión, cero herramientas y dos intentos como máximo. Verificar el consumo efectivo en A03.
 
-
-## Revisión de A01
-Ocho pruebas de integración en SQLite cubren el flujo inicial, la consulta de las URL de creación y dos carreras simultáneas con la misma clave dentro de una revisión. Los reintentos idénticos recuperan la ejecución original. Si cambia TeamEnabled la respuesta es 409. A02 ampliará el alcance de la clave y las pruebas a nivel de proyecto.
+La CI ejecuta las mismas pruebas en SQLite y SQL Server LocalDB. FORGEMIND_TEST_LOCALDB=1 selecciona una base de prueba temporal con nombre aleatorio por prueba, creada desde el modelo de EF Core y eliminada al terminar. No usa la conexión de la aplicación.

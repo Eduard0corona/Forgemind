@@ -15,6 +15,19 @@ namespace ForgeMind.Tests;
 public sealed class DiscoveryTests : IDisposable
 {
     readonly string file = Path.Combine(Path.GetTempPath(), $"fm-{Guid.NewGuid():N}.db");
+    readonly bool sql = Environment.GetEnvironmentVariable("FORGEMIND_TEST_LOCALDB") == "1";
+    readonly string sqlConnection = $@"Server=(localdb)\MSSQLLocalDB;Database=ForgeMind_Test_{Guid.NewGuid():N};Integrated Security=True;TrustServerCertificate=True;Pooling=False";
+
+    public DiscoveryTests()
+    {
+        if (!sql) return;
+        using var db = LocalDb();
+        db.Database.EnsureCreated();
+    }
+
+    FactoryDb LocalDb() => new(new DbContextOptionsBuilder<FactoryDb>()
+        .UseSqlServer(sqlConnection).Options);
+
     readonly string alice = Guid.NewGuid().ToString("N");
     readonly string bob = Guid.NewGuid().ToString("N");
     HttpClient Client(WebApplicationFactory<Program> host, string? token = null)
@@ -25,9 +38,9 @@ public sealed class DiscoveryTests : IDisposable
     }
 
     WebApplicationFactory<Program> Host() => new WebApplicationFactory<Program>()
-        .WithWebHostBuilder(b => b.UseSetting("Storage","Sqlite")
+        .WithWebHostBuilder(b => b.UseSetting("Storage", sql ? "SqlServer" : "Sqlite")
             .UseSetting("LocalUsers:alice", alice).UseSetting("LocalUsers:bob", bob)
-            .UseSetting("ConnectionStrings:Factory", $"Data Source={file};Pooling=False"));
+            .UseSetting("ConnectionStrings:Factory", sql ? sqlConnection : $"Data Source={file};Pooling=False"));
 
     static async Task<Guid> Project(HttpClient client)
     {
@@ -76,7 +89,7 @@ public sealed class DiscoveryTests : IDisposable
             location = accepted.Headers.Location!;
             Assert.Equal($"/api/executions/{execution}", location.ToString());
         }
-        Assert.True(File.Exists(file));
+        if (!sql) Assert.True(File.Exists(file));
         using var restarted = Host();
         using var second = Client(restarted);
         var state = await second.GetFromJsonAsync<JsonElement>(location);
@@ -219,7 +232,7 @@ public sealed class DiscoveryTests : IDisposable
         using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<FactoryDb>();
         var job = Assert.Single(db.Executions);
-        var snapshot = db.Entry(job).Property<string>("InputJson").CurrentValue;
+        var snapshot = job.InputJson;
         Assert.DoesNotContain("private-marker", snapshot);
         var input = JsonSerializer.Deserialize<JsonElement>(snapshot);
         Assert.Equal(text, input.GetProperty("idea").GetString());
@@ -227,6 +240,14 @@ public sealed class DiscoveryTests : IDisposable
         Assert.Equal(2, input.GetProperty("maxAttempts").GetInt32());
     }
 
-    public void Dispose() => File.Delete(file);
+    public void Dispose()
+    {
+        if (sql)
+        {
+            using var db = LocalDb();
+            db.Database.EnsureDeleted();
+        }
+        else File.Delete(file);
+    }
 }
 
