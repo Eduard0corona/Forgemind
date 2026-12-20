@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ForgeMind.Api/ForgeMind.Api.csproj" />
+    <Project Path="src/ForgeMind.Application/ForgeMind.Application.csproj" />
+    <Project Path="src/ForgeMind.Domain/ForgeMind.Domain.csproj" />
+    <Project Path="src/ForgeMind.Infrastructure/ForgeMind.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ForgeMind.Tests/ForgeMind.Tests.csproj" />
+  </Folder>
+</Solution>
