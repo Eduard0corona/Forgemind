@@ -19,3 +19,6 @@ En una base vacía de pruebas, aplicar infra/initial.sql una sola vez. Configura
 ## Evidencia y límites
 AC-001 y AC-002 · las cinco pruebas iniciales fallaron con HTTP 404. Después de implementar el flujo pasaron las cinco con SQLite. El test de recuperación destruye el host y abre otro sobre el mismo archivo. La validación no invoca modelos. A02 queda pendiente para carreras entre solicitudes, alcance de clave por proyecto, identidad y permisos. El proveedor Mock es una selección registrada. Todavía no se genera contenido.
 
+
+## Revisión de A01
+Ocho pruebas de integración en SQLite cubren el flujo inicial, la consulta de las URL de creación y dos carreras simultáneas con la misma clave dentro de una revisión. Los reintentos idénticos recuperan la ejecución original. Si cambia TeamEnabled la respuesta es 409. A02 ampliará el alcance de la clave y las pruebas a nivel de proyecto.

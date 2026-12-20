@@ -53,20 +53,50 @@ app.MapPost("/api/projects/{projectId:guid}/ideas", async (Guid projectId, Regis
     return Results.Created($"/api/ideas/{idea.Id}", new { ideaId = idea.Id, revisionId = revision.Id });
 });
 
+app.MapGet("/api/projects/{id:guid}", async (Guid id, FactoryDb db, CancellationToken ct) =>
+    await db.Projects.AsNoTracking().SingleOrDefaultAsync(p => p.Id == id, ct) is { } project
+        ? Results.Ok(new { projectId = project.Id, project.Name })
+        : Results.NotFound());
+
+app.MapGet("/api/ideas/{id:guid}", async (Guid id, FactoryDb db, CancellationToken ct) =>
+{
+    // A01 has one initial revision per idea. A06 will track the current revision explicitly.
+    var saved = await db.Revisions.AsNoTracking().SingleOrDefaultAsync(r => r.IdeaId == id, ct);
+    return saved is null ? Results.NotFound() : Results.Ok(new
+    {
+        ideaId = saved.IdeaId, revisionId = saved.Id, saved.Name, idea = saved.Body
+    });
+});
+
 app.MapPost("/api/ideas/{ideaId:guid}/analyses", async (Guid ideaId, RequestAnalysis input, HttpRequest request, FactoryDb db, CancellationToken ct) =>
 {
     if (!Guid.TryParse(request.Headers["Idempotency-Key"], out var key) || key == Guid.Empty || input.Provider != "Mock")
         return Results.BadRequest();
     if (!await db.Revisions.AnyAsync(r => r.Id == input.RevisionId && r.IdeaId == ideaId, ct))
         return Results.NotFound();
-    var job = await db.Executions.SingleOrDefaultAsync(e => e.RevisionId == input.RevisionId && e.RequestKey == key, ct);
+    Task<Analysis?> FindExisting() => db.Executions.AsNoTracking()
+        .SingleOrDefaultAsync(e => e.RevisionId == input.RevisionId && e.RequestKey == key, ct);
+
+    var job = await FindExisting();
     if (job is null)
     {
         job = new Analysis(Guid.NewGuid(), input.RevisionId, key, input.Provider, input.TeamEnabled, DateTimeOffset.UtcNow, "QUEUED");
         db.Add(job);
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is
+            Microsoft.Data.Sqlite.SqliteException { SqliteExtendedErrorCode: 2067 } or
+            Microsoft.Data.SqlClient.SqlException { Number: 2601 or 2627 })
+        {
+            // Another request may have committed the same key after our first read.
+            db.Entry(job).State = EntityState.Detached;
+            job = await FindExisting();
+            if (job is null) throw;
+        }
     }
-    else if (job.TeamEnabled != input.TeamEnabled) return Results.Conflict();
+    if (job.TeamEnabled != input.TeamEnabled) return Results.Conflict();
     return Results.Accepted($"/api/executions/{job.Id}", new { executionId = job.Id, job.RevisionId });
 });
 
