@@ -153,6 +153,7 @@ public sealed class DiscoveryTests : IDisposable
         Assert.Equal(differentPayload ? 1 : 0, replies.Count(r => r.StatusCode == HttpStatusCode.Conflict));
         using var scope = host.Services.CreateScope();
         var job = Assert.Single(scope.ServiceProvider.GetRequiredService<FactoryDb>().Executions);
+        Assert.Equal(differentPayload && replies[1].IsSuccessStatusCode, job.TeamEnabled);
         foreach (var reply in replies.Where(r => r.IsSuccessStatusCode))
             Assert.Equal($"/api/executions/{job.Id}", reply.Headers.Location!.ToString());
     }
@@ -238,6 +239,57 @@ public sealed class DiscoveryTests : IDisposable
         Assert.Equal(text, input.GetProperty("idea").GetString());
         Assert.Empty(input.GetProperty("tools").EnumerateArray());
         Assert.Equal(2, input.GetProperty("maxAttempts").GetInt32());
+    }
+
+    [Theory]
+    [InlineData("Other", true)]
+    [InlineData("Mock", false)]
+    public async Task ChangedPayloadConflictsAndPreservesWinner(string provider, bool teamEnabled)
+    {
+        using var host = Host();
+        using var client = Client(host);
+        var idea = await SaveIdea(client, await Project(client), "Original");
+        client.DefaultRequestHeaders.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        var initial = await Analyze(client, idea);
+        Assert.Equal(HttpStatusCode.Accepted, initial.StatusCode);
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<FactoryDb>();
+        var before = Assert.Single(db.Executions.AsNoTracking());
+        var changed = await client.PostAsJsonAsync(idea.Url + "/analyses",
+            new { revisionId = idea.Revision, provider, teamEnabled });
+        Assert.Equal(HttpStatusCode.Conflict, changed.StatusCode);
+        Assert.Equal(before, Assert.Single(db.Executions.AsNoTracking()));
+        Assert.Equal(initial.Headers.Location, (await Analyze(client, idea)).Headers.Location);
+    }
+
+    [Fact]
+    public async Task MissingTeamOrUnsupportedNewProviderDoesNotReserveKey()
+    {
+        using var host = Host();
+        using var client = Client(host);
+        var idea = await SaveIdea(client, await Project(client), "First");
+        client.DefaultRequestHeaders.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        var url = idea.Url + "/analyses";
+        var omitted = await client.PostAsJsonAsync(url, new { revisionId = idea.Revision, provider = "Mock" });
+        Assert.Equal(HttpStatusCode.BadRequest, omitted.StatusCode);
+        var invalid = await client.PostAsJsonAsync(url, new { revisionId = idea.Revision, provider = "Other", teamEnabled = false });
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        using var scope = host.Services.CreateScope();
+        Assert.Empty(scope.ServiceProvider.GetRequiredService<FactoryDb>().Executions);
+        Assert.Equal(HttpStatusCode.Accepted, (await Analyze(client, idea)).StatusCode);
+    }
+
+    [Fact]
+    public void SchemaUsesTypedOwnerAndOperationScope()
+    {
+        using var host = Host();
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<FactoryDb>();
+        var project = db.Model.FindEntityType(typeof(ForgeMind.Domain.Project))!;
+        Assert.Equal(typeof(Guid), project.FindProperty("OwnerId")!.ClrType);
+        var entity = db.Model.FindEntityType(typeof(Analysis))!;
+        Assert.Contains(entity.GetIndexes(), i => i.IsUnique &&
+            i.Properties.Select(p => p.Name).SequenceEqual(new[] { "OwnerId", "ProjectId", "Operation", "RequestKey" }));
     }
 
     public void Dispose()
