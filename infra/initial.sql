@@ -42,11 +42,54 @@ CREATE TABLE [Executions] (
     [Provider] nvarchar(max) NOT NULL,
     [TeamEnabled] bit NOT NULL,
     [CreatedUtc] datetimeoffset NOT NULL,
-    [Status] nvarchar(max) NOT NULL,
+    [Status] nvarchar(32) NOT NULL,
+    [LeaseToken] uniqueidentifier NULL,
+    [LeaseUntilMs] bigint NULL,
+    [AttemptCount] int NOT NULL,
+    [Reason] nvarchar(max) NULL,
+    [EnqueuedMs] bigint NOT NULL,
     CONSTRAINT [PK_Executions] PRIMARY KEY ([Id]),
+    CONSTRAINT [AK_Executions_Id_RevisionId] UNIQUE ([Id], [RevisionId]),
     CONSTRAINT [FK_Executions_Projects_OwnerId_ProjectId] FOREIGN KEY ([OwnerId], [ProjectId]) REFERENCES [Projects] ([OwnerId], [Id]),
     CONSTRAINT [FK_Executions_Revisions_ProjectId_RevisionId] FOREIGN KEY ([ProjectId], [RevisionId]) REFERENCES [Revisions] ([ProjectId], [Id]) ON DELETE CASCADE
 );
+GO
+
+
+CREATE TABLE [Artifacts] (
+    [Id] uniqueidentifier NOT NULL,
+    [ExecutionId] uniqueidentifier NOT NULL,
+    [RevisionId] uniqueidentifier NOT NULL,
+    [Markdown] nvarchar(max) NOT NULL,
+    [Origin] nvarchar(max) NOT NULL,
+    [DeclaredProvider] nvarchar(max) NOT NULL,
+    [Verdict] nvarchar(max) NOT NULL,
+    [Approval] nvarchar(max) NOT NULL,
+    [CreatedUtc] datetimeoffset NOT NULL,
+    CONSTRAINT [PK_Artifacts] PRIMARY KEY ([Id]),
+    CONSTRAINT [FK_Artifacts_Executions_ExecutionId_RevisionId] FOREIGN KEY ([ExecutionId], [RevisionId]) REFERENCES [Executions] ([Id], [RevisionId]) ON DELETE CASCADE
+);
+GO
+
+
+CREATE TABLE [Attempts] (
+    [ExecutionId] uniqueidentifier NOT NULL,
+    [Number] int NOT NULL,
+    [Stage] nvarchar(max) NOT NULL,
+    [StartedUtc] datetimeoffset NOT NULL,
+    [Response] nvarchar(max) NULL,
+    [ValidationErrors] nvarchar(max) NULL,
+    CONSTRAINT [PK_Attempts] PRIMARY KEY ([ExecutionId], [Number]),
+    CONSTRAINT [FK_Attempts_Executions_ExecutionId] FOREIGN KEY ([ExecutionId]) REFERENCES [Executions] ([Id]) ON DELETE CASCADE
+);
+GO
+
+
+CREATE UNIQUE INDEX [IX_Artifacts_ExecutionId] ON [Artifacts] ([ExecutionId]);
+GO
+
+
+CREATE INDEX [IX_Artifacts_ExecutionId_RevisionId] ON [Artifacts] ([ExecutionId], [RevisionId]);
 GO
 
 
@@ -55,6 +98,10 @@ GO
 
 
 CREATE INDEX [IX_Executions_ProjectId_RevisionId] ON [Executions] ([ProjectId], [RevisionId]);
+GO
+
+
+CREATE INDEX [IX_Executions_Status_EnqueuedMs] ON [Executions] ([Status], [EnqueuedMs]);
 GO
 
 

@@ -12,7 +12,7 @@ using ForgeMind.Domain;
 
 namespace ForgeMind.Tests;
 
-public sealed class DiscoveryTests : IDisposable
+public sealed partial class DiscoveryTests : IDisposable
 {
     readonly string file = Path.Combine(Path.GetTempPath(), $"fm-{Guid.NewGuid():N}.db");
     readonly bool sql = Environment.GetEnvironmentVariable("FORGEMIND_TEST_LOCALDB") == "1";
@@ -339,4 +339,3 @@ public sealed class DiscoveryTests : IDisposable
         else File.Delete(file);
     }
 }
-

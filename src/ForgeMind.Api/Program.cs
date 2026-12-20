@@ -11,7 +11,7 @@ builder.Services.AddDbContext<FactoryDb>((services, options) =>
     var connection = config.GetConnectionString("Factory");
     switch (config["Storage"] ?? "Sqlite")
     {
-        case "Sqlite": options.UseSqlite(connection ?? "Data Source=ForgeMind-A02-v2.db"); break;
+        case "Sqlite": options.UseSqlite(connection ?? "Data Source=ForgeMind-A03.db"); break;
         case "SqlServer": options.UseSqlServer(connection ?? throw new InvalidOperationException("Missing Factory connection")); break;
         default: throw new InvalidOperationException("Unknown storage");
     }
@@ -130,10 +130,23 @@ app.MapPost("/api/ideas/{ideaId:guid}/analyses", async (Guid ideaId, RequestAnal
 });
 
 app.MapGet("/api/executions/{id:guid}", async (Guid id, FactoryDb db, LocalOwner owner, CancellationToken ct) =>
-    await db.Executions.AsNoTracking().SingleOrDefaultAsync(e => e.Id == id &&
-        db.Projects.Any(p => p.Id == e.ProjectId && p.OwnerId == owner.Id), ct) is { } job
-        ? Results.Ok(new { executionId = job.Id, job.RevisionId, job.Status })
-        : Results.NotFound());
+{
+    var state = await db.Executions.Where(e => e.Id == id && e.OwnerId == owner.Id)
+        .Select(e => new
+        {
+            executionId = e.Id, e.RevisionId, e.Status, e.Reason, e.AttemptCount,
+            artifactId = db.Artifacts.Where(a => a.ExecutionId == e.Id).Select(a => (Guid?)a.Id).FirstOrDefault()
+        }).SingleOrDefaultAsync(ct);
+    return state is null ? Results.NotFound() : Results.Ok(state);
+});
+
+app.MapGet("/api/artifacts/{id:guid}", async (Guid id, FactoryDb db, LocalOwner owner, CancellationToken ct) =>
+{
+    var result = await db.Artifacts.AsNoTracking().SingleOrDefaultAsync(a => a.Id == id &&
+        db.Executions.Any(e => e.Id == a.ExecutionId && e.OwnerId == owner.Id), ct);
+    return result is null ? Results.NotFound() : Results.File(
+        System.Text.Encoding.UTF8.GetBytes(result.Markdown), "text/markdown", $"SIMULATED-{id}.md");
+});
 
 app.Run();
 public partial class Program { }
