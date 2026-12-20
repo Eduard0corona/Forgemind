@@ -4,6 +4,7 @@
     <Project Path="src/ForgeMind.Application/ForgeMind.Application.csproj" />
     <Project Path="src/ForgeMind.Domain/ForgeMind.Domain.csproj" />
     <Project Path="src/ForgeMind.Infrastructure/ForgeMind.Infrastructure.csproj" />
+    <Project Path="src/ForgeMind.Worker/ForgeMind.Worker.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/ForgeMind.Tests/ForgeMind.Tests.csproj" />
