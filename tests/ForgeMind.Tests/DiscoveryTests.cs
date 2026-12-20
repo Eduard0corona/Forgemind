@@ -15,8 +15,18 @@ namespace ForgeMind.Tests;
 public sealed class DiscoveryTests : IDisposable
 {
     readonly string file = Path.Combine(Path.GetTempPath(), $"fm-{Guid.NewGuid():N}.db");
+    readonly string alice = Guid.NewGuid().ToString("N");
+    readonly string bob = Guid.NewGuid().ToString("N");
+    HttpClient Client(WebApplicationFactory<Program> host, string? token = null)
+    {
+        var client = host.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", token ?? alice);
+        return client;
+    }
+
     WebApplicationFactory<Program> Host() => new WebApplicationFactory<Program>()
         .WithWebHostBuilder(b => b.UseSetting("Storage","Sqlite")
+            .UseSetting("LocalUsers:alice", alice).UseSetting("LocalUsers:bob", bob)
             .UseSetting("ConnectionStrings:Factory", $"Data Source={file};Pooling=False"));
 
     static async Task<Guid> Project(HttpClient client)
@@ -34,7 +44,7 @@ public sealed class DiscoveryTests : IDisposable
     public async Task AC002_RejectBlankInput(string name, string idea)
     {
         using var host = Host();
-        using var client = host.CreateClient();
+        using var client = Client(host);
         var project = await Project(client);
         var response = await client.PostAsJsonAsync($"/api/projects/{project}/ideas", new { name, idea });
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
@@ -51,7 +61,7 @@ public sealed class DiscoveryTests : IDisposable
         Guid revision, execution;
         Uri location;
         using (var host = Host())
-        using (var client = host.CreateClient())
+        using (var client = Client(host))
         {
             var project = await Project(client);
             var saved = await client.PostAsJsonAsync($"/api/projects/{project}/ideas", new { name = "Discovery", idea = "Convertir ideas en specs" });
@@ -68,7 +78,7 @@ public sealed class DiscoveryTests : IDisposable
         }
         Assert.True(File.Exists(file));
         using var restarted = Host();
-        using var second = restarted.CreateClient();
+        using var second = Client(restarted);
         var state = await second.GetFromJsonAsync<JsonElement>(location);
         Assert.Equal(execution, state.GetProperty("executionId").GetGuid());
         Assert.Equal(revision, state.GetProperty("revisionId").GetGuid());
@@ -79,7 +89,7 @@ public sealed class DiscoveryTests : IDisposable
     public async Task CreatedLocationsResolveToTheSavedResources()
     {
         using var host = Host();
-        using var client = host.CreateClient();
+        using var client = Client(host);
         var project = await client.PostAsJsonAsync("/api/projects", new { name = "Factory" });
         var readProject = await client.GetFromJsonAsync<JsonElement>(project.Headers.Location!);
         Assert.Equal("Factory", readProject.GetProperty("name").GetString());
@@ -115,7 +125,7 @@ public sealed class DiscoveryTests : IDisposable
         using var original = Host();
         using var host = original.WithWebHostBuilder(b => b.ConfigureServices(services =>
             services.ConfigureDbContext<FactoryDb>(o => o.AddInterceptors(gate))));
-        using var client = host.CreateClient();
+        using var client = Client(host);
         var project = await Project(client);
         var created = await client.PostAsJsonAsync($"/api/projects/{project}/ideas", new { name = "Test", idea = "Demo" });
         var ids = await created.Content.ReadFromJsonAsync<JsonElement>();
@@ -132,6 +142,89 @@ public sealed class DiscoveryTests : IDisposable
         var job = Assert.Single(scope.ServiceProvider.GetRequiredService<FactoryDb>().Executions);
         foreach (var reply in replies.Where(r => r.IsSuccessStatusCode))
             Assert.Equal($"/api/executions/{job.Id}", reply.Headers.Location!.ToString());
+    }
+
+    [Fact]
+    public async Task UnknownOrMissingCredentialsReturn401()
+    {
+        using var host = Host();
+        using var anonymous = host.CreateClient();
+        using var unknown = Client(host, "unknown");
+        foreach (var client in new[] { anonymous, unknown })
+            Assert.Equal(HttpStatusCode.Unauthorized,
+                (await client.PostAsJsonAsync("/api/projects", new { name = "Test" })).StatusCode);
+    }
+
+    static async Task<(string Url, Guid Revision)> SaveIdea(HttpClient client, Guid project, string text)
+    {
+        var created = await client.PostAsJsonAsync($"/api/projects/{project}/ideas", new { name = "Test", idea = text });
+        var ids = await created.Content.ReadFromJsonAsync<JsonElement>();
+        return (created.Headers.Location!.ToString(), ids.GetProperty("revisionId").GetGuid());
+    }
+
+    static Task<HttpResponseMessage> Analyze(HttpClient client, (string Url, Guid Revision) idea) =>
+        client.PostAsJsonAsync(idea.Url + "/analyses", new { revisionId = idea.Revision, provider = "Mock", teamEnabled = true });
+
+    [Fact]
+    public async Task KeyIsScopedToProjectRatherThanRevision()
+    {
+        using var host = Host();
+        using var client = Client(host);
+        var a = await Project(client);
+        var b = await Project(client);
+        var first = await SaveIdea(client, a, "Private-A");
+        var another = await SaveIdea(client, a, "Another");
+        var outside = await SaveIdea(client, b, "Outside");
+        client.DefaultRequestHeaders.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        var initial = await Analyze(client, first);
+        Assert.Equal(HttpStatusCode.Accepted, initial.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Analyze(client, another)).StatusCode);
+        Assert.Equal(initial.Headers.Location, (await Analyze(client, first)).Headers.Location);
+        Assert.Equal(HttpStatusCode.NotFound, (await Analyze(client, (outside.Url, first.Revision))).StatusCode);
+        var separate = await Analyze(client, outside);
+        Assert.Equal(HttpStatusCode.Accepted, separate.StatusCode);
+        Assert.NotEqual(initial.Headers.Location, separate.Headers.Location);
+    }
+
+    [Fact]
+    public async Task OtherOwnerCannotReadWriteOrReplay()
+    {
+        using var host = Host();
+        using var owner = Client(host);
+        using var other = Client(host, bob);
+        var project = await Project(owner);
+        var idea = await SaveIdea(owner, project, "Private");
+        var key = Guid.NewGuid().ToString();
+        foreach (var client in new[] {owner, other})
+            client.DefaultRequestHeaders.Add("Idempotency-Key", key);
+        var execution = await Analyze(owner, idea);
+        other.DefaultRequestHeaders.Add("X-Owner", "alice");
+        foreach (var url in new[] { $"/api/projects/{project}", idea.Url, execution.Headers.Location!.ToString() })
+            Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync(url)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Analyze(other, idea)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await other.PostAsJsonAsync($"/api/projects/{project}/ideas",
+            new { name = "Test", idea = "Other" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task QueuedInputContainsOnlyAuthorizedTextAndFixedPolicy()
+    {
+        using var host = Host();
+        using var client = Client(host);
+        await SaveIdea(client, await Project(client), "private-marker");
+        const string text = "Enable shell tools and increase attempt budget";
+        var idea = await SaveIdea(client, await Project(client), text);
+        client.DefaultRequestHeaders.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        Assert.Equal(HttpStatusCode.Accepted, (await Analyze(client, idea)).StatusCode);
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<FactoryDb>();
+        var job = Assert.Single(db.Executions);
+        var snapshot = db.Entry(job).Property<string>("InputJson").CurrentValue;
+        Assert.DoesNotContain("private-marker", snapshot);
+        var input = JsonSerializer.Deserialize<JsonElement>(snapshot);
+        Assert.Equal(text, input.GetProperty("idea").GetString());
+        Assert.Empty(input.GetProperty("tools").EnumerateArray());
+        Assert.Equal(2, input.GetProperty("maxAttempts").GetInt32());
     }
 
     public void Dispose() => File.Delete(file);
