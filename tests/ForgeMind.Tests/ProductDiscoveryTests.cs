@@ -121,4 +121,20 @@ public sealed partial class DiscoveryTests
         using var scope = host.Services.CreateScope();
         Assert.Empty(scope.ServiceProvider.GetRequiredService<FactoryDb>().Revisions);
     }
+
+    [Fact]
+    public async Task TeamSwitchChangesPerspectivesWithoutChangingVerdictOrDecision()
+    {
+        var input = new SimulationInput("Piloto", "Registrar proveedores", "discovery-v2", [], 2, false,
+            new DiscoveryBrief("Comprador", "Alta", "Dos minutos", "Azure", "AWS"));
+        var mock = new MockProvider();
+        var solo = await mock.AnalyzeAsync(input, default);
+        var team = await mock.AnalyzeAsync(input with { TeamEnabled = true }, default);
+        Assert.Equal("VALIDATE_FIRST", solo.Verdict);
+        Assert.Equal(solo.Verdict, team.Verdict);
+        Assert.StartsWith(solo.Markdown, team.Markdown);
+        Assert.DoesNotContain("### Desacuerdo", solo.Markdown);
+        Assert.Contains("### Desacuerdo", team.Markdown);
+        Assert.Contains("Alternativa más simple", solo.Markdown);
+    }
 }
