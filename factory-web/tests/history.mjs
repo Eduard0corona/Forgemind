@@ -129,6 +129,31 @@ try {
   check(rows[2].discovery.requiredCloud==='Azure','CR-015 la revisión guardada perdió la nube')
   check(await b.evaluate(()=>document.body.scrollWidth<=innerWidth),'Historial desbordado')
 
+  // The API accepts the analysis (202) but the refresh that follows fails: a second click must reuse the key.
+  const v4=rows[3].revisionId
+  const executionsOf=async()=>(await (await fetch(requests[0].url.replace(/analyses$/,'revisions'),
+    {headers:{Authorization:'Bearer '+token}})).json()).find(r=>r.revisionId===v4).executions
+  for(let i=0;i<100 && (await executionsOf()).some(j=>!['COMPLETED','FAILED','CANCELLED','BLOCKED'].includes(j.status));i++)
+    await wait(200)
+  await b.getByLabel('Equipo virtual').check()
+  await b.locator('fieldset:not([disabled])').waitFor()
+  await wait(2000)
+  const before=(await executionsOf()).length
+  let dropRefresh=false
+  await b.route('**/api/ideas/*/revisions',route=>{
+    if(dropRefresh && route.request().method()==='GET'){dropRefresh=false;return route.abort()}
+    return route.continue()
+  })
+  b.on('response',r=>{if(r.url().endsWith('/analyses') && r.status()===202) dropRefresh=true})
+  await analyze.click()
+  await b.getByRole('alert').waitFor()
+  await b.locator('fieldset:not([disabled])').waitFor()
+  await analyze.click()
+  await b.locator('fieldset:not([disabled])').waitFor()
+  await b.unroute('**/api/ideas/*/revisions')
+  check(requests[4]?.key===requests[3]?.key,'Recarga fallida: el reintento usó otra clave')
+  check((await executionsOf()).length===before+1,'Recarga fallida: se creó un análisis duplicado')
+
   // Delay the 201 while trying to navigate away.
   const d=await enter()
   await d.getByLabel('Nombre',{exact:true}).fill('Entrega')
