@@ -27,14 +27,14 @@ public sealed partial class DiscoveryTests
         public SimulationInput? Last;
         public TaskCompletionSource Entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource? Pause;
-        public async Task<string> AnalyzeAsync(SimulationInput input, CancellationToken ct)
+        public async Task<SimulationResult> AnalyzeAsync(SimulationInput input, CancellationToken ct)
         {
             Last = input;
             var call = Interlocked.Increment(ref Calls);
             Entered.TrySetResult();
             if (Pause is { } pause && call == 1) await pause.Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
-            if (Empty) return "";
-            return $"## Resultado de prueba\nRespuesta {call}";
+            if (Empty) return new("", "NOT_EVALUATED");
+            return new($"## Resultado de prueba\nRespuesta {call}", "NOT_EVALUATED");
         }
     }
 

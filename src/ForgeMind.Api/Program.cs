@@ -1,3 +1,4 @@
+using System.Text.Json;
 using ForgeMind.Domain;
 using ForgeMind.Application;
 using ForgeMind.Infrastructure;
@@ -11,7 +12,7 @@ builder.Services.AddDbContext<FactoryDb>((services, options) =>
     var connection = config.GetConnectionString("Factory");
     switch (config["Storage"] ?? "Sqlite")
     {
-        case "Sqlite": options.UseSqlite(connection ?? "Data Source=ForgeMind-A03.db"); break;
+        case "Sqlite": options.UseSqlite(connection ?? "Data Source=ForgeMind-A04.db"); break;
         case "SqlServer": options.UseSqlServer(connection ?? throw new InvalidOperationException("Missing Factory connection")); break;
         default: throw new InvalidOperationException("Unknown storage");
     }
@@ -61,7 +62,10 @@ app.MapPost("/api/projects/{projectId:guid}/ideas", async (Guid projectId, Regis
     if (!input.IsValid) return Results.BadRequest();
     if (!await db.Projects.AnyAsync(p => p.Id == projectId && p.OwnerId == owner.Id, ct)) return Results.NotFound();
     var idea = new Idea(Guid.NewGuid(), projectId);
-    var revision = new Revision(Guid.NewGuid(), projectId, idea.Id, input.Name!, input.Idea!);
+    var revision = new Revision(Guid.NewGuid(), projectId, idea.Id, input.Name!, input.Idea!)
+    {
+        DiscoveryJson = input.Discovery is null ? null : JsonSerializer.Serialize(input.Discovery, JsonSerializerOptions.Web)
+    };
     db.AddRange(idea, revision);
     await db.SaveChangesAsync(ct);
     return Results.Created($"/api/ideas/{idea.Id}", new { ideaId = idea.Id, revisionId = revision.Id });
@@ -79,7 +83,8 @@ app.MapGet("/api/ideas/{id:guid}", async (Guid id, FactoryDb db, LocalOwner owne
         db.Projects.Any(p => p.Id == r.ProjectId && p.OwnerId == owner.Id), ct);
     return saved is null ? Results.NotFound() : Results.Ok(new
     {
-        ideaId = saved.IdeaId, revisionId = saved.Id, saved.Name, idea = saved.Body
+        ideaId = saved.IdeaId, revisionId = saved.Id, saved.Name, idea = saved.Body,
+        discovery = ReadBrief(saved)
     });
 });
 
@@ -104,7 +109,8 @@ app.MapPost("/api/ideas/{ideaId:guid}/analyses", async (Guid ideaId, RequestAnal
         if (input.Provider != "Mock") return Results.BadRequest();
         var snapshot = System.Text.Json.JsonSerializer.Serialize(new
         {
-            name = revision.Name, idea = revision.Body, template = "discovery-v1",
+            name = revision.Name, idea = revision.Body, template = "discovery-v2",
+            discovery = ReadBrief(revision),
             tools = Array.Empty<string>(), maxAttempts = 2
         });
         job = new Analysis(Guid.NewGuid(), owner.Id, revision.ProjectId, analysisOperation,
@@ -135,6 +141,7 @@ app.MapGet("/api/executions/{id:guid}", async (Guid id, FactoryDb db, LocalOwner
         .Select(e => new
         {
             executionId = e.Id, e.RevisionId, e.Status, e.Reason, e.AttemptCount,
+            verdict = db.Artifacts.Where(a => a.ExecutionId == e.Id).Select(a => a.Verdict).FirstOrDefault(),
             artifactId = db.Artifacts.Where(a => a.ExecutionId == e.Id).Select(a => (Guid?)a.Id).FirstOrDefault()
         }).SingleOrDefaultAsync(ct);
     return state is null ? Results.NotFound() : Results.Ok(state);
@@ -149,6 +156,9 @@ app.MapGet("/api/artifacts/{id:guid}", async (Guid id, FactoryDb db, LocalOwner 
 });
 
 app.Run();
+
+static DiscoveryBrief? ReadBrief(Revision revision) => revision.DiscoveryJson is null ? null
+    : JsonSerializer.Deserialize<DiscoveryBrief>(revision.DiscoveryJson, JsonSerializerOptions.Web);
 public partial class Program { }
 
 internal sealed class LocalOwner

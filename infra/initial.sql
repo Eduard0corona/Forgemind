@@ -24,6 +24,7 @@ CREATE TABLE [Revisions] (
     [IdeaId] uniqueidentifier NOT NULL,
     [Name] nvarchar(max) NOT NULL,
     [Body] nvarchar(max) NOT NULL,
+    [DiscoveryJson] nvarchar(max) NULL,
     CONSTRAINT [PK_Revisions] PRIMARY KEY ([Id]),
     CONSTRAINT [AK_Revisions_ProjectId_Id] UNIQUE ([ProjectId], [Id]),
     CONSTRAINT [FK_Revisions_Ideas_ProjectId_IdeaId] FOREIGN KEY ([ProjectId], [IdeaId]) REFERENCES [Ideas] ([ProjectId], [Id]) ON DELETE CASCADE
@@ -77,6 +78,7 @@ CREATE TABLE [Attempts] (
     [Number] int NOT NULL,
     [Stage] nvarchar(max) NOT NULL,
     [StartedUtc] datetimeoffset NOT NULL,
+    [Verdict] nvarchar(max) NULL,
     [Response] nvarchar(max) NULL,
     [ValidationErrors] nvarchar(max) NULL,
     CONSTRAINT [PK_Attempts] PRIMARY KEY ([ExecutionId], [Number]),
