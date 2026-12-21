@@ -9,7 +9,9 @@ name: Claude Code Review
 # Dependabot y los forks se omiten porque no reciben secretos.
 #
 # Modelo: Sonnet por defecto. La etiqueta `review-profundo` cambia a Opus: al ponerla corre la revisión de nuevo (evento
-# labeled) y mientras siga puesta cada push se revisa con Opus. Cualquier otra etiqueta no hace nada.
+# labeled) y mientras siga puesta cada push se revisa con Opus. Cualquier otra etiqueta no revisa nada, pero GitHub igual
+# crea un run con el check `claude-review`: ese run no puede quedar omitido (contaría como aprobado y taparía un rojo), así
+# que en un borrador termina en rojo como siempre y en un PR listo repite el último veredicto real del mismo commit.
 on:
   pull_request:
     types: [opened, synchronize, ready_for_review, reopened, labeled]
@@ -321,10 +323,10 @@ jobs:
   claude-review:
     needs: review
     if: >-
-      !cancelled() &&
-      (github.event.action != 'labeled' || github.event.label.name == 'review-profundo') && (
+      !cancelled() && (
         needs.review.result != 'skipped' ||
-        (github.event.pull_request.draft == true &&
+        ((github.event.pull_request.draft == true ||
+          (github.event.action == 'labeled' && github.event.label.name != 'review-profundo')) &&
          github.event.pull_request.head.repo.full_name == github.repository &&
          github.actor != 'dependabot[bot]'))
     runs-on: ubuntu-latest
@@ -334,6 +336,8 @@ jobs:
       # El comentario de resumen.
       pull-requests: write
       issues: read
+      # Leer el veredicto anterior cuando el run es de una etiqueta ajena.
+      checks: read
 
     steps:
       # Un borrador no se revisa: el check termina en rojo para que un `claude-review` omitido (que cuenta como aprobado)
@@ -345,8 +349,28 @@ jobs:
           echo "::error::PR en borrador: la revisión de Claude no corre hasta marcarlo como listo (Ready). Este check queda en rojo a propósito."
           exit 1
 
+      # Etiqueta ajena en un PR listo: no hubo revisión en este run. El check repite la conclusión del último
+      # `claude-review` terminado (ni omitido ni cancelado) del mismo commit; sin ninguno, por ejemplo con la revisión
+      # aún en curso, queda en rojo hasta que esa revisión termine y lo reemplace. Los pasos siguientes no corren.
+      - name: Etiqueta ajena, conservar el veredicto
+        id: other-label
+        if: github.event.action == 'labeled' && github.event.label.name != 'review-profundo'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          conclusion=$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/check-runs?check_name=claude-review&per_page=100" \
+            --jq '[.check_runs[] | select(.status == "completed" and .conclusion != "skipped" and .conclusion != "cancelled")]
+                  | sort_by(.completed_at) | last | .conclusion // "none"')
+          echo "Último veredicto de claude-review en $HEAD_SHA: $conclusion"
+          if [ "$conclusion" != success ]; then
+            echo "::error::Este run es de una etiqueta que no revisa nada: repite el último veredicto de claude-review ($conclusion)."
+            exit 1
+          fi
+
       # Un área cuyo resultado nunca llegó (su job venció o falló antes de guardarlo) cuenta como fallida más abajo.
       - name: Download the areas' results
+        if: steps.other-label.conclusion == 'skipped'
         continue-on-error: true
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
@@ -356,6 +380,7 @@ jobs:
 
       # Crea o actualiza un solo comentario de resumen, encontrado por su marca oculta.
       - name: Publish review summary
+        if: steps.other-label.conclusion == 'skipped'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
