@@ -7,14 +7,21 @@ name: Claude Code Review
 # vuelve obligatorio en main, el check omitido de un run en borrador podría dejar fusionar un PR recién marcado como
 # listo mientras la revisión aún corre. Un check rojo viejo, en cambio, bloquea hasta que lo reemplaza el nuevo.
 # Dependabot y los forks se omiten porque no reciben secretos.
+#
+# Modelo: Sonnet por defecto. La etiqueta `review-profundo` cambia a Opus: al ponerla corre la revisión de nuevo (evento
+# labeled) y mientras siga puesta cada push se revisa con Opus. Cualquier otra etiqueta no hace nada.
 on:
   pull_request:
-    types: [opened, synchronize, ready_for_review, reopened]
+    types: [opened, synchronize, ready_for_review, reopened, labeled]
     branches:
       - main
 
+# Una etiqueta ajena tiene su propio grupo (el id del run): si compartiera el del PR cancelaría una revisión en curso y
+# su run, que no revisa nada, no la reemplazaría.
 concurrency:
-  group: claude-review-${{ github.event.pull_request.number }}
+  group: >-
+    claude-review-${{ github.event.pull_request.number }}-${{
+    (github.event.action == 'labeled' && github.event.label.name != 'review-profundo') && github.run_id || 'review' }}
   cancel-in-progress: true
 
 jobs:
@@ -25,10 +32,12 @@ jobs:
     # Borradores: se revisan al marcarlos como listos (ready_for_review).
     # Forks: no se exponen secretos, se omite en lugar de fallar.
     # Dependabot: sus ejecuciones no reciben secretos de Actions, también se omiten.
+    # Etiquetas: solo `review-profundo` vuelve a correr la revisión.
     if: >-
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.draft == false &&
-      github.actor != 'dependabot[bot]'
+      github.actor != 'dependabot[bot]' &&
+      (github.event.action != 'labeled' || github.event.label.name == 'review-profundo')
     name: review (${{ matrix.area }})
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -218,11 +227,14 @@ jobs:
           # Superficie mínima de herramientas: leer el PR, leer el checkout, publicar comentarios en línea.
           # Sin subagentes: la herramienta Agent (antes Task) los corre en segundo plano y el resultado estructurado
           # se fuerza antes de que alguno regrese.
-          # Opus: una revisión más profunda encuentra errores que el modelo por defecto no reporta.
+          # Modelo: Sonnet por defecto; Opus con la etiqueta `review-profundo`, para PRs donde importa una revisión más
+          # profunda (Opus encuentra errores que un modelo más ligero no reporta). La misma expresión está en el job
+          # claude-review para anotar en el resumen qué modelo revisó.
           # El resultado vuelve como salida estructurada y lo publica el job claude-review.
           # Ver https://github.com/anthropics/claude-code-action/blob/main/docs/usage.md
           claude_args: |
-            --model claude-opus-5-5
+            --model ${{ contains(github.event.pull_request.labels.*.name, 'review-profundo') && 'opus' || 'sonnet' }}
+            --effort high
             --allowedTools "Read,Glob,Grep,Bash(gh pr view:*),mcp__github_inline_comment__create_inline_comment"
             --disallowedTools "Agent,Task"
             --json-schema '{"type":"object","properties":{"blocker":{"type":"integer","minimum":0},"major":{"type":"integer","minimum":0},"minor":{"type":"integer","minimum":0},"incomplete":{"type":"boolean"},"skipped":{"type":"array","items":{"type":"string"}},"summary":{"type":"string"}},"required":["blocker","major","minor","incomplete","skipped","summary"],"additionalProperties":false}'
@@ -309,7 +321,8 @@ jobs:
   claude-review:
     needs: review
     if: >-
-      !cancelled() && (
+      !cancelled() &&
+      (github.event.action != 'labeled' || github.event.label.name == 'review-profundo') && (
         needs.review.result != 'skipped' ||
         (github.event.pull_request.draft == true &&
          github.event.pull_request.head.repo.full_name == github.repository &&
@@ -349,6 +362,8 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           # El commit que revisaron los jobs de área: queda en el resumen como registro (CONTRIBUTING.md, paso 4).
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          # El modelo que usaron los jobs de área (la misma expresión que su --model).
+          REVIEW_MODEL: ${{ contains(github.event.pull_request.labels.*.name, 'review-profundo') && 'Opus (etiqueta review-profundo)' || 'Sonnet' }}
           # Las áreas de la matriz del job review, en el mismo orden.
           REVIEW_AREAS: domain-application infrastructure-hosts tests docs-and-rest
         run: |
@@ -384,8 +399,8 @@ jobs:
                 not_run: any(.[]; .status == "not-run")
               }' <<<"$RESULT")
           incomplete=$(jq '.incomplete' <<<"$RESULT")
-          body=$(jq -r --arg m "$marker" --arg sha "$HEAD_SHA" '
-            "\($m)\n**BLOCKER** \(.blocker) · **MAJOR** \(.major) · **MINOR** \(.minor)\n\nCommit evaluado: `\($sha)`"
+          body=$(jq -r --arg m "$marker" --arg sha "$HEAD_SHA" --arg model "$REVIEW_MODEL" '
+            "\($m)\n**BLOCKER** \(.blocker) · **MAJOR** \(.major) · **MINOR** \(.minor)\n\nCommit evaluado: `\($sha)` · Modelo: \($model)"
             + (if .incomplete then
                 "\n\n**Revisión incompleta**: los conteos cubren solo lo revisado. Sin revisar:\n"
                 + ([.areas[] | select(.status == "failed") | "- \(.title): su revisión falló (ver el job `review (\(.area))`)"]

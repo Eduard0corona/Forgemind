@@ -11,6 +11,7 @@ La CI automatiza la compilación y las pruebas. La revisión y la autorización 
 
 El workflow Claude Code Review revisa cada PR hacia main que no esté en borrador: al abrirlo o reabrirlo, al marcarlo como listo y en cada push posterior. Sigue el diseño de ChecadorDigital y TienditApp, y de ChecadorDigital toma el check en rojo para los borradores:
 
+- Usa Sonnet por defecto. La etiqueta `review-profundo` cambia a Opus: al ponerla, la revisión corre de nuevo, y mientras siga puesta cada push se revisa con Opus. El resumen indica qué modelo revisó.
 - Un revisor por área del diff: dominio y aplicación; infraestructura, API, Worker y base de datos; pruebas; documentación y lo demás.
 - Los hallazgos llegan como comentarios en línea, más un comentario de resumen.
 - El check `claude-review` queda en rojo si hay hallazgos BLOCKER, si la revisión quedó incompleta o si el PR sigue en borrador.
