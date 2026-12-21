@@ -191,6 +191,43 @@ try {
   await button(c,'v1').click()
   await imported.waitFor()
   assert.match(await imported.innerText(),/Claude Code .*sin verificar/)
+  // After a lost 201, each change within the SAME dialog starts a distinct import.
+  await button(c,'Importar Markdown').click()
+  await c.getByLabel('Texto Markdown').fill('Primera propuesta')
+  const keys=new Set([key])
+  const ids=new Set([saved.artifactId])
+  async function submitChanged(loseResponse){
+    let requestKey,response
+    if(loseResponse){
+      await c.route('**/imports',async route=>{
+        requestKey=route.request().headers()['idempotency-key']
+        response=await route.fetch()
+        await route.abort()
+      },{times:1})
+      const failed=c.waitForEvent('requestfailed',r=>r.url().endsWith('/imports') && r.method()==='POST')
+      await save.click()
+      await failed
+      await alert.waitFor()
+    }else{
+      const sent=c.waitForResponse(r=>r.url().endsWith('/imports') && r.request().method()==='POST')
+      await save.click()
+      response=await sent
+      requestKey=response.request().headers()['idempotency-key']
+    }
+    assert.equal(response.status(),201)
+    const {artifactId}=await response.json()
+    assert.ok(requestKey && !keys.has(requestKey))
+    assert.ok(artifactId && !ids.has(artifactId))
+    keys.add(requestKey)
+    ids.add(artifactId)
+  }
+  await submitChanged(true)
+  await c.getByLabel('Texto Markdown').fill('Segunda propuesta')
+  await submitChanged(true)
+  await c.getByLabel('Motor declarado').selectOption('Otro')
+  await submitChanged(false)
+  await imported.nth(3).waitFor()
+  assert.equal(await imported.count(),4)
   console.log('AC-024 OK')
 
   // Resolve only the conflicting answer. The cloud changed only in the other tab.
