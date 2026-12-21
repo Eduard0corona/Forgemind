@@ -24,6 +24,10 @@ public sealed class FactoryDb(DbContextOptions<FactoryDb> options) : DbContext(o
             .HasForeignKey(x => new { x.ExecutionId, x.RevisionId })
             .HasPrincipalKey(x => new { x.Id, x.RevisionId });
         model.Entity<Idea>().HasOne<Project>().WithMany().HasForeignKey(i => i.ProjectId);
+        model.Entity<Revision>().HasIndex(r => new { r.IdeaId, r.Number }).IsUnique();
+        model.Entity<Revision>().HasOne<Revision>().WithMany()
+            .HasForeignKey(r => new { r.IdeaId, r.ParentId })
+            .HasPrincipalKey(r => new { r.IdeaId, r.Id }).OnDelete(DeleteBehavior.NoAction);
         model.Entity<Revision>().HasOne<Idea>().WithMany()
             .HasForeignKey(r => new { r.ProjectId, r.IdeaId })
             .HasPrincipalKey(i => new { i.ProjectId, i.Id });

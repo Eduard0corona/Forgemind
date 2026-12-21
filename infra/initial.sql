@@ -25,6 +25,12 @@ CREATE TABLE [Revisions] (
     [Name] nvarchar(max) NOT NULL,
     [Body] nvarchar(max) NOT NULL,
     [DiscoveryJson] nvarchar(max) NULL,
+    [Number] int NOT NULL,
+    [ParentId] uniqueidentifier NULL,
+    [Answers] nvarchar(max) NULL,
+    [CreatedUtc] datetimeoffset NOT NULL,
+    CONSTRAINT [AK_Revisions_IdeaId_Id] UNIQUE ([IdeaId], [Id]),
+    CONSTRAINT [FK_Revisions_Parent] FOREIGN KEY ([IdeaId], [ParentId]) REFERENCES [Revisions] ([IdeaId], [Id]),
     CONSTRAINT [PK_Revisions] PRIMARY KEY ([Id]),
     CONSTRAINT [AK_Revisions_ProjectId_Id] UNIQUE ([ProjectId], [Id]),
     CONSTRAINT [FK_Revisions_Ideas_ProjectId_IdeaId] FOREIGN KEY ([ProjectId], [IdeaId]) REFERENCES [Ideas] ([ProjectId], [Id]) ON DELETE CASCADE
@@ -90,6 +96,9 @@ GO
 CREATE UNIQUE INDEX [IX_Artifacts_ExecutionId] ON [Artifacts] ([ExecutionId]);
 GO
 
+CREATE UNIQUE INDEX [IX_Revisions_IdeaId_Number] ON [Revisions] ([IdeaId], [Number]);
+GO
+
 
 CREATE INDEX [IX_Artifacts_ExecutionId_RevisionId] ON [Artifacts] ([ExecutionId], [RevisionId]);
 GO
@@ -109,3 +118,5 @@ GO
 
 CREATE INDEX [IX_Revisions_ProjectId_IdeaId] ON [Revisions] ([ProjectId], [IdeaId]);
 GO
+
+

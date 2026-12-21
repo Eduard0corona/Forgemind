@@ -40,6 +40,11 @@ public sealed class MockProvider : ISimulationProvider
         Section("Problema y usuario");
         Line("Idea declarada por el usuario");
         Literal(input.Name + "\n" + input.Idea);
+        if (Clean(input.Answers) is { } answers)
+        {
+            Line("Respuestas del usuario");
+            Literal(answers);
+        }
         if (actor != null) { Line("Usuario definido"); Literal(actor); }
         else Line("El perfil del usuario está pendiente de confirmar.");
 
