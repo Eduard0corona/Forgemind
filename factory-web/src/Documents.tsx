@@ -85,7 +85,9 @@ export function ImportDialog({api,url,revisionId,number,disabled,refresh}:Props)
     finally{wait(false)}
   }
   return <>
-    <button className="secondary" disabled={disabled||busy} onClick={()=>{fail('');dialog.current?.showModal()}}>
+    {/* The modal already blocks a second opening; disabling this button while saving would keep the browser from
+        returning focus to it when the dialog closes. */}
+    <button className="secondary" disabled={disabled} onClick={()=>{fail('');dialog.current?.showModal()}}>
       Importar Markdown</button>
     {error && !dialog.current?.open && <p role="alert">{error}</p>}
     <dialog ref={dialog} aria-label="Importar Markdown" onCancel={e=>{e.preventDefault();cancel()}}>

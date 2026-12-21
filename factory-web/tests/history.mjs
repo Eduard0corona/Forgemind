@@ -174,6 +174,9 @@ try {
   assert.deepEqual(await replay.json(),saved)
   const imported=c.locator('.imported')
   await imported.waitFor()
+  // Closing the modal returns keyboard focus to the button that opened it.
+  await c.waitForFunction(()=>!document.querySelector('dialog[open]'))
+  assert.equal(await c.evaluate(()=>document.activeElement?.textContent?.trim()),'Importar Markdown')
   assert.match(await imported.innerText(),/Claude Code .*sin verificar/)
   await button(imported,'Abrir documento').click()
   const preview=imported.locator('pre')
