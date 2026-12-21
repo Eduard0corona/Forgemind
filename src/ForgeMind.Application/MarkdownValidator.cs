@@ -1,3 +1,7 @@
+using Markdig;
+using Markdig.Syntax;
+using Markdig.Syntax.Inlines;
+
 namespace ForgeMind.Application;
 
 public static class MarkdownValidator
@@ -19,43 +23,25 @@ public static class MarkdownValidator
         int highest = -1;
         string? section = null;
         bool content = false;
-        char fence = default;
-        int width = 0;
 
         void CheckContent()
         {
             if (section != null && !content) errors.Add($"EMPTY: {section}");
         }
 
-        using var reader = new StringReader(markdown);
-        while (reader.ReadLine() is { } raw)
+        var document = Markdown.Parse(markdown);
+        if (document.Descendants<FencedCodeBlock>().Any(f => f.ClosingFencedCharCount == 0))
+            errors.Add("UNCLOSED_FENCE");
+
+        // Only document-level headings and lists define the contract.
+        foreach (var block in document)
         {
-            var line = raw.TrimStart(' ');
-            bool indented = raw.Length - line.Length >= 4 || line.StartsWith('\t');
-            if (width > 0)
-            {
-                if (!indented && line.Length >= width && line.TakeWhile(c => c == fence).Count() >= width
-                    && line.TrimStart(fence).Trim().Length == 0) width = 0;
-                continue;
-            }
-            if (string.IsNullOrWhiteSpace(line)) continue;
-            if (indented)
-            {
-                // MockProvider renders user-supplied text as indented literal blocks.
-                content = true;
-                continue;
-            }
-            if (line.StartsWith("```") || line.StartsWith("~~~"))
-            {
-                fence = line[0];
-                width = line.TakeWhile(c => c == fence).Count();
-                continue;
-            }
-            if (line == "##" || line.StartsWith("## ") || line.StartsWith("##\t"))
+            if (block is HeadingBlock { Level: 2 } heading)
             {
                 CheckContent();
                 content = false;
-                var title = line[2..].Trim();
+                var title = heading.Inline?.FirstChild is LiteralInline { NextSibling: null } literal
+                    ? literal.Content.ToString().Trim() : "";
                 int index = Array.IndexOf(Titles, title);
                 if (index < 0)
                 {
@@ -69,20 +55,46 @@ public static class MarkdownValidator
                 highest = Math.Max(highest, index);
                 continue;
             }
-            if (line.StartsWith('#') && (line.TrimStart('#') is "" or [' ' or '\t', ..])) continue;
-            content = true;
-            if (section == "Criterios de aceptación" && line.StartsWith("- AC-", StringComparison.Ordinal))
+            content |= HasContent(block);
+            if (section == "Criterios de aceptación" && block is ListBlock { BulletType: '-' } list)
             {
-                if (line.Length < 10 || !line[5..8].All(char.IsAsciiDigit)
-                    || line[8] != ' ' || string.IsNullOrWhiteSpace(line[9..]) || !criteria.Add(line[2..8]))
-                    errors.Add("INVALID_ID: Criterios de aceptación");
+                foreach (var item in list.OfType<ListItemBlock>())
+                {
+                    if (item.Count == 0 || item[0] is not ParagraphBlock paragraph ||
+                        paragraph.Inline?.FirstChild is not LiteralInline prefix) continue;
+                    var text = prefix.Content.ToString();
+                    if (!text.StartsWith("AC-", StringComparison.Ordinal)) continue;
+                    if (text.Length < 7 || !text[3..6].All(char.IsAsciiDigit) || text[6] != ' ' ||
+                        !HasText(paragraph.Inline, 7) || !criteria.Add(text[..6]))
+                        errors.Add("INVALID_ID: Criterios de aceptación");
+                }
             }
         }
         CheckContent();
-        if (width > 0) errors.Add($"UNCLOSED_FENCE: {section}");
         foreach (var title in Titles)
             if (!seen.Contains(title)) errors.Add($"MISSING: {title}");
         if (criteria.Count < 2) errors.Add("INSUFFICIENT_IDS: Criterios de aceptación");
         return errors.Count == 0 ? null : string.Join(" | ", errors);
+    }
+
+    static bool HasContent(Block block) => block switch
+    {
+        CodeBlock code => !string.IsNullOrWhiteSpace(code.Lines.ToString()),
+        ParagraphBlock { Inline: { } inline } => HasText(inline),
+        ContainerBlock container => container.Any(HasContent),
+        _ => false
+    };
+
+    static bool HasText(ContainerInline inline, int skipPrefix = 0)
+    {
+        foreach (var node in inline)
+        {
+            if (node is LiteralInline literal && !string.IsNullOrWhiteSpace(literal.Content.ToString()[skipPrefix..]))
+                return true;
+            if (node is CodeInline code && !string.IsNullOrWhiteSpace(code.Content)) return true;
+            if (node is ContainerInline child && HasText(child)) return true;
+            skipPrefix = 0;
+        }
+        return false;
     }
 }
