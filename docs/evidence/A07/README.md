@@ -1,6 +1,8 @@
 # Entrega A · Evidencia local de A07
 
-El 21 de diciembre de 2026 se ejecutaron 72 pruebas .NET en Release y el flujo de navegador con Chrome, API y Worker locales. La base de integración fue SQLite. Se comprobó también el DDL generado por el proveedor de SQL Server, sin conectarse al motor. Quedan pendientes la ejecución en SQL Server para A07 y la revisión independiente del cambio.
+La primera ejecución local del 21 de diciembre de 2026 en `a4a803b` cubrió 72 pruebas .NET en Release y el flujo de Chrome con API, Worker y SQLite. Los documentos sintéticos de esta carpeta corresponden a esa ejecución.
+
+Tras las correcciones CR-016 a CR-020, la [CI de ccf7a23](https://github.com/Eduard0corona/Forgemind/actions/runs/50775425674) registró 75/75 en SQLite, 75/75 en SQL Server LocalDB y éxito en React y Chrome. Codex y [Opus](https://github.com/Eduard0corona/Forgemind/actions/runs/50775425390) revisaron ese commit sin bloqueos ni hallazgos mayores. Las tres observaciones menores motivaron la actualización de esta evidencia, la sincronización de las inserciones concurrentes y la comparación del esquema de Artifacts. El [PR #12](https://github.com/Eduard0corona/Forgemind/pull/12) registra la validación de los cambios posteriores.
 
 ## Recuperación y exportaciones
 

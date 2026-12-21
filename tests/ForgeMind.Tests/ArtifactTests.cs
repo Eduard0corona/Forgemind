@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using ForgeMind.Infrastructure;
 using ForgeMind.Domain;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.EntityFrameworkCore;
@@ -24,6 +25,18 @@ public sealed partial class DiscoveryTests
         var sql = fromScript ? InitialSql() : db.Database.GenerateCreateScript();
         var table = sql.Split("CREATE TABLE [Artifacts] (")[1].Split(");")[0];
         Assert.Contains("[ExecutionId] uniqueidentifier NULL", table);
+        Assert.Contains("FOREIGN KEY ([ImportProjectId], [RevisionId]) REFERENCES [Revisions] ([ProjectId], [Id])", table);
+        if (fromScript)
+        {
+            static string[] Definitions(string ddl)
+            {
+                var block = ddl.Split("CREATE TABLE [Artifacts] (")[1].Split(");")[0];
+                return block.Split('\n').Concat(ddl.Split('\n').Where(line => line.Contains(" ON [Artifacts] ")))
+                    .Select(line => line.Trim().TrimEnd(',')).Where(line => line.Length != 0)
+                    .Order(StringComparer.Ordinal).ToArray();
+            }
+            Assert.Equal(Definitions(db.Database.GenerateCreateScript()), Definitions(sql));
+        }
         Assert.Contains("CREATE UNIQUE INDEX [IX_Artifacts_ImportProjectId_ImportKey] ON [Artifacts] ([ImportProjectId], [ImportKey]) WHERE [ImportKey] IS NOT NULL", sql);
         Assert.Contains("FOREIGN KEY ([RevisionId]) REFERENCES [Revisions] ([Id])", sql);
         Assert.Contains("CREATE UNIQUE INDEX [IX_Artifacts_ExecutionId] ON [Artifacts] ([ExecutionId]) WHERE [ExecutionId] IS NOT NULL", sql);
@@ -66,10 +79,17 @@ public sealed partial class DiscoveryTests
             db.AddRange(project, idea, revision, run, imported, imported with { Id = Guid.NewGuid() }, executed);
             await db.SaveChangesAsync();
             Assert.Equal(3, await db.Artifacts.CountAsync());
-            db.Add(executed with { Id = Guid.NewGuid() });
-            var error = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
-            Assert.True(error.InnerException is Microsoft.Data.Sqlite.SqliteException { SqliteExtendedErrorCode: 2067 }
-                or Microsoft.Data.SqlClient.SqlException { Number: 2601 or 2627 });
+            var keyed = imported with { Id = Guid.NewGuid(), ImportProjectId = project.Id, ImportKey = Guid.NewGuid() };
+            db.Add(keyed);
+            await db.SaveChangesAsync();
+            foreach (var original in new[] { executed, keyed })
+            {
+                db.ChangeTracker.Clear();
+                db.Add(original with { Id = Guid.NewGuid() });
+                var error = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+                Assert.True(error.InnerException is Microsoft.Data.Sqlite.SqliteException { SqliteExtendedErrorCode: 2067 }
+                    or Microsoft.Data.SqlClient.SqlException { Number: 2601 or 2627 });
+            }
         }
         finally
         {
@@ -80,7 +100,10 @@ public sealed partial class DiscoveryTests
     [Fact]
     public async Task AC024_ImportRetriesAreScopedToProjectAndPayload()
     {
-        using var host = Host();
+        var gate = new InsertGate<Artifact>();
+        using var original = Host();
+        using var host = original.WithWebHostBuilder(b => b.ConfigureServices(services =>
+            services.ConfigureDbContext<FactoryDb>(o => o.AddInterceptors(gate))));
         using var client = Client(host);
         var project = await Project(client);
         var idea = await SaveIdea(client, project, "Pedidos");
@@ -94,6 +117,9 @@ public sealed partial class DiscoveryTests
         Assert.All(responses, r => Assert.Equal(HttpStatusCode.Created, r.StatusCode));
         Assert.Equal(responses[0].Headers.Location, responses[1].Headers.Location);
         Assert.Equal(await responses[0].Content.ReadAsStringAsync(), await responses[1].Content.ReadAsStringAsync());
+        var retry = await client.PostAsJsonAsync(url, input);
+        Assert.Equal(HttpStatusCode.Created, retry.StatusCode);
+        Assert.Equal(responses[0].Headers.Location, retry.Headers.Location);
         using var stranger = Client(host, bob);
         stranger.DefaultRequestHeaders.Add(header, key);
         Assert.Equal(HttpStatusCode.NotFound, (await stranger.PostAsJsonAsync(url, input)).StatusCode);
