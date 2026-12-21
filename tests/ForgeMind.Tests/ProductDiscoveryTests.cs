@@ -1,0 +1,124 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using ForgeMind.Application;
+using ForgeMind.Infrastructure;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace ForgeMind.Tests;
+
+public sealed partial class DiscoveryTests
+{
+    static async Task ProcessStep(IServiceProvider services)
+    {
+        using var scope = services.CreateScope();
+        var runner = new DiscoveryRunner(scope.ServiceProvider.GetRequiredService<FactoryDb>(),
+            new MockProvider(), TimeProvider.System);
+        Assert.True(await runner.StepAsync());
+    }
+
+    async Task<string> Discover(string idea, object? discovery, bool teamEnabled, string verdict)
+    {
+        Uri location;
+        Guid revisionId;
+        using (var host = Host())
+        using (var client = Client(host))
+        {
+            var project = await Project(client);
+            var created = await client.PostAsJsonAsync($"/api/projects/{project}/ideas",
+                new { name = "Piloto", idea, discovery });
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+            var ids = await created.Content.ReadFromJsonAsync<JsonElement>();
+            revisionId = ids.GetProperty("revisionId").GetGuid();
+            client.DefaultRequestHeaders.Add("Idempotency-Key", Guid.NewGuid().ToString());
+            var response = await client.PostAsJsonAsync($"{created.Headers.Location}/analyses",
+                new { revisionId, provider = "Mock", teamEnabled });
+            Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+            location = response.Headers.Location!;
+            await ProcessStep(host.Services);
+        }
+
+        // Use a new process scope for validation. Never regenerate the verdict.
+        using var restarted = Host();
+        using var reader = Client(restarted);
+        await ProcessStep(restarted.Services);
+        var state = await reader.GetFromJsonAsync<JsonElement>(location);
+        Assert.Equal("COMPLETED", state.GetProperty("status").GetString());
+        using var scope = restarted.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<FactoryDb>();
+        var artifact = Assert.Single(db.Artifacts);
+        Assert.Equal(verdict, artifact.Verdict);
+        Assert.Equal(verdict, state.GetProperty("verdict").GetString());
+        Assert.Equal("DRAFT", artifact.Approval);
+        Assert.Equal("SIMULATED", artifact.Origin);
+        Assert.Equal(revisionId, artifact.RevisionId);
+        Assert.Single(db.Attempts);
+        var md = await reader.GetStringAsync($"/api/artifacts/{artifact.Id}");
+        Assert.Contains(verdict, md);
+        Assert.Equal(11, md.Split('\n').Count(l => l.StartsWith("## ")));
+        return md;
+    }
+
+    [Fact]
+    public async Task AmbiguousIdeaSeparatesAssumptionsAndUnverifiedFigures()
+    {
+        var md = await Discover("Quiero vender más", new { unverifiedClaim = "Ahorro del 75%" }, false, "VALIDATE_FIRST");
+        Assert.Contains("Supuesto", md);
+        Assert.Contains("75%", md.Split("Evidencia pendiente").Last());
+        Assert.DoesNotContain("75%", md.Split("Evidencia pendiente").First());
+        Assert.Contains("## Puntos ciegos", md);
+        Assert.Contains("Alternativa más simple", md);
+        Assert.DoesNotContain("### Arquitectura", md);
+    }
+
+    [Fact]
+    public async Task ApprovedAzureWinsOverIncompatibleProposal()
+    {
+        var md = await Discover("Registrar proveedores", new { requiredCloud = "Azure", proposedCloud = "AWS" },
+            true, "VALIDATE_FIRST");
+        Assert.Contains("Decisión vigente", md);
+        Assert.Contains("Azure", md);
+        Assert.Contains("AWS", md);
+        Assert.Contains("Impacto", md);
+        foreach (var role in new[] { "Producto", "Arquitectura", "QA", "Desacuerdo" })
+            Assert.Contains("### " + role, md);
+    }
+
+    [Fact]
+    public async Task UnaffordableMinimumCompletesWithNoGo()
+    {
+        var md = await Discover("Automatizar pedidos", new { monthlyBudgetMxn = 0, minimumMonthlyCostMxn = 350 },
+            false, "NO_GO");
+        Assert.Contains("350", md);
+        Assert.Contains("MXN", md);
+        Assert.Contains("presupuesto", md);
+    }
+
+    [Fact]
+    public async Task DefinedIdeaAtBudgetBoundarySupportsPilot()
+    {
+        var md = await Discover("Registrar proveedores\n## Otro título", new {
+            actor = "Comprador", action = "registrar proveedor", successMetric = "Alta en dos minutos",
+            requiredCloud = "Azure", proposedCloud = "azure", monthlyBudgetMxn = 350, minimumMonthlyCostMxn = 350
+        }, false, "GO_WITH_CONDITIONS");
+        Assert.Contains("Comprador", md);
+        Assert.Contains("Alta en dos minutos", md);
+        Assert.Contains("AC-001 Dado", md);
+        Assert.Contains("AC-002 Dado", md);
+        Assert.DoesNotContain("### Desacuerdo", md);
+    }
+
+    [Fact]
+    public async Task NegativeCostsAreRejectedBeforeSaving()
+    {
+        using var host = Host();
+        using var client = Client(host);
+        var project = await Project(client);
+        var response = await client.PostAsJsonAsync($"/api/projects/{project}/ideas",
+            new { name = "Test", idea = "Pedidos", discovery = new { minimumMonthlyCostMxn = -1 } });
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        using var scope = host.Services.CreateScope();
+        Assert.Empty(scope.ServiceProvider.GetRequiredService<FactoryDb>().Revisions);
+    }
+}
