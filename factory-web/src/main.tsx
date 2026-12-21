@@ -172,6 +172,7 @@ function Editor({api,project,id,saved,nav}:{nav:Navigation,api:Api,project:strin
   }
   async function analyze(){
     const signature=base+':'+team
+    // Un reintento tras un fallo reutiliza la clave de la misma revisión y equipo; un análisis que termina la libera.
     const key=pending.current.get(signature)??crypto.randomUUID()
     pending.current.set(signature,key)
     await api(url+'/analyses',{revisionId:base,teamEnabled:team,provider:'Mock'},key)
