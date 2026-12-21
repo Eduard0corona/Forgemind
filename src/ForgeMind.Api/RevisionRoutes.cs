@@ -27,6 +27,57 @@ internal static class RevisionRoutes
         var revisions = app.MapGroup("/api/ideas/{ideaId:guid}/revisions");
         revisions.MapGet("", History);
         revisions.MapPost("", Save);
+        app.MapPost("/api/ideas/{ideaId:guid}/imports", Import);
+    }
+
+    static async Task<IResult> Import(Guid ideaId, ImportMarkdown input, HttpRequest request, FactoryDb db, LocalOwner owner, CancellationToken ct)
+    {
+        if (input.RevisionId == Guid.Empty || string.IsNullOrWhiteSpace(input.Markdown) ||
+            input.DeclaredProvider is not ("Claude Code" or "Codex" or "Otro" or "Desconocido"))
+            return Results.BadRequest();
+        var revision = await Owned(db, owner).SingleOrDefaultAsync(r =>
+            r.IdeaId == ideaId && r.Id == input.RevisionId, ct);
+        if (revision == null) return Results.NotFound();
+
+        Guid? key = null;
+        if (request.Headers.TryGetValue("Idempotency-Key", out var header))
+        {
+            if (!Guid.TryParse(header, out var parsed) || parsed == Guid.Empty) return Results.BadRequest();
+            key = parsed;
+        }
+
+        // A manual submission has no run, verified authorship, or inferred verdict.
+        var markdown = $"# IMPORTED · DRAFT\n\nRevisión {revision.Id:D} · v{revision.Number}\n\n" +
+            $"Motor declarado · {input.DeclaredProvider} (sin verificar)\n\n---\n\n{input.Markdown}";
+        var document = new Artifact(Guid.NewGuid(), null, revision.Id, markdown,
+            "IMPORTED", input.DeclaredProvider, "NOT_EVALUATED", "DRAFT", DateTimeOffset.UtcNow)
+        { ImportProjectId = revision.ProjectId, ImportKey = key };
+
+        Task<Artifact?> FindImport() => db.Artifacts.AsNoTracking().SingleOrDefaultAsync(a =>
+            a.ImportProjectId == revision.ProjectId && a.ImportKey == key, ct);
+
+        var existing = key.HasValue ? await FindImport() : null;
+        if (existing == null)
+        {
+            db.Artifacts.Add(document);
+            try { await db.SaveChangesAsync(ct); }
+            catch (DbUpdateException ex) when (key.HasValue && ex.InnerException is
+                Microsoft.Data.Sqlite.SqliteException { SqliteExtendedErrorCode: 2067 } or
+                Microsoft.Data.SqlClient.SqlException { Number: 2601 or 2627 })
+            {
+                // Another request may have committed between the lookup and the insert.
+                existing = await FindImport();
+                if (existing == null) throw;
+            }
+        }
+        if (existing != null)
+        {
+            if (existing.RevisionId != revision.Id || existing.DeclaredProvider != input.DeclaredProvider ||
+                existing.Markdown != markdown) return Results.Conflict();
+            document = existing;
+        }
+        return Results.Created($"/api/artifacts/{document.Id}", new { artifactId = document.Id,
+            document.RevisionId, document.Origin, document.DeclaredProvider, document.Approval });
     }
 
     static async Task<IResult> History(Guid ideaId, FactoryDb db, LocalOwner owner, CancellationToken ct)
@@ -42,10 +93,15 @@ internal static class RevisionRoutes
                 verdict = db.Artifacts.Where(a => a.ExecutionId == e.Id).Select(a => a.Verdict).FirstOrDefault()
             }).ToListAsync(ct);
         var lookup = jobs.ToLookup(e => e.RevisionId);
+        var imports = await db.Artifacts.Where(a => a.ExecutionId == null && a.Origin == "IMPORTED" &&
+                db.Revisions.Any(r => r.Id == a.RevisionId && r.IdeaId == ideaId))
+            .Select(a => new { a.RevisionId, artifactId = a.Id, a.Origin, a.DeclaredProvider, a.Approval, a.CreatedUtc })
+            .ToListAsync(ct);
+        var byRevision = imports.OrderByDescending(a => a.CreatedUtc).ToLookup(a => a.RevisionId);
         return Results.Ok(revisions.Select(r => new {
             revisionId = r.Id, r.ParentId, r.Number, r.Name, idea = r.Body, r.Answers, r.CreatedUtc,
             discovery = r.DiscoveryJson == null ? null : JsonSerializer.Deserialize<DiscoveryBrief>(r.DiscoveryJson, JsonSerializerOptions.Web),
-            executions = lookup[r.Id]
+            executions = lookup[r.Id], imports = byRevision[r.Id]
         }));
     }
 

@@ -27,5 +27,9 @@ public sealed record Attempt(Guid ExecutionId, int Number, string Stage, DateTim
     public string? ValidationErrors { get; init; }
 }
 
-public sealed record Artifact(Guid Id, Guid ExecutionId, Guid RevisionId, string Markdown,
-    string Origin, string DeclaredProvider, string Verdict, string Approval, DateTimeOffset CreatedUtc);
+public sealed record Artifact(Guid Id, Guid? ExecutionId, Guid RevisionId, string Markdown,
+    string Origin, string DeclaredProvider, string Verdict, string Approval, DateTimeOffset CreatedUtc)
+{
+    public Guid? ImportProjectId { get; init; }
+    public Guid? ImportKey { get; init; }
+}

@@ -1,8 +1,8 @@
-# ForgeMind · A06
+# ForgeMind · A07
 
 API y Worker de desarrollo local. La simulación verifica la cola y la recuperación. El archivo emitido es SIMULATED y DRAFT. COMPLETED indica que terminó el procesamiento técnico. El simulador v2 aplica reglas explícitas a campos estructurados. A05 valida el contenido Markdown. Ver [reglas de contribución](CONTRIBUTING.md).
 
-## Interfaz local de A06
+## Interfaz local de A07
 
 Iniciar la API y el Worker según las instrucciones de SQLite con una misma base nueva. El script demo.ps1 es opcional. En otra consola, con Node.js 24, ejecutar desde la raíz del repositorio:
 
@@ -17,7 +17,19 @@ Crear un proyecto, guardar una idea y seleccionar **Analizar versión guardada**
 
 La versión vigente tiene el mayor número por idea. Una restricción única evita que dos ediciones de la misma base se guarden simultáneamente. Si otra pestaña guarda primero, la API devuelve 409. El borrador en conflicto permanece en memoria hasta cambiar de idea, salir o recargar.
 
-### Prueba web de A06
+### Importar y descargar para Obsidian
+
+En **Historial**, elige la versión a la que corresponde el documento, incluso si ya existe otra versión más reciente. Usa **Importar Markdown**, elige el motor declarado y pega el texto o selecciona un archivo .md en UTF-8. Revisa el contenido antes de guardar.
+
+La importación crea un borrador IMPORTED independiente. Se conserva el contenido bajo un encabezado con la revisión y la procedencia declarada sin verificar. Se admite texto parcial. La importación no llama a proveedores, no asigna un dictamen y no sustituye los resultados SIMULATED. La vista previa muestra texto literal.
+
+Si se rechaza el archivo, guardar queda bloqueado hasta cargar uno válido o confirmar el regreso al texto. Al conservar el texto se restablece el motor a Desconocido.
+
+La web envía un UUID en `Idempotency-Key` y lo conserva al reintentar el mismo envío dentro del diálogo. Tras una respuesta perdida, reintentar sin modificar nada devuelve el mismo documento (201). En el mismo proyecto, reutilizar la clave con otra revisión, texto o motor devuelve 409. Una clave inválida devuelve 400. Por compatibilidad, las llamadas directas sin clave crean un documento por solicitud. Si cierras el diálogo, recargas la página o envías cambios, revisa primero el historial para evitar duplicados.
+
+Para guardar una nota en Obsidian, selecciona **Descargar Markdown** en el documento deseado y coloca el archivo .md en tu bóveda. El nombre incluye el origen y un identificador único. Solo importa contenido de confianza en aplicaciones externas. La sincronización Git y la aprobación de implementación quedan fuera de esta entrega.
+
+### Prueba web de A07
 
 Con Chrome instalado, desde la raíz del repositorio:
 
@@ -26,7 +38,7 @@ Con Chrome instalado, desde la raíz del repositorio:
     npm ci
     npm test
 
-La prueba inicia servicios temporales en los puertos locales 15168 y 15173. Usa una base SQLite aislada y una clave aleatoria. Verifica AC-012, AC-018 y AC-023.
+La prueba inicia servicios temporales en los puertos locales 15168 y 15173. Usa una base SQLite aislada y una clave aleatoria. Verifica AC-012, AC-018, AC-021, AC-023 y AC-024. Para conservar ambas descargas de prueba, definir FORGEMIND_EVIDENCE_DIR con una ruta absoluta antes de ejecutar npm test.
 
 ## Demostración con SQLite
 
@@ -34,7 +46,7 @@ Desde la raíz del repositorio en PowerShell, con .NET 10. Cada proceso recibe l
 
     dotnet test ForgeMind.slnx -m:1
     $env:Storage = "Sqlite"
-    $env:ConnectionStrings__Factory = "Data Source=$(Join-Path $PWD 'ForgeMind-A06.db')"
+    $env:ConnectionStrings__Factory = "Data Source=$(Join-Path $PWD 'ForgeMind-A07.db')"
     $ownerId = "feab5041-07be-4692-958c-a101756d2c2c"
     $env:FORGEMIND_DEMO_TOKEN = [guid]::NewGuid().ToString("N")
     Set-Item -Path "Env:LocalUsers__$ownerId" -Value $env:FORGEMIND_DEMO_TOKEN
@@ -44,7 +56,7 @@ Desde la raíz del repositorio en PowerShell, con .NET 10. Cada proceso recibe l
 En la segunda consola, cuando la API esté disponible, ejecutar `./demo.ps1`. Sin Worker se verá QUEUED. Guardar la URL de la ejecución. Desde una tercera consola en la misma carpeta iniciar el Worker sin credenciales de usuario.
 
     $env:Storage = "Sqlite"
-    $env:ConnectionStrings__Factory = "Data Source=$(Join-Path $PWD 'ForgeMind-A06.db')"
+    $env:ConnectionStrings__Factory = "Data Source=$(Join-Path $PWD 'ForgeMind-A07.db')"
     dotnet run --project src/ForgeMind.Worker
 
 En la segunda consola consultar la URL guardada y descargar el borrador al terminar.
@@ -97,7 +109,7 @@ LocalUsers usa GUID estables y no vacíos en formato D como claves. El GUID del 
 
 ## Datos de prueba
 
-SQLite crea ForgeMind-A06.db sin modificar los archivos de A01 a A05. Para SQL Server aplicar infra/initial.sql en una base nueva y definir Storage=SqlServer y ConnectionStrings__Factory fuera del repositorio. Se requiere una base nueva para este prototipo. No ejecutar el script sobre esquemas anteriores. La conversión de nombres a GUID requiere un mapeo explícito y no se ejecuta automáticamente. Conservar cualquier base anterior por separado.
+SQLite crea ForgeMind-A07.db sin modificar los archivos de A01 a A06. Para SQL Server aplicar infra/initial.sql en una base nueva y definir Storage=SqlServer y ConnectionStrings__Factory fuera del repositorio. Se requiere una base nueva incluso si probaste A07 antes de que se agregaran las columnas ImportProjectId e ImportKey. En ese caso, configura otro nombre de base en la API y el Worker. No ejecutar el script sobre esquemas anteriores. La conversión de nombres a GUID requiere un mapeo explícito y no se ejecuta automáticamente. Conservar cualquier base anterior por separado.
 
 La clave de idempotencia se reserva por propietario, proyecto, operación y clave enviada. Las revisiones pertenecen a un solo proyecto y los proyectos a un solo propietario. Una repetición idéntica recupera la ejecución. Una clave existente con otra revisión, proveedor o TeamEnabled devuelve 409. Para una clave nueva solo se admite Mock. Los campos revisionId, provider y teamEnabled son obligatorios. Un campo omitido o nulo devuelve 400 antes de reservar la clave. La entrada de la cola fija los datos de esa revisión, cero herramientas y dos intentos como máximo. El Worker admite únicamente el simulador local.
 

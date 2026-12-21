@@ -114,7 +114,7 @@ public sealed partial class DiscoveryTests : IDisposable
     }
 
     // Both requests must finish the existence check before either can insert.
-    sealed class InsertGate : SaveChangesInterceptor
+    sealed class InsertGate<TEntity> : SaveChangesInterceptor where TEntity : class
     {
         readonly TaskCompletionSource ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int arrivals;
@@ -122,7 +122,7 @@ public sealed partial class DiscoveryTests : IDisposable
         public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
             DbContextEventData data, InterceptionResult<int> result, CancellationToken ct = default)
         {
-            if (data.Context!.ChangeTracker.Entries<Analysis>().Any(e => e.State == EntityState.Added))
+            if (data.Context!.ChangeTracker.Entries<TEntity>().Any(e => e.State == EntityState.Added))
             {
                 if (Interlocked.Increment(ref arrivals) == 2) ready.TrySetResult();
                 await ready.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
@@ -136,7 +136,7 @@ public sealed partial class DiscoveryTests : IDisposable
     [InlineData(true)]
     public async Task ConcurrentRequestsShareOneQueueEntry(bool differentPayload)
     {
-        var gate = new InsertGate();
+        var gate = new InsertGate<Analysis>();
         using var original = Host();
         using var host = original.WithWebHostBuilder(b => b.ConfigureServices(services =>
             services.ConfigureDbContext<FactoryDb>(o => o.AddInterceptors(gate))));
