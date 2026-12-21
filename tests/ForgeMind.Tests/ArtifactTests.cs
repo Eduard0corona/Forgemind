@@ -43,6 +43,42 @@ public sealed partial class DiscoveryTests
         Assert.Contains("FOREIGN KEY ([ExecutionId], [RevisionId]) REFERENCES [Executions] ([Id], [RevisionId])", sql);
     }
 
+    // One entry per column, constraint and index ("Artifacts: CONSTRAINT ..."), with whitespace normalized, so the
+    // comparison ignores the order of the clauses but not their content or names.
+    static HashSet<string> Ddl(string sql)
+    {
+        static string Clean(string text) => System.Text.RegularExpressions.Regex.Replace(text, @"\s+", " ").Trim();
+        var entries = new HashSet<string>();
+        foreach (var statement in System.Text.RegularExpressions.Regex.Replace(sql, @"(?m)^\s*GO\s*$", "")
+            .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var table = System.Text.RegularExpressions.Regex.Match(statement, @"^CREATE TABLE \[(\w+)\] \((.*)\)$",
+                System.Text.RegularExpressions.RegexOptions.Singleline);
+            if (!table.Success) { entries.Add(Clean(statement)); continue; }
+            foreach (var line in table.Groups[2].Value.Split('\n'))
+                if (Clean(line).TrimEnd(',') is { Length: > 0 } clause) entries.Add($"{table.Groups[1].Value}: {clause}");
+        }
+        return entries;
+    }
+
+    // The whole script, not only Artifacts: infra/initial.sql is the schema the README tells SQL Server users to apply, so
+    // it must hold exactly what EF Core generates for SQL Server (every table, key, foreign key and index).
+    [Fact]
+    public void CR018_InitialSqlMatchesTheWholeSqlServerModel()
+    {
+        using var db = LocalDb();
+        var model = Ddl(db.Database.GenerateCreateScript());
+        var script = Ddl(InitialSql());
+        Assert.Empty(model.Except(script));
+        Assert.Empty(script.Except(model));
+        Assert.Contains("Artifacts: CONSTRAINT [FK_Artifacts_Revisions_ImportProjectId_RevisionId] FOREIGN KEY " +
+            "([ImportProjectId], [RevisionId]) REFERENCES [Revisions] ([ProjectId], [Id])", script);
+        Assert.Contains("CREATE UNIQUE INDEX [IX_Artifacts_ImportProjectId_ImportKey] ON [Artifacts] ([ImportProjectId], " +
+            "[ImportKey]) WHERE [ImportKey] IS NOT NULL", script);
+        Assert.Contains("CREATE UNIQUE INDEX [IX_Artifacts_ExecutionId] ON [Artifacts] ([ExecutionId]) " +
+            "WHERE [ExecutionId] IS NOT NULL", script);
+    }
+
     [Fact]
     public async Task AC024_StorageAllowsManyImportsButOnlyOneArtifactPerExecution()
     {

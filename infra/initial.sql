@@ -30,7 +30,7 @@ CREATE TABLE [Revisions] (
     [Answers] nvarchar(max) NULL,
     [CreatedUtc] datetimeoffset NOT NULL,
     CONSTRAINT [AK_Revisions_IdeaId_Id] UNIQUE ([IdeaId], [Id]),
-    CONSTRAINT [FK_Revisions_Parent] FOREIGN KEY ([IdeaId], [ParentId]) REFERENCES [Revisions] ([IdeaId], [Id]),
+    CONSTRAINT [FK_Revisions_Revisions_IdeaId_ParentId] FOREIGN KEY ([IdeaId], [ParentId]) REFERENCES [Revisions] ([IdeaId], [Id]),
     CONSTRAINT [PK_Revisions] PRIMARY KEY ([Id]),
     CONSTRAINT [AK_Revisions_ProjectId_Id] UNIQUE ([ProjectId], [Id]),
     CONSTRAINT [FK_Revisions_Ideas_ProjectId_IdeaId] FOREIGN KEY ([ProjectId], [IdeaId]) REFERENCES [Ideas] ([ProjectId], [Id]) ON DELETE CASCADE
@@ -110,6 +110,9 @@ CREATE INDEX [IX_Artifacts_RevisionId] ON [Artifacts] ([RevisionId]);
 GO
 
 CREATE UNIQUE INDEX [IX_Revisions_IdeaId_Number] ON [Revisions] ([IdeaId], [Number]);
+GO
+
+CREATE INDEX [IX_Revisions_IdeaId_ParentId] ON [Revisions] ([IdeaId], [ParentId]);
 GO
 
 
