@@ -144,15 +144,24 @@ try {
     if(dropRefresh && route.request().method()==='GET'){dropRefresh=false;return route.abort()}
     return route.continue()
   })
-  b.on('response',r=>{if(r.url().endsWith('/analyses') && r.status()===202) dropRefresh=true})
+  const accepted=r=>{if(r.url().endsWith('/analyses') && r.status()===202) dropRefresh=true}
+  b.on('response',accepted)
   await analyze.click()
   await b.getByRole('alert').waitFor()
   await b.locator('fieldset:not([disabled])').waitFor()
+  b.off('response',accepted)
   await analyze.click()
   await b.locator('fieldset:not([disabled])').waitFor()
   await b.unroute('**/api/ideas/*/revisions')
   check(requests[4]?.key===requests[3]?.key,'Recarga fallida: el reintento usó otra clave')
   check((await executionsOf()).length===before+1,'Recarga fallida: se creó un análisis duplicado')
+  // Once a refresh shows the accepted execution, the key is released: a new click is a new analysis.
+  await b.locator('.row').getByRole('button',{name:'Actualizar'}).click()
+  await b.locator('fieldset:not([disabled])').waitFor()
+  await analyze.click()
+  await b.locator('fieldset:not([disabled])').waitFor()
+  check(requests[5]?.key!==requests[3]?.key,'La clave no se liberó tras mostrar la ejecución')
+  check((await executionsOf()).length===before+2,'No se pudo lanzar un análisis nuevo tras la recarga')
 
   // Delay the 201 while trying to navigate away.
   const d=await enter()
