@@ -119,6 +119,24 @@ try {
   await button(c,'Importar Markdown').click()
   await c.getByLabel('Motor declarado').selectOption('Claude Code')
   await c.getByLabel('Texto Markdown').fill(pasted)
+  // Unsaved Markdown survives Cancelar, Escape and leaving the page until the person confirms.
+  const importDialog=c.getByRole('dialog',{name:'Importar Markdown'})
+  for(const leave of [()=>button(c,'Cancelar').click(),()=>c.keyboard.press('Escape')]){
+    let asked=false
+    c.once('dialog',d=>{asked=true;return d.dismiss()})
+    await leave()
+    assert.ok(asked && await importDialog.isVisible())
+    assert.equal(await c.getByLabel('Texto Markdown').inputValue(),pasted)
+  }
+  assert.ok(await c.evaluate(()=>!dispatchEvent(new Event('beforeunload',{cancelable:true}))))
+  c.once('dialog',d=>d.accept())
+  await button(c,'Cancelar').click()
+  await importDialog.waitFor({state:'hidden'})
+  assert.ok(await c.evaluate(()=>dispatchEvent(new Event('beforeunload',{cancelable:true}))))
+  await button(c,'Importar Markdown').click()
+  assert.equal(await c.getByLabel('Texto Markdown').inputValue(),'')
+  await c.getByLabel('Motor declarado').selectOption('Claude Code')
+  await c.getByLabel('Texto Markdown').fill(pasted)
   const save=button(c,'Guardar importación')
   const upload=c.locator('input[type=file]')
   const alert=c.locator('dialog [role=alert]')
