@@ -29,7 +29,17 @@ public static class MarkdownValidator
             if (section != null && !content) errors.Add($"EMPTY: {section}");
         }
 
-        var document = Markdown.Parse(markdown);
+        MarkdownDocument document;
+        try
+        {
+            document = Markdown.Parse(markdown);
+        }
+        catch (ArgumentException)
+        {
+            // Markdig rejects excessive nesting. Use the bounded correction path
+            // instead of repeatedly reclaiming the same VALIDATING checkpoint.
+            return "MARKDOWN_PARSE_ERROR";
+        }
         if (document.Descendants<FencedCodeBlock>().Any(f => f.ClosingFencedCharCount == 0))
             errors.Add("UNCLOSED_FENCE");
 
@@ -92,6 +102,8 @@ public static class MarkdownValidator
             if (node is LiteralInline literal && !string.IsNullOrWhiteSpace(literal.Content.ToString()[skipPrefix..]))
                 return true;
             if (node is CodeInline code && !string.IsNullOrWhiteSpace(code.Content)) return true;
+            if (node is AutolinkInline link && !string.IsNullOrWhiteSpace(link.Url)) return true;
+            if (node is HtmlEntityInline entity && !string.IsNullOrWhiteSpace(entity.Transcoded.ToString())) return true;
             if (node is ContainerInline child && HasText(child)) return true;
             skipPrefix = 0;
         }
