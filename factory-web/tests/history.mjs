@@ -91,11 +91,9 @@ try {
   console.log('AC-012 OK')
 
   // Resolve only the conflicting answer. The cloud changed only in the other tab.
-  const keep=button(b,'Usar v2 como base y conservar mi texto')
-  if(await b.getByLabel('Mi respuesta').count()){
-    check(await keep.isDisabled(),'Se permite guardar una colisión sin decidir')
-    await b.getByLabel('Mi respuesta').check()
-  }
+  const keep=button(b,'Aplicar selección sobre v2')
+  check(await keep.isDisabled(),'Se permite guardar una colisión sin decidir')
+  await b.getByLabel('Mi respuesta').check()
   await keep.click()
   await button(b,'Guardar nueva versión').click()
   await button(b,'v3').waitFor()

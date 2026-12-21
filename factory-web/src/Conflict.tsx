@@ -48,7 +48,7 @@ export function Conflict({original,current,draft,resolve,discard}:{
     {changes}
     {unresolved && <p>Elige qué conservar en cada campo en conflicto.</p>}
     <button className="secondary" disabled={unresolved} onClick={()=>resolve(merged)}>
-      Usar v{current.number} como base y conservar mi texto</button>
+      Aplicar selección sobre v{current.number}</button>
     <button className="link" onClick={discard}>Descartar mi borrador</button>
   </div>
 }
