@@ -1,14 +1,40 @@
-# ForgeMind · A04
+# ForgeMind · A06
 
-API y Worker de desarrollo local. La simulación verifica la cola y la recuperación. El archivo emitido es SIMULATED y DRAFT. COMPLETED indica que terminó el procesamiento técnico. El simulador v2 aplica reglas explícitas a campos estructurados. A05 validará el contenido Markdown. Ver [reglas de contribución](CONTRIBUTING.md).
+API y Worker de desarrollo local. La simulación verifica la cola y la recuperación. El archivo emitido es SIMULATED y DRAFT. COMPLETED indica que terminó el procesamiento técnico. El simulador v2 aplica reglas explícitas a campos estructurados. A05 valida el contenido Markdown. Ver [reglas de contribución](CONTRIBUTING.md).
+
+## Interfaz local de A06
+
+Iniciar la API y el Worker según las instrucciones de SQLite con una misma base nueva. El script demo.ps1 es opcional. En otra consola, con Node.js 24, ejecutar desde la raíz del repositorio:
+
+    cd factory-web
+    npm ci
+    npm run build
+    npm run dev
+
+Abrir http://127.0.0.1:5173 e introducir el valor de FORGEMIND_DEMO_TOKEN sin el prefijo Bearer. Mantener la API y Vite en loopback. El servidor web local reenvía /api a la API en el puerto 5168.
+
+Crear un proyecto, guardar una idea y seleccionar **Analizar versión guardada**. Abrir el documento para leer las preguntas. Registrar las respuestas y actualizar el contexto estructurado si cambia una decisión. El simulador incorpora respuestas literales y toma el dictamen de los campos estructurados. Guardar una versión nueva y lanzar su análisis. Elegir una versión en el historial para inspeccionar su propio documento.
+
+La versión vigente tiene el mayor número por idea. Una restricción única evita que dos ediciones de la misma base se guarden simultáneamente. Si otra pestaña guarda primero, la API devuelve 409. El borrador en conflicto permanece en memoria hasta cambiar de idea, salir o recargar.
+
+### Prueba web de A06
+
+Con Chrome instalado, desde la raíz del repositorio:
+
+    dotnet build ForgeMind.slnx -c Release
+    cd factory-web
+    npm ci
+    npm test
+
+La prueba inicia servicios temporales en los puertos locales 15168 y 15173. Usa una base SQLite aislada y una clave aleatoria. Verifica AC-012, AC-018 y AC-023.
 
 ## Demostración con SQLite
 
-Desde la raíz del repositorio en PowerShell, con .NET 10. Cada proceso recibe la misma ruta absoluta de base de datos. La API inicializa el esquema. Los archivos de A03 se conservan por separado.
+Desde la raíz del repositorio en PowerShell, con .NET 10. Cada proceso recibe la misma ruta absoluta de base de datos. La API inicializa el esquema. Los archivos anteriores se conservan por separado.
 
     dotnet test ForgeMind.slnx -m:1
     $env:Storage = "Sqlite"
-    $env:ConnectionStrings__Factory = "Data Source=$(Join-Path $PWD 'ForgeMind-A04.db')"
+    $env:ConnectionStrings__Factory = "Data Source=$(Join-Path $PWD 'ForgeMind-A06.db')"
     $ownerId = "feab5041-07be-4692-958c-a101756d2c2c"
     $env:FORGEMIND_DEMO_TOKEN = [guid]::NewGuid().ToString("N")
     Set-Item -Path "Env:LocalUsers__$ownerId" -Value $env:FORGEMIND_DEMO_TOKEN
@@ -18,7 +44,7 @@ Desde la raíz del repositorio en PowerShell, con .NET 10. Cada proceso recibe l
 En la segunda consola, cuando la API esté disponible, ejecutar `./demo.ps1`. Sin Worker se verá QUEUED. Guardar la URL de la ejecución. Desde una tercera consola en la misma carpeta iniciar el Worker sin credenciales de usuario.
 
     $env:Storage = "Sqlite"
-    $env:ConnectionStrings__Factory = "Data Source=$(Join-Path $PWD 'ForgeMind-A04.db')"
+    $env:ConnectionStrings__Factory = "Data Source=$(Join-Path $PWD 'ForgeMind-A06.db')"
     dotnet run --project src/ForgeMind.Worker
 
 En la segunda consola consultar la URL guardada y descargar el borrador al terminar.
@@ -62,7 +88,7 @@ Al solicitar el análisis con provider Mock, teamEnabled agrega o quita las pers
 
 - Cada paso reclama una ejecución con un token exclusivo y vigencia de 60 segundos. Los procesos comparten base y requieren relojes sincronizados. No hay renovación para esta simulación breve.
 - Una interrupción antes de guardar la respuesta puede consumir otro intento del simulador. Hay dos intentos como máximo. Nunca usar este mecanismo de repetición para proveedores de pago.
-- La respuesta se confirma junto con VALIDATING. Al continuar desde esa etapa no se vuelve a invocar al proveedor. Esta etapa solo rechaza respuestas vacías.
+- La respuesta se confirma junto con VALIDATING. Al continuar desde esa etapa no se vuelve a invocar al proveedor. Se validan las once secciones y los criterios antes de publicar.
 - El archivo y COMPLETED se confirman en una misma transacción. Un fallo conserva la etapa previa para recuperarla tras vencer el turno.
 
 ## Identidad y datos
@@ -71,7 +97,7 @@ LocalUsers usa GUID estables y no vacíos en formato D como claves. El GUID del 
 
 ## Datos de prueba
 
-SQLite crea ForgeMind-A04.db sin modificar los archivos de A01, A02 ni A03. Para SQL Server aplicar infra/initial.sql en una base nueva y definir Storage=SqlServer y ConnectionStrings__Factory fuera del repositorio. Se requiere una base nueva para este prototipo. No ejecutar el script sobre esquemas anteriores. La conversión de nombres a GUID requiere un mapeo explícito y no se ejecuta automáticamente. Conservar cualquier base anterior por separado.
+SQLite crea ForgeMind-A06.db sin modificar los archivos de A01 a A05. Para SQL Server aplicar infra/initial.sql en una base nueva y definir Storage=SqlServer y ConnectionStrings__Factory fuera del repositorio. Se requiere una base nueva para este prototipo. No ejecutar el script sobre esquemas anteriores. La conversión de nombres a GUID requiere un mapeo explícito y no se ejecuta automáticamente. Conservar cualquier base anterior por separado.
 
 La clave de idempotencia se reserva por propietario, proyecto, operación y clave enviada. Las revisiones pertenecen a un solo proyecto y los proyectos a un solo propietario. Una repetición idéntica recupera la ejecución. Una clave existente con otra revisión, proveedor o TeamEnabled devuelve 409. Para una clave nueva solo se admite Mock. Los campos revisionId, provider y teamEnabled son obligatorios. Un campo omitido o nulo devuelve 400 antes de reservar la clave. La entrada de la cola fija los datos de esa revisión, cero herramientas y dos intentos como máximo. El Worker admite únicamente el simulador local.
 

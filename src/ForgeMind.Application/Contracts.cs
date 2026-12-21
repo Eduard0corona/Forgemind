@@ -13,3 +13,4 @@ public record RegisterIdea(string? Name, string? Idea, DiscoveryBrief? Discovery
         && Discovery?.MonthlyBudgetMxn is not < 0 && Discovery?.MinimumMonthlyCostMxn is not < 0;
 }
 public record RequestAnalysis(Guid RevisionId, string? Provider, bool? TeamEnabled);
+public record RefineIdea(Guid BaseRevisionId, string? Name, string? Idea, string? Answers, DiscoveryBrief? Discovery = null);

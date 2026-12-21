@@ -12,7 +12,7 @@ builder.Services.AddDbContext<FactoryDb>((services, options) =>
     var connection = config.GetConnectionString("Factory");
     switch (config["Storage"] ?? "Sqlite")
     {
-        case "Sqlite": options.UseSqlite(connection ?? "Data Source=ForgeMind-A04.db"); break;
+        case "Sqlite": options.UseSqlite(connection ?? "Data Source=ForgeMind-A06.db"); break;
         case "SqlServer": options.UseSqlServer(connection ?? throw new InvalidOperationException("Missing Factory connection")); break;
         default: throw new InvalidOperationException("Unknown storage");
     }
@@ -78,13 +78,13 @@ app.MapGet("/api/projects/{id:guid}", async (Guid id, FactoryDb db, LocalOwner o
 
 app.MapGet("/api/ideas/{id:guid}", async (Guid id, FactoryDb db, LocalOwner owner, CancellationToken ct) =>
 {
-    // A01 has one initial revision per idea. A06 will track the current revision explicitly.
-    var saved = await db.Revisions.AsNoTracking().SingleOrDefaultAsync(r => r.IdeaId == id &&
-        db.Projects.Any(p => p.Id == r.ProjectId && p.OwnerId == owner.Id), ct);
+    var saved = await db.Revisions.AsNoTracking().Where(r => r.IdeaId == id &&
+        db.Projects.Any(p => p.Id == r.ProjectId && p.OwnerId == owner.Id))
+        .OrderByDescending(r => r.Number).FirstOrDefaultAsync(ct);
     return saved is null ? Results.NotFound() : Results.Ok(new
     {
         ideaId = saved.IdeaId, revisionId = saved.Id, saved.Name, idea = saved.Body,
-        discovery = ReadBrief(saved)
+        saved.Number, saved.Answers, discovery = ReadBrief(saved)
     });
 });
 
@@ -109,7 +109,7 @@ app.MapPost("/api/ideas/{ideaId:guid}/analyses", async (Guid ideaId, RequestAnal
         if (input.Provider != "Mock") return Results.BadRequest();
         var snapshot = System.Text.Json.JsonSerializer.Serialize(new
         {
-            name = revision.Name, idea = revision.Body, template = "discovery-v2",
+            name = revision.Name, idea = revision.Body, template = "discovery-v2", answers = revision.Answers,
             discovery = ReadBrief(revision),
             tools = Array.Empty<string>(), maxAttempts = 2
         });
@@ -155,6 +155,7 @@ app.MapGet("/api/artifacts/{id:guid}", async (Guid id, FactoryDb db, LocalOwner 
         System.Text.Encoding.UTF8.GetBytes(result.Markdown), "text/markdown", $"SIMULATED-{id}.md");
 });
 
+app.MapRevisionRoutes();
 app.Run();
 
 static DiscoveryBrief? ReadBrief(Revision revision) => revision.DiscoveryJson is null ? null
