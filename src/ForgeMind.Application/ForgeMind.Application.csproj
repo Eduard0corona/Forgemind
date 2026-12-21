@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <PackageReference Include="Markdig" Version="1.8.0" />
     <ProjectReference Include="../ForgeMind.Domain/ForgeMind.Domain.csproj" />
   </ItemGroup>
 </Project>

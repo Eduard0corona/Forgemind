@@ -65,8 +65,7 @@ public sealed class DiscoveryRunner(FactoryDb db, ISimulationProvider provider, 
         {
             var saved = await db.Attempts.AsNoTracking().SingleAsync(a =>
                 a.ExecutionId == job.Id && a.Number == number, ct);
-            await FinishAsync(job, saved.Response, saved.Verdict, string.IsNullOrWhiteSpace(saved.Response)
-                ? "EMPTY_RESPONSE" : null, ct);
+            await FinishAsync(job, saved.Response, saved.Verdict, MarkdownValidator.Validate(saved.Response), ct);
             return true;
         }
 
@@ -79,7 +78,11 @@ public sealed class DiscoveryRunner(FactoryDb db, ISimulationProvider provider, 
                 || data.Template != "discovery-v2") throw new JsonException();
             if (Now >= deadline) return true;
             response = await provider.AnalyzeAsync(data with
-                { Tools = [], MaxAttempts = MaxAttempts, TeamEnabled = job.TeamEnabled }, ct);
+                {
+                    Tools = [], MaxAttempts = MaxAttempts, TeamEnabled = job.TeamEnabled,
+                    CorrectionReason = item.Status == "RETRY_PENDING" && item.Reason != "SIMULATION_FAILED"
+                        ? item.Reason : null
+                }, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception)

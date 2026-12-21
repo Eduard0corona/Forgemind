@@ -24,6 +24,7 @@ public sealed partial class DiscoveryTests
     {
         public int Calls;
         public bool Empty;
+        public int InvalidCalls;
         public SimulationInput? Last;
         public TaskCompletionSource Entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource? Pause;
@@ -34,7 +35,9 @@ public sealed partial class DiscoveryTests
             Entered.TrySetResult();
             if (Pause is { } pause && call == 1) await pause.Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
             if (Empty) return new("", "NOT_EVALUATED");
-            return new($"## Resultado de prueba\nRespuesta {call}", "NOT_EVALUATED");
+            var result = await new MockProvider().AnalyzeAsync(input, ct);
+            var md = result.Markdown + $"\nRespuesta {call}";
+            return result with { Markdown = call <= InvalidCalls ? md.Replace("## Roadmap", "") : md };
         }
     }
 
@@ -132,6 +135,49 @@ public sealed partial class DiscoveryTests
         var db = scope.ServiceProvider.GetRequiredService<FactoryDb>();
         Assert.Empty(db.Artifacts);
         Assert.Equal(2, await db.Attempts.CountAsync());
+    }
+
+    [Theory]
+    [InlineData(1, "COMPLETED")]
+    [InlineData(2, "FAILED")]
+    public async Task AC009_InvalidMarkdownGetsOneCorrection(int invalidCalls, string final)
+    {
+        var probe = new Probe { InvalidCalls = invalidCalls };
+        var clock = new Clock();
+        using var host = Host();
+        using var client = Client(host);
+        var url = await Enqueue(client);
+        foreach (var expected in new[] { "VALIDATING", "RETRY_PENDING", "VALIDATING", final })
+        {
+            Assert.True(await Step(host.Services, probe, clock));
+            var state = await client.GetFromJsonAsync<JsonElement>(url);
+            Assert.Equal(expected, state.GetProperty("status").GetString());
+            if (expected != "COMPLETED")
+                Assert.Equal(JsonValueKind.Null, state.GetProperty("artifactId").ValueKind);
+            if (expected is "RETRY_PENDING" or "FAILED")
+                Assert.Contains("Roadmap", state.GetProperty("reason").GetString());
+        }
+        Assert.False(await Step(host.Services, probe, clock));
+        Assert.Equal(2, probe.Calls);
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<FactoryDb>();
+        Assert.Contains("Roadmap", probe.Last!.CorrectionReason);
+        var attempts = await db.Attempts.OrderBy(a => a.Number).ToListAsync();
+        Assert.Equal(2, attempts.Count);
+        Assert.Contains("Respuesta 1", attempts[0].Response);
+        Assert.Contains("Roadmap", attempts[0].ValidationErrors);
+        if (final == "FAILED")
+        {
+            Assert.Contains("Roadmap", attempts[1].ValidationErrors);
+            Assert.Empty(db.Artifacts);
+        }
+        else
+        {
+            Assert.Null(attempts[1].ValidationErrors);
+            var md = Assert.Single(db.Artifacts).Markdown;
+            Assert.Contains("Respuesta 2", md);
+            Assert.DoesNotContain("Respuesta 1", md);
+        }
     }
 
     sealed class RejectArtifact : SaveChangesInterceptor
