@@ -79,12 +79,28 @@ jobs:
               cobertura real en la CI; aserciones debilitadas o eliminadas; pruebas de concurrencia, recuperación o
               turnos vencidos que nunca ejercen la carrera; dependencia del reloj o del orden; nombres que prometen más
               de lo que comprueban. Una rama de src/ sin prueba la reporta el revisor de su área, en su línea.
+          - area: factory-web
+            title: Interfaz web (factory-web)
+            paths: factory-web
+            focus: >-
+              efectos de React 19 (limpieza que falta, temporizadores y sondeos que siguen después de desmontar o de
+              cambiar de proyecto, montar dos veces sin duplicar peticiones si se activa StrictMode), carreras entre
+              peticiones y respuestas viejas que pisan el estado actual; contrato con la API (rutas, métodos, cuerpos y
+              códigos 400, 401, 404 y 409 contra RevisionRoutes.cs y los endpoints de ForgeMind.Api); Idempotency-Key
+              estable al reintentar la misma operación y nueva para una operación distinta; resolución de conflictos de
+              revisión sin perder cambios locales ni remotos; la clave local nunca en localStorage, sessionStorage,
+              URL ni logs; la UI nunca es barrera de acceso (el backend decide); el carácter simulado del resultado
+              (SIMULATED, DRAFT) nunca se oculta y ningún dictamen se presenta como autorización; cambios sin guardar
+              protegidos;
+              accesibilidad (etiquetas, roles, foco, WCAG 2.2 AA); pruebas de tests/history.mjs que pasarían con la UI
+              rota (esperas fijas, selectores frágiles, aserciones que no comprueban nada); dependencias de
+              package.json y package-lock.json.
           - area: docs-and-rest
             title: Documentación, workflows y lo demás
             paths: >-
               . :(exclude)src/ForgeMind.Domain :(exclude)src/ForgeMind.Application
               :(exclude)src/ForgeMind.Infrastructure :(exclude)src/ForgeMind.Api :(exclude)src/ForgeMind.Worker
-              :(exclude)infra :(exclude)tests
+              :(exclude)infra :(exclude)tests :(exclude)factory-web
             focus: >-
               README, CONTRIBUTING, SPEC y PLAN que contradicen el código; cambios a SPEC-001 v0.2 (línea base
               aprobada que se conserva intacta); demo.ps1 y las instrucciones de demostración (credenciales en el
@@ -150,7 +166,7 @@ jobs:
             PR NUMBER: ${{ github.event.pull_request.number }}
             AREA: ${{ matrix.title }}
 
-            You are one of four reviewers of this pull request into main. Each one reviews one area of the diff at
+            You are one of five reviewers of this pull request into main. Each one reviews one area of the diff at
             the same time; yours is "${{ matrix.title }}". ForgeMind is a .NET 10 API and Worker that registers
             product ideas and runs a recoverable critical analysis of them (today with a simulated provider only),
             built around a durable queue, worker leases, idempotent requests and per-owner isolation. Your job is to
@@ -350,7 +366,7 @@ jobs:
           # El commit que revisaron los jobs de área: queda en el resumen como registro (CONTRIBUTING.md, paso 4).
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           # Las áreas de la matriz del job review, en el mismo orden.
-          REVIEW_AREAS: domain-application infrastructure-hosts tests docs-and-rest
+          REVIEW_AREAS: domain-application infrastructure-hosts tests factory-web docs-and-rest
         run: |
           marker='<!-- claude-code-review -->'
           results="$RUNNER_TEMP/claude-review-results"
