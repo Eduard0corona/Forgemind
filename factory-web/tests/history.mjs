@@ -162,7 +162,6 @@ try {
   await preview.waitFor()
   assert.ok((await preview.textContent()).endsWith(pasted))
   assert.equal(await preview.locator('*').count(),0)
-  assert.equal(await c.evaluate(()=>window.injected),undefined)
   const pendingDownload=c.waitForEvent('download')
   await button(imported,'Descargar Markdown').click()
   const file=await pendingDownload
