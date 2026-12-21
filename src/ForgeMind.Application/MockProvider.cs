@@ -66,6 +66,10 @@ public sealed class MockProvider : ISimulationProvider
         Line(verdict);
         if (brief.MinimumMonthlyCostMxn is decimal cost && brief.MonthlyBudgetMxn is decimal budget)
             Line($"Costo mínimo mensual declarado de {Money(cost)} frente al presupuesto de {Money(budget)}.");
+        else if (brief.MonthlyBudgetMxn is decimal knownBudget)
+            Line($"Presupuesto mensual declarado de {Money(knownBudget)}.");
+        else if (brief.MinimumMonthlyCostMxn is decimal knownCost)
+            Line($"Costo mínimo mensual declarado de {Money(knownCost)}.");
         Line(verdict switch
         {
             "NO_GO" => "El costo mínimo supera el presupuesto. Reducir el alcance o revisar el límite antes de invertir.",
@@ -82,6 +86,10 @@ public sealed class MockProvider : ISimulationProvider
         Line("1. Resolver restricciones y registrar la línea base.\n2. Tras la aprobación, ejecutar el piloto.\n3. Comparar resultados y decidir si se amplía.");
 
         Section("Preguntas abiertas");
+        if (brief.MonthlyBudgetMxn != null && brief.MinimumMonthlyCostMxn == null)
+            Line("¿Cuál es el costo mínimo mensual en MXN?");
+        if (brief.MinimumMonthlyCostMxn != null && brief.MonthlyBudgetMxn == null)
+            Line("¿Cuál es el presupuesto mensual en MXN?");
         if (actor == null) Line("¿Quién ejecutará la tarea en el primer piloto?");
         if (action == null) Line("¿Qué tarea concreta debe terminar esa persona?");
         if (metric == null) Line("¿Qué resultado medible justificaría continuar?");

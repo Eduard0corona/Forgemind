@@ -64,7 +64,9 @@ public sealed partial class DiscoveryTests
     public async Task AmbiguousIdeaSeparatesAssumptionsAndUnverifiedFigures()
     {
         var md = await Discover("Quiero vender más", new { unverifiedClaim = "Ahorro del 75%" }, false, "VALIDATE_FIRST");
-        Assert.Contains("Supuesto", md);
+        const string assumption = "el primer cliente podría ser quien realiza la tarea manualmente";
+        Assert.Contains("Supuesto por validar · " + assumption, Section(md, "Supuestos y evidencia"));
+        Assert.DoesNotContain(assumption, Section(md, "Problema y usuario"), StringComparison.OrdinalIgnoreCase);
         Assert.Contains("75%", md.Split("Evidencia pendiente").Last());
         Assert.DoesNotContain("75%", md.Split("Evidencia pendiente").First());
         Assert.Contains("## Puntos ciegos", md);
@@ -77,12 +79,34 @@ public sealed partial class DiscoveryTests
     {
         var md = await Discover("Registrar proveedores", new { requiredCloud = "Azure", proposedCloud = "AWS" },
             true, "VALIDATE_FIRST");
-        Assert.Contains("Decisión vigente", md);
-        Assert.Contains("Azure", md);
-        Assert.Contains("AWS", md);
+        var evidence = Section(md, "Supuestos y evidencia");
+        Assert.Contains("Decisión vigente sobre la nube\n\n    Azure\n", evidence);
+        Assert.Contains("Alternativa propuesta, pendiente de aprobación\n\n    AWS\n", evidence);
         Assert.Contains("Impacto", md);
         foreach (var role in new[] { "Producto", "Arquitectura", "QA", "Desacuerdo" })
             Assert.Contains("### " + role, md);
+    }
+
+    static string Section(string md, string title)
+    {
+        var sections = md.Split("## " + title + "\n\n");
+        Assert.Equal(2, sections.Length);
+        return sections[1].Split("\n## ")[0];
+    }
+
+    [Theory]
+    [InlineData(12750, null, "Presupuesto mensual declarado de 12750 MXN", "¿Cuál es el costo mínimo mensual en MXN?")]
+    [InlineData(null, 7350, "Costo mínimo mensual declarado de 7350 MXN", "¿Cuál es el presupuesto mensual en MXN?")]
+    [InlineData(0, null, "Presupuesto mensual declarado de 0 MXN", "¿Cuál es el costo mínimo mensual en MXN?")]
+    public async Task PartialFinancesPreserveKnownAmountAndAskForMissingValue(
+        int? monthlyBudgetMxn, int? minimumMonthlyCostMxn, string known, string question)
+    {
+        var md = await Discover("Pedidos", new { monthlyBudgetMxn, minimumMonthlyCostMxn },
+            false, "VALIDATE_FIRST");
+        var viability = Section(md, "Viabilidad");
+        Assert.Contains(known, viability);
+        Assert.DoesNotContain("frente al presupuesto", viability);
+        Assert.Contains(question, Section(md, "Preguntas abiertas"));
     }
 
     [Fact]
