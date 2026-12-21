@@ -15,4 +15,6 @@ El workflow Claude Code Review revisa cada PR hacia main cuando se marca como li
 - Los hallazgos llegan como comentarios en línea, más un comentario de resumen.
 - El check `claude-review` queda en rojo si hay hallazgos BLOCKER, si la revisión quedó incompleta o si el PR sigue en borrador.
 
-Complementa la revisión independiente del paso 4, no la sustituye. Requiere el secreto `CLAUDE_CODE_OAUTH_TOKEN` y la app de Claude para GitHub instalada en el repositorio. Un PR que modifica el propio workflow no se revisa automáticamente, porque la action solo corre cuando el workflow coincide con el de main.
+Esta revisión cuenta como la revisión independiente del paso 4: corre en un contexto separado, revisa el diff contra la spec y las pruebas, y queda registrada en el PR con el commit evaluado. La compilación y las pruebas siguen a cargo de la CI (paso 3). Si el resumen dice que Claude no corrió (por ejemplo, en un PR que modifica este workflow) o que la revisión quedó incompleta, se necesita otra revisión independiente: una persona o un agente en un contexto aparte, que reciba solo el PR, el repositorio y la spec, y documente el commit que evaluó.
+
+Requiere el secreto `CLAUDE_CODE_OAUTH_TOKEN` y la app de Claude para GitHub instalada en el repositorio. Un PR que modifica el propio workflow no se revisa automáticamente, porque la action solo corre cuando el workflow coincide con el de main.
