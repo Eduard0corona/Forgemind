@@ -53,6 +53,8 @@ try {
   await button(b,'Pedidos v1').click()
   const text=b.getByLabel('Respuestas y aclaraciones')
   await text.fill('Borrador de soporte')
+  await a.locator('summary').click()
+  await a.getByLabel('Nube aprobada').fill('Azure')
   await a.getByLabel('Respuestas y aclaraciones').fill('Piloto con ventas')
   await button(a,'Guardar nueva versión').click()
   await button(a,'v2').waitFor()
@@ -61,6 +63,12 @@ try {
   assert.match(await b.getByRole('alert').innerText(),/Otra pestaña/)
   assert.equal(await text.inputValue(),'Borrador de soporte')
   console.log('AC-023 OK')
+  const issues=[]
+  function check(ok,msg){if(!ok) issues.push(msg)}
+  await b.setViewportSize({width:390,height:844})
+  check(await b.locator('header span').isVisible(),'Móvil sin indicador de simulación')
+  check(await b.evaluate(()=>document.body.scrollWidth<=innerWidth),'Desbordamiento móvil')
+  check((await b.getByRole('alert').innerText()).includes('Azure'),'CR-015 falta la diferencia de nube')
   start('Worker')
   await button(a,'v1').click()
   await button(a,'Abrir documento').click()
@@ -73,6 +81,7 @@ try {
   await button(a,'Analizar versión guardada').click()
   await button(a,'Abrir documento').click()
   assert.match(await a.locator('pre').innerText(),/Piloto con ventas/)
+  check((await a.locator('.job h3').innerText()).includes('Borrador'),'Dictamen sin traducir')
   await a.close()
   const c=await enter()
   await button(c,'Pedidos v2').click()
@@ -80,6 +89,76 @@ try {
   await button(c,'Abrir documento').click()
   assert.equal(await c.locator('pre').innerText(),original)
   console.log('AC-012 OK')
+
+  // Resolve only the conflicting answer. The cloud changed only in the other tab.
+  const keep=button(b,'Usar v2 como base y conservar mi texto')
+  if(await b.getByLabel('Mi respuesta').count()){
+    check(await keep.isDisabled(),'Se permite guardar una colisión sin decidir')
+    await b.getByLabel('Mi respuesta').check()
+  }
+  await keep.click()
+  await button(b,'Guardar nueva versión').click()
+  await button(b,'v3').waitFor()
+  await b.locator('summary').click()
+  check(await b.getByLabel('Nube aprobada').inputValue()==='Azure','CR-015 se perdió Azure')
+  assert.equal(await text.inputValue(),'Borrador de soporte')
+
+  const requests=[]
+  await b.route('**/api/ideas/*/analyses',async route=>{
+    const r=route.request()
+    requests.push({...r.postDataJSON(),key:r.headers()['idempotency-key'],url:r.url()})
+    if(requests.length<3) return route.abort()
+    await route.continue()
+  })
+  const analyze=button(b,'Analizar versión guardada')
+  for(let i=0;i<2;i++){
+    await analyze.click()
+    await b.getByRole('alert').waitFor()
+    await b.locator('fieldset:not([disabled])').waitFor()
+  }
+  assert.equal(requests[0].key,requests[1].key)
+  await text.fill('Cuarta versión')
+  await button(b,'Guardar nueva versión').click()
+  await button(b,'v4').waitFor()
+  await b.getByLabel('Equipo virtual').uncheck()
+  const refreshed=b.waitForResponse(r=>r.url().endsWith('/revisions') && r.request().method()==='GET')
+  await analyze.click()
+  await refreshed
+  const rows=await (await fetch(requests[0].url.replace(/analyses$/,'revisions'),
+    {headers:{Authorization:'Bearer '+token}})).json()
+  check(requests[2]?.revisionId===rows[3].revisionId && requests[2]?.teamEnabled===false &&
+    requests[2]?.key!==requests[0].key,'CR-013 se reenvió la solicitud anterior')
+  check(rows[2].discovery.requiredCloud==='Azure','CR-015 la revisión guardada perdió la nube')
+  check(await b.evaluate(()=>document.body.scrollWidth<=innerWidth),'Historial desbordado')
+
+  // Delay the 201 while trying to navigate away.
+  const d=await enter()
+  await d.getByLabel('Nombre',{exact:true}).fill('Entrega')
+  await d.getByLabel('Idea',{exact:true}).fill('Planificar envíos')
+  let release,received
+  const gate=new Promise(r=>release=r)
+  const arrived=new Promise(r=>received=r)
+  await d.route('**/api/projects/*/ideas',async route=>{
+    if(route.request().method()!=='POST') return route.continue()
+    const response=await route.fetch()
+    received()
+    await gate
+    await route.fulfill({response})
+  })
+  await button(d,'Guardar idea').click()
+  await arrived
+  check(await button(d,'Crear proyecto').isDisabled() && await d.getByLabel('Proyecto',{exact:true}).isDisabled()
+    && await button(d,'Salir').isDisabled() && await button(d,'Pedidos v4').isDisabled(),
+    'CR-014 navegación habilitada durante el guardado')
+  release()
+  await button(d,'v1').waitFor()
+  await d.getByLabel('Respuestas y aclaraciones').fill('Pendiente')
+  let warned=false
+  d.once('dialog',async dialog=>{warned=true;await dialog.dismiss()})
+  await button(d,'+ Nueva').click()
+  check(warned && await d.getByLabel('Respuestas y aclaraciones').inputValue()==='Pendiente','Se descartó el borrador')
+  assert.deepEqual(issues,[])
+  console.log('CR-013, CR-014, CR-015, navegación, idioma y móvil OK')
 } finally {
   await browser?.close()
   await server?.close()

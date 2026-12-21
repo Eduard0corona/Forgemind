@@ -37,7 +37,9 @@ aside input{margin:0 0 10px}
 .row,.nav{justify-content:space-between}
 .versions{flex-wrap:wrap;margin:12px 0}
 .versions button{width:auto;padding:6px 14px}
+.difference{padding:12px 0;border-bottom:1px solid #e1c69b;margin-bottom:12px}
+.difference p,.difference label{margin:5px 0}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.6 Consolas,monospace;max-height:60vh;overflow:auto;padding:14px;background:#f5f8fa}
 [role=alert]{background:#fff1db;color:#85420b;padding:14px;margin:12px 0;border-radius:8px}
 @media(max-width:990px){.grid{grid-template-columns:1fr}}
-@media(max-width:630px){main{display:block}aside{min-height:auto;padding:16px}header span{display:none}.card{padding:16px}.login{margin:6vh 12px}}
+@media(max-width:630px){main{display:block}aside{min-height:auto;padding:16px}header{flex-wrap:wrap;gap:6px}header span{font-size:10px;letter-spacing:.5px}.card{padding:16px}.login{margin:6vh 12px}}

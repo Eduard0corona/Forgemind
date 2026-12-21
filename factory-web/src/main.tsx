@@ -1,3 +1,4 @@
+import { Conflict } from './Conflict'
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import './style.css'
@@ -6,13 +7,15 @@ type Project = { projectId:string, name:string }
 type Idea = { ideaId:string, name:string, number:number }
 type Job = { executionId:string, artifactId:string|null, status:string, reason:string|null, verdict:string|null }
 type Brief = { actor?:string, action?:string, successMetric?:string, requiredCloud?:string, [key:string]:unknown }
-type Draft = { name:string, idea:string, answers:string, discovery:Brief }
-type Revision = Draft & { revisionId:string, number:number, executions:Job[] }
+export type Draft = { name:string, idea:string, answers:string, discovery:Brief }
+export type Revision = Draft & { revisionId:string, number:number, executions:Job[] }
 type Api = <T>(path:string, body?:unknown, key?:string)=>Promise<T>
 const blank:Draft = { name:'', idea:'', answers:'', discovery:{} }
 const active = (j:Job) => ['QUEUED','RUNNING','VALIDATING','RETRY_PENDING'].includes(j.status)
 const labels:Record<string,string> = { QUEUED:'En cola', RUNNING:'Analizando', VALIDATING:'Validando',
-  RETRY_PENDING:'Corrección pendiente', COMPLETED:'Completado', FAILED:'Falló' }
+  RETRY_PENDING:'Corrección pendiente', COMPLETED:'Completado', FAILED:'Falló', CANCELLED:'Cancelado', BLOCKED:'Bloqueado',
+  NO_GO:'No viable', VALIDATE_FIRST:'Validar primero', GO_WITH_CONDITIONS:'Viable con condiciones',
+  NOT_EVALUATED:'Sin evaluar' }
 function apiFor(token:string):Api {
   return async <T,>(path:string, body?:unknown, key?:string) => {
     const response = await fetch('/api'+path, {
@@ -27,13 +30,30 @@ function apiFor(token:string):Api {
   }
 }
 
+function useNavigation(){
+  const [dirty,mark]=useState(false)
+  const [busy,lock]=useState(false)
+  useEffect(()=>{
+    if(!dirty && !busy) return
+    function protect(e:BeforeUnloadEvent){e.preventDefault();e.returnValue=true}
+    window.addEventListener('beforeunload',protect)
+    return ()=>window.removeEventListener('beforeunload',protect)
+  },[dirty,busy])
+  function confirmLeave(){
+    return !busy && (!dirty || window.confirm('Hay cambios sin guardar. ¿Descartar el borrador y continuar?'))
+  }
+  return {dirty,mark,busy,lock,confirmLeave}
+}
+type Navigation=ReturnType<typeof useNavigation>
+
 function App() {
+  const nav=useNavigation()
   const [session, connect] = useState<{api:Api, projects:Project[]}>()
   const [error, fail] = useState('')
   return <>
-    <header><b><i>F</i> ForgeMind</b><span>SIMULATED · LOCAL</span>
-      {session && <button className="link" onClick={()=>connect(undefined)}>Salir</button>}</header>
-    {session ? <Workspace {...session}/> :
+    <header><b><i>F</i> ForgeMind</b><span>Simulación local</span>
+      {session && <button className="link" disabled={nav.busy} onClick={()=>{if(nav.confirmLeave()){nav.mark(false);connect(undefined)}}}>Salir</button>}</header>
+    {session ? <Workspace {...session} nav={nav}/> :
       <form className="login card" onSubmit={async e=>{
         e.preventDefault()
         const api = apiFor(String(new FormData(e.currentTarget).get('token')).trim())
@@ -48,7 +68,7 @@ function App() {
   </>
 }
 
-function Workspace({api,projects:initial}:{api:Api,projects:Project[]}) {
+function Workspace({api,projects:initial,nav}:{api:Api,projects:Project[],nav:Navigation}) {
   const [projects,setProjects] = useState(initial)
   const [project,select] = useState(initial[0]?.projectId ?? '')
   const [ideas,list] = useState<Idea[]>([])
@@ -62,48 +82,53 @@ function Workspace({api,projects:initial}:{api:Api,projects:Project[]}) {
       .catch(err=>{if(live) fail(err.message)})
     return ()=>{live=false}
   },[project,version])
-  function change(value:string){select(value);open('');list([]);fail('')}
+  function go(value:string){
+    if(value===id || !nav.confirmLeave()) return
+    nav.mark(false);open(value)
+  }
+  function change(value:string){nav.mark(false);select(value);open('');list([]);fail('')}
   return <main>
     <aside><small>PROYECTOS</small>
-      {projects.length>0 && <select aria-label="Proyecto" value={project} onChange={e=>change(e.target.value)}>
+      {projects.length>0 && <select aria-label="Proyecto" disabled={nav.busy} value={project} onChange={e=>{if(nav.confirmLeave()) change(e.target.value)}}>
         {projects.map(p=><option key={p.projectId} value={p.projectId}>{p.name}</option>)}</select>}
       <form onSubmit={async e=>{
         e.preventDefault()
         const form=e.currentTarget, name=String(new FormData(form).get('project')).trim()
-        if (!name) return
+        if (!name || !nav.confirmLeave()) return
+        nav.lock(true)
         try {
           const {projectId}=await api<Project>('/projects',{name})
           setProjects(prev=>[...prev,{projectId,name}]);change(projectId);form.reset()
-        } catch(err){fail((err as Error).message)}
+        } catch(err){fail((err as Error).message)} finally {nav.lock(false)}
       }}><input name="project" aria-label="Nombre del proyecto" placeholder="Nombre del proyecto" required/>
-        <button className="secondary">Crear proyecto</button></form>
+        <button disabled={nav.busy} className="secondary">Crear proyecto</button></form>
       {error && <p role="alert">{error}</p>}
       {project && <><div className="row"><small>IDEAS · {ideas.length}</small>
-        <button className="link" onClick={()=>open('')}>+ Nueva</button></div>
+        <button className="link" disabled={nav.busy} onClick={()=>go('')}>+ Nueva</button></div>
         {ideas.map(i=><button className={'nav '+(id===i.ideaId?'chosen':'')} key={i.ideaId}
-          onClick={()=>open(i.ideaId)}>{i.name} <span>v{i.number}</span></button>)}</>}
+          disabled={nav.busy} onClick={()=>go(i.ideaId)}>{i.name} <span>v{i.number}</span></button>)}</>}
     </aside>
-    {project ? <Editor api={api} project={project} id={id} key={project+id}
+    {project ? <Editor nav={nav} api={api} project={project} id={id} key={project+id}
       saved={value=>{open(value);refresh(n=>n+1)}}/> :
       <section><small>PRIMEROS PASOS</small><h1>Crea tu primer proyecto</h1>
         <p>Agrupa las ideas y sus revisiones por proyecto. Empieza con un nombre en el panel lateral.</p></section>}
   </main>
 }
 
-function Editor({api,project,id,saved}:{api:Api,project:string,id:string,saved:(id:string)=>void}) {
+function Editor({api,project,id,saved,nav}:{nav:Navigation,api:Api,project:string,id:string,saved:(id:string)=>void}) {
   const [draft,edit]=useState<Draft>(blank)
   const [base,setBase]=useState('')
   const [history,setHistory]=useState<Revision[]>([])
   const [selected,view]=useState('')
-  const [busy,lock]=useState(false)
+  const {busy,lock,dirty,mark}=nav
   const [team,toggle]=useState(true)
   const [error,fail]=useState('')
   const [conflict,warn]=useState(false)
-  const [dirty,mark]=useState(false)
-  const pending=useRef<{key:string,team:boolean,revisionId:string}|null>(null)
+  const pending=useRef(new Map<string,string>())
   const generation=useRef(0)
   const url='/ideas/'+id
   const current=history.at(-1)
+  const original=history.find(r=>r.revisionId===base)
   const shown=history.find(r=>r.revisionId===selected)
   function load(r:Revision){
     edit({name:r.name,idea:r.idea,answers:r.answers??'',discovery:r.discovery??{}})
@@ -134,7 +159,7 @@ function Editor({api,project,id,saved}:{api:Api,project:string,id:string,saved:(
   async function save(){
     if(!id){
       const r=await api<Idea>('/projects/'+project+'/ideas',draft)
-      saved(r.ideaId);return
+      mark(false);saved(r.ideaId);return
     }
     try {
       const next=await api<Revision>(url+'/revisions',{...draft,baseRevisionId:base})
@@ -146,10 +171,12 @@ function Editor({api,project,id,saved}:{api:Api,project:string,id:string,saved:(
     }
   }
   async function analyze(){
-    const request=pending.current??{key:crypto.randomUUID(),team,revisionId:base}
-    pending.current=request
-    await api(url+'/analyses',{revisionId:request.revisionId,teamEnabled:request.team,provider:'Mock'},request.key)
-    pending.current=null;await read()
+    const signature=base+':'+team
+    const key=pending.current.get(signature)??crypto.randomUUID()
+    pending.current.set(signature,key)
+    await api(url+'/analyses',{revisionId:base,teamEnabled:team,provider:'Mock'},key)
+    pending.current.delete(signature)
+    await read()
   }
   function update(change:Partial<Draft>){edit({...draft,...change});mark(true)}
   return <section>
@@ -168,11 +195,10 @@ function Editor({api,project,id,saved}:{api:Api,project:string,id:string,saved:(
         </details>
         {id && <label>Respuestas y aclaraciones<textarea rows={4} value={draft.answers}
           onChange={e=>update({answers:e.target.value})}/></label>}
-        {conflict && current && <div role="alert">Otra pestaña guardó la v{current.number}. Tu borrador sigue aquí.
-          <p>{current.name} · {current.idea}</p><p>{current.answers}</p>
-          <button className="secondary" onClick={()=>{setBase(current.revisionId);warn(false);mark(true)}}>
-            Usar v{current.number} como base y conservar mi texto</button>
-          <button className="link" onClick={()=>load(current)}>Descartar mi borrador</button></div>}
+        {conflict && original && current && current.revisionId!==base &&
+          <Conflict key={current.revisionId} original={original} current={current} draft={draft}
+            resolve={merged=>{update(merged);setBase(current.revisionId);view(current.revisionId);warn(false)}}
+            discard={()=>{if(nav.confirmLeave()) load(current)}}/>}
         <button disabled={conflict || !dirty || !draft.name.trim() || !draft.idea.trim()} onClick={()=>run(save)}>
           {id?'Guardar nueva versión':'Guardar idea'}</button>
         {id && <><label className="check"><input type="checkbox" checked={team}
@@ -195,9 +221,9 @@ function Editor({api,project,id,saved}:{api:Api,project:string,id:string,saved:(
 
 function Result({job,api}:{job:Job,api:Api}){
   const [document,setDocument]=useState('')
-  return <div className="job"><small>{labels[job.status]??job.status} · SIMULATED</small>
+  return <div className="job"><small>{labels[job.status]??'Estado desconocido'} · Simulado</small>
     {job.reason && <p>{job.reason}</p>}
-    {job.artifactId && <><h3>{job.verdict} · DRAFT</h3><button className="secondary"
+    {job.artifactId && <><h3>{labels[job.verdict??'']??'Sin evaluar'} · Borrador</h3><button className="secondary"
       onClick={()=>api<string>('/artifacts/'+job.artifactId).then(setDocument).catch(e=>setDocument(e.message))}>
       Abrir documento</button>{document && <pre>{document}</pre>}</>}
   </div>
