@@ -23,6 +23,10 @@ En **Historial**, elige la versión a la que corresponde el documento, incluso s
 
 La importación crea un borrador IMPORTED independiente. Se conserva el contenido bajo un encabezado con la revisión y la procedencia declarada sin verificar. Se admite texto parcial. La importación no llama a proveedores, no asigna un dictamen y no sustituye los resultados SIMULATED. La vista previa muestra texto literal.
 
+Si se rechaza el archivo, guardar queda bloqueado hasta cargar uno válido o confirmar el regreso al texto. Al conservar el texto se restablece el motor a Desconocido.
+
+La web envía un UUID en `Idempotency-Key` y lo conserva al reintentar el mismo envío dentro del diálogo. Tras una respuesta perdida, reintentar sin modificar nada devuelve el mismo documento (201). En el mismo proyecto, reutilizar la clave con otra revisión, texto o motor devuelve 409. Una clave inválida devuelve 400. Por compatibilidad, las llamadas directas sin clave crean un documento por solicitud. Si cierras el diálogo, recargas la página o envías cambios, revisa primero el historial para evitar duplicados.
+
 Para guardar una nota en Obsidian, selecciona **Descargar Markdown** en el documento deseado y coloca el archivo .md en tu bóveda. El nombre incluye el origen y un identificador único. Solo importa contenido de confianza en aplicaciones externas. La sincronización Git y la aprobación de implementación quedan fuera de esta entrega.
 
 ### Prueba web de A07
@@ -105,7 +109,7 @@ LocalUsers usa GUID estables y no vacíos en formato D como claves. El GUID del 
 
 ## Datos de prueba
 
-SQLite crea ForgeMind-A07.db sin modificar los archivos de A01 a A06. Para SQL Server aplicar infra/initial.sql en una base nueva y definir Storage=SqlServer y ConnectionStrings__Factory fuera del repositorio. Se requiere una base nueva para este prototipo. No ejecutar el script sobre esquemas anteriores. La conversión de nombres a GUID requiere un mapeo explícito y no se ejecuta automáticamente. Conservar cualquier base anterior por separado.
+SQLite crea ForgeMind-A07.db sin modificar los archivos de A01 a A06. Para SQL Server aplicar infra/initial.sql en una base nueva y definir Storage=SqlServer y ConnectionStrings__Factory fuera del repositorio. Se requiere una base nueva incluso si probaste A07 antes de que se agregaran las columnas ImportProjectId e ImportKey. En ese caso, configura otro nombre de base en la API y el Worker. No ejecutar el script sobre esquemas anteriores. La conversión de nombres a GUID requiere un mapeo explícito y no se ejecuta automáticamente. Conservar cualquier base anterior por separado.
 
 La clave de idempotencia se reserva por propietario, proyecto, operación y clave enviada. Las revisiones pertenecen a un solo proyecto y los proyectos a un solo propietario. Una repetición idéntica recupera la ejecución. Una clave existente con otra revisión, proveedor o TeamEnabled devuelve 409. Para una clave nueva solo se admite Mock. Los campos revisionId, provider y teamEnabled son obligatorios. Un campo omitido o nulo devuelve 400 antes de reservar la clave. La entrada de la cola fija los datos de esa revisión, cero herramientas y dos intentos como máximo. El Worker admite únicamente el simulador local.
 

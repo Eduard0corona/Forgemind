@@ -66,6 +66,8 @@ GO
 CREATE TABLE [Artifacts] (
     [Id] uniqueidentifier NOT NULL,
     [ExecutionId] uniqueidentifier NULL,
+    [ImportProjectId] uniqueidentifier NULL,
+    [ImportKey] uniqueidentifier NULL,
     [RevisionId] uniqueidentifier NOT NULL,
     [Markdown] nvarchar(max) NOT NULL,
     [Origin] nvarchar(max) NOT NULL,
@@ -74,6 +76,7 @@ CREATE TABLE [Artifacts] (
     [Approval] nvarchar(max) NOT NULL,
     [CreatedUtc] datetimeoffset NOT NULL,
     CONSTRAINT [PK_Artifacts] PRIMARY KEY ([Id]),
+    CONSTRAINT [FK_Artifacts_Revisions_ImportProjectId_RevisionId] FOREIGN KEY ([ImportProjectId], [RevisionId]) REFERENCES [Revisions] ([ProjectId], [Id]),
     CONSTRAINT [FK_Artifacts_Revisions_RevisionId] FOREIGN KEY ([RevisionId]) REFERENCES [Revisions] ([Id]),
     CONSTRAINT [FK_Artifacts_Executions_ExecutionId_RevisionId] FOREIGN KEY ([ExecutionId], [RevisionId]) REFERENCES [Executions] ([Id], [RevisionId]) ON DELETE CASCADE
 );
@@ -95,6 +98,12 @@ GO
 
 
 CREATE UNIQUE INDEX [IX_Artifacts_ExecutionId] ON [Artifacts] ([ExecutionId]) WHERE [ExecutionId] IS NOT NULL;
+GO
+
+CREATE UNIQUE INDEX [IX_Artifacts_ImportProjectId_ImportKey] ON [Artifacts] ([ImportProjectId], [ImportKey]) WHERE [ImportKey] IS NOT NULL;
+GO
+
+CREATE INDEX [IX_Artifacts_ImportProjectId_RevisionId] ON [Artifacts] ([ImportProjectId], [RevisionId]);
 GO
 
 CREATE INDEX [IX_Artifacts_RevisionId] ON [Artifacts] ([RevisionId]);
@@ -122,5 +131,3 @@ GO
 
 CREATE INDEX [IX_Revisions_ProjectId_IdeaId] ON [Revisions] ([ProjectId], [IdeaId]);
 GO
-
-

@@ -2,6 +2,9 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using ForgeMind.Infrastructure;
+using ForgeMind.Domain;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -10,15 +13,102 @@ namespace ForgeMind.Tests;
 
 public sealed partial class DiscoveryTests
 {
-    [Fact]
-    public void AC024_SqlServerAllowsManyImportsButOnlyOneArtifactPerExecution()
+    static string InitialSql() => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "../../../../../infra/initial.sql"));
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AC024_SqlServerArtifactConstraints(bool fromScript)
     {
         using var db = LocalDb();
-        var sql = db.Database.GenerateCreateScript();
-        Assert.Contains("[ExecutionId] uniqueidentifier NULL", sql);
+        var sql = fromScript ? InitialSql() : db.Database.GenerateCreateScript();
+        var table = sql.Split("CREATE TABLE [Artifacts] (")[1].Split(");")[0];
+        Assert.Contains("[ExecutionId] uniqueidentifier NULL", table);
+        Assert.Contains("CREATE UNIQUE INDEX [IX_Artifacts_ImportProjectId_ImportKey] ON [Artifacts] ([ImportProjectId], [ImportKey]) WHERE [ImportKey] IS NOT NULL", sql);
         Assert.Contains("FOREIGN KEY ([RevisionId]) REFERENCES [Revisions] ([Id])", sql);
         Assert.Contains("CREATE UNIQUE INDEX [IX_Artifacts_ExecutionId] ON [Artifacts] ([ExecutionId]) WHERE [ExecutionId] IS NOT NULL", sql);
         Assert.Contains("FOREIGN KEY ([ExecutionId], [RevisionId]) REFERENCES [Executions] ([Id], [RevisionId])", sql);
+    }
+
+    [Fact]
+    public async Task AC024_StorageAllowsManyImportsButOnlyOneArtifactPerExecution()
+    {
+        var options = new DbContextOptionsBuilder<FactoryDb>();
+        if (sql)
+        {
+            var connection = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(sqlConnection)
+                { InitialCatalog = $"ForgeMind_Script_{Guid.NewGuid():N}" };
+            options.UseSqlServer(connection.ConnectionString);
+        }
+        else options.UseSqlite("Data Source=:memory:");
+        using var db = new FactoryDb(options.Options);
+        if (sql) await db.GetService<IRelationalDatabaseCreator>().CreateAsync();
+        try
+        {
+            if (sql)
+            {
+                foreach (var batch in System.Text.RegularExpressions.Regex.Split(InitialSql(), @"(?m)^GO\s*$"))
+                    if (!string.IsNullOrWhiteSpace(batch)) await db.Database.ExecuteSqlRawAsync(batch);
+            }
+            else
+            {
+                await db.Database.OpenConnectionAsync();
+                await db.Database.EnsureCreatedAsync();
+            }
+            var project = new Project(Guid.NewGuid(), aliceId, "Factory");
+            var idea = new Idea(Guid.NewGuid(), project.Id);
+            var revision = new Revision(Guid.NewGuid(), project.Id, idea.Id, "Pedidos", "Texto");
+            var run = new Analysis(Guid.NewGuid(), aliceId, project.Id, "discovery.analyze", "{}", revision.Id,
+                Guid.NewGuid(), "Fake", false, DateTimeOffset.UtcNow, "COMPLETED");
+            var imported = new Artifact(Guid.NewGuid(), null, revision.Id, "Texto", "IMPORTED", "Otro",
+                "NOT_EVALUATED", "DRAFT", DateTimeOffset.UtcNow);
+            var executed = imported with { Id = Guid.NewGuid(), ExecutionId = run.Id, Origin = "SIMULATED" };
+            db.AddRange(project, idea, revision, run, imported, imported with { Id = Guid.NewGuid() }, executed);
+            await db.SaveChangesAsync();
+            Assert.Equal(3, await db.Artifacts.CountAsync());
+            db.Add(executed with { Id = Guid.NewGuid() });
+            var error = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+            Assert.True(error.InnerException is Microsoft.Data.Sqlite.SqliteException { SqliteExtendedErrorCode: 2067 }
+                or Microsoft.Data.SqlClient.SqlException { Number: 2601 or 2627 });
+        }
+        finally
+        {
+            if (sql) await db.Database.EnsureDeletedAsync();
+        }
+    }
+
+    [Fact]
+    public async Task AC024_ImportRetriesAreScopedToProjectAndPayload()
+    {
+        using var host = Host();
+        using var client = Client(host);
+        var project = await Project(client);
+        var idea = await SaveIdea(client, project, "Pedidos");
+        var other = await SaveIdea(client, project, "Otro");
+        var input = new { revisionId = idea.Revision, markdown = "Café", declaredProvider = "Codex" };
+        var url = idea.Url + "/imports";
+        const string header = "Idempotency-Key";
+        var key = Guid.NewGuid().ToString();
+        client.DefaultRequestHeaders.Add(header, key);
+        var responses = await Task.WhenAll(client.PostAsJsonAsync(url, input), client.PostAsJsonAsync(url, input));
+        Assert.All(responses, r => Assert.Equal(HttpStatusCode.Created, r.StatusCode));
+        Assert.Equal(responses[0].Headers.Location, responses[1].Headers.Location);
+        Assert.Equal(await responses[0].Content.ReadAsStringAsync(), await responses[1].Content.ReadAsStringAsync());
+        using var stranger = Client(host, bob);
+        stranger.DefaultRequestHeaders.Add(header, key);
+        Assert.Equal(HttpStatusCode.NotFound, (await stranger.PostAsJsonAsync(url, input)).StatusCode);
+        foreach (var change in new[] { input with { markdown = "Café " }, input with { declaredProvider = "Otro" } })
+            Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(url, change)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(other.Url + "/imports",
+            input with { revisionId = other.Revision })).StatusCode);
+        var separate = await SaveIdea(client, await Project(client), "Independiente");
+        Assert.Equal(HttpStatusCode.Created, (await client.PostAsJsonAsync(separate.Url + "/imports",
+            input with { revisionId = separate.Revision })).StatusCode);
+        client.DefaultRequestHeaders.Remove(header);
+        client.DefaultRequestHeaders.Add(header, "invalid");
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(url, input)).StatusCode);
+        using var scope = host.Services.CreateScope();
+        Assert.Equal(2, await scope.ServiceProvider.GetRequiredService<FactoryDb>().Artifacts.CountAsync());
     }
 
     [Fact]

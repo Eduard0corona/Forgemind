@@ -36,6 +36,8 @@ type Props = { api:Api, url:string, revisionId:string, number:number, disabled:b
 export function ImportDialog({api,url,revisionId,number,disabled,refresh}:Props){
   const dialog=useRef<HTMLDialogElement>(null)
   const [markdown,edit]=useState('')
+  const [fileError,rejectFile]=useState('')
+  const pending=useRef<{markdown:string,provider:string,key:string}|null>(null)
   const [provider,select]=useState('Desconocido')
   const [busy,wait]=useState(false)
   const [error,fail]=useState('')
@@ -48,28 +50,38 @@ export function ImportDialog({api,url,revisionId,number,disabled,refresh}:Props)
   function close(){
     dialog.current?.close()
     dialog.current?.querySelector('form')?.reset()
-    edit('');fail('');select('Desconocido')
+    pending.current=null
+    edit('');fail('');rejectFile('');select('Desconocido')
   }
   function cancel(){
     if(!busy && (!markdown || window.confirm('¿Descartar el texto sin importar?'))) close()
   }
   async function readFile(file?:File){
     if(!file) return
-    if(!file.name.toLowerCase().endsWith('.md')){fail('Selecciona un archivo .md.');return}
+    fail('')
+    if(!file.name.toLowerCase().endsWith('.md')){rejectFile('Selecciona un archivo .md.');return}
     if(markdown && !window.confirm('¿Reemplazar el texto por el archivo?')) return
-    wait(true);fail('')
-    try{edit(new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()))}
-    catch{fail('No se pudo leer el archivo. Usa Markdown en UTF-8.')}
+    wait(true)
+    try{
+      edit(new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()))
+      rejectFile('')
+    }
+    catch{rejectFile('No se pudo leer el archivo. Usa Markdown en UTF-8.')}
     finally{wait(false)}
   }
   async function submit(){
-    if(!markdown.trim() || busy) return
+    if(fileError || !markdown.trim() || busy) return
     wait(true);fail('')
     try{
-      await api(url+'/imports',{revisionId,markdown,declaredProvider:provider})
+      if(pending.current?.markdown!==markdown || pending.current.provider!==provider)
+        pending.current={markdown,provider,key:crypto.randomUUID()}
+      await api(url+'/imports',{revisionId,markdown,declaredProvider:provider},pending.current.key)
       close()
       try{await refresh()}catch{fail('Se guardó la importación. Actualiza el historial para verla.')}
-    }catch(err){fail((err as Error).message)}
+    }catch(err){
+      const message=(err as Error).message
+      fail(message==='conflict' ? 'La clave ya corresponde a otra importación. Revisa el historial.' : message)
+    }
     finally{wait(false)}
   }
   return <>
@@ -89,11 +101,17 @@ export function ImportDialog({api,url,revisionId,number,disabled,refresh}:Props)
             const file=e.target.files?.[0];e.target.value='';readFile(file)
           }}/></label>
           <label>Texto Markdown<textarea placeholder="Pega el texto o selecciona un archivo" rows={7}
-            value={markdown} onChange={e=>edit(e.target.value)}/></label>
+            readOnly={!!fileError} value={markdown} onChange={e=>edit(e.target.value)}/></label>
+          {fileError && <>
+            <p role="alert">{fileError} Selecciona otro archivo o confirma para continuar.</p>
+            <button type="button" onClick={()=>{rejectFile('');select('Desconocido')}}>
+              {markdown ? 'Conservar texto anterior' : 'Volver a pegar texto'}
+            </button>
+          </>}
           {error && <p role="alert">{error}</p>}
           <div className="actions">
             <button type="button" className="secondary" onClick={cancel}>Cancelar</button>
-            <button disabled={!markdown.trim()}>Guardar importación</button>
+            <button disabled={!!fileError || !markdown.trim()}>Guardar importación</button>
           </div>
         </fieldset>
       </form>
