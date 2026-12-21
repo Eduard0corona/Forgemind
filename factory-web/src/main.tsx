@@ -124,7 +124,9 @@ function Editor({api,project,id,saved,nav}:{nav:Navigation,api:Api,project:strin
   const [team,toggle]=useState(true)
   const [error,fail]=useState('')
   const [conflict,warn]=useState(false)
-  const pending=useRef(new Map<string,string>())
+  // Idempotency-Key por revisión y equipo. Se libera cuando el historial muestra la ejecución que aceptó la API:
+  // si la recarga posterior al 202 falla, un nuevo clic recupera la misma ejecución en lugar de crear otra.
+  const pending=useRef(new Map<string,{key:string,executionId?:string}>())
   const generation=useRef(0)
   const url='/ideas/'+id
   const current=history.at(-1)
@@ -139,6 +141,9 @@ function Editor({api,project,id,saved,nav}:{nav:Navigation,api:Api,project:strin
     const rows=await api<Revision[]>(url+'/revisions')
     if(n!==generation.current) return
     setHistory(rows)
+    const shown=new Set(rows.flatMap(r=>r.executions.map(j=>j.executionId)))
+    for(const [signature,{executionId}] of pending.current)
+      if(executionId && shown.has(executionId)) pending.current.delete(signature)
     if(initial) load(rows.at(-1)!)
   }
   useEffect(()=>{
@@ -172,10 +177,11 @@ function Editor({api,project,id,saved,nav}:{nav:Navigation,api:Api,project:strin
   }
   async function analyze(){
     const signature=base+':'+team
-    const key=pending.current.get(signature)??crypto.randomUUID()
-    pending.current.set(signature,key)
-    await api(url+'/analyses',{revisionId:base,teamEnabled:team,provider:'Mock'},key)
-    pending.current.delete(signature)
+    const entry=pending.current.get(signature)??{key:crypto.randomUUID()}
+    pending.current.set(signature,entry)
+    const accepted=await api<{executionId:string}>(url+'/analyses',
+      {revisionId:base,teamEnabled:team,provider:'Mock'},entry.key)
+    entry.executionId=accepted.executionId
     await read()
   }
   function update(change:Partial<Draft>){edit({...draft,...change});mark(true)}
