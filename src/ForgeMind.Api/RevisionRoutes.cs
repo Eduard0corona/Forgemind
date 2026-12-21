@@ -27,6 +27,27 @@ internal static class RevisionRoutes
         var revisions = app.MapGroup("/api/ideas/{ideaId:guid}/revisions");
         revisions.MapGet("", History);
         revisions.MapPost("", Save);
+        app.MapPost("/api/ideas/{ideaId:guid}/imports", Import);
+    }
+
+    static async Task<IResult> Import(Guid ideaId, ImportMarkdown input, FactoryDb db, LocalOwner owner, CancellationToken ct)
+    {
+        if (input.RevisionId == Guid.Empty || string.IsNullOrWhiteSpace(input.Markdown) ||
+            input.DeclaredProvider is not ("Claude Code" or "Codex" or "Otro" or "Desconocido"))
+            return Results.BadRequest();
+        var revision = await Owned(db, owner).SingleOrDefaultAsync(r =>
+            r.IdeaId == ideaId && r.Id == input.RevisionId, ct);
+        if (revision == null) return Results.NotFound();
+
+        // A manual submission has no run, verified authorship, or inferred verdict.
+        var markdown = $"# IMPORTED · DRAFT\n\nRevisión {revision.Id:D} · v{revision.Number}\n\n" +
+            $"Motor declarado · {input.DeclaredProvider} (sin verificar)\n\n---\n\n{input.Markdown}";
+        var document = new Artifact(Guid.NewGuid(), null, revision.Id, markdown,
+            "IMPORTED", input.DeclaredProvider, "NOT_EVALUATED", "DRAFT", DateTimeOffset.UtcNow);
+        db.Artifacts.Add(document);
+        await db.SaveChangesAsync(ct);
+        return Results.Created($"/api/artifacts/{document.Id}", new { artifactId = document.Id,
+            document.RevisionId, document.Origin, document.DeclaredProvider, document.Approval });
     }
 
     static async Task<IResult> History(Guid ideaId, FactoryDb db, LocalOwner owner, CancellationToken ct)
@@ -42,10 +63,15 @@ internal static class RevisionRoutes
                 verdict = db.Artifacts.Where(a => a.ExecutionId == e.Id).Select(a => a.Verdict).FirstOrDefault()
             }).ToListAsync(ct);
         var lookup = jobs.ToLookup(e => e.RevisionId);
+        var imports = await db.Artifacts.Where(a => a.ExecutionId == null && a.Origin == "IMPORTED" &&
+                db.Revisions.Any(r => r.Id == a.RevisionId && r.IdeaId == ideaId))
+            .Select(a => new { a.RevisionId, artifactId = a.Id, a.Origin, a.DeclaredProvider, a.Approval, a.CreatedUtc })
+            .ToListAsync(ct);
+        var byRevision = imports.OrderByDescending(a => a.CreatedUtc).ToLookup(a => a.RevisionId);
         return Results.Ok(revisions.Select(r => new {
             revisionId = r.Id, r.ParentId, r.Number, r.Name, idea = r.Body, r.Answers, r.CreatedUtc,
             discovery = r.DiscoveryJson == null ? null : JsonSerializer.Deserialize<DiscoveryBrief>(r.DiscoveryJson, JsonSerializerOptions.Web),
-            executions = lookup[r.Id]
+            executions = lookup[r.Id], imports = byRevision[r.Id]
         }));
     }
 

@@ -1,4 +1,5 @@
 import { Conflict } from './Conflict'
+import { DocumentActions, ImportDialog, type Imported } from './Documents'
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import './style.css'
@@ -8,8 +9,8 @@ type Idea = { ideaId:string, name:string, number:number }
 type Job = { executionId:string, artifactId:string|null, status:string, reason:string|null, verdict:string|null }
 type Brief = { actor?:string, action?:string, successMetric?:string, requiredCloud?:string, [key:string]:unknown }
 export type Draft = { name:string, idea:string, answers:string, discovery:Brief }
-export type Revision = Draft & { revisionId:string, number:number, executions:Job[] }
-type Api = <T>(path:string, body?:unknown, key?:string)=>Promise<T>
+export type Revision = Draft & { revisionId:string, number:number, executions:Job[], imports:Imported[] }
+export type Api = <T>(path:string, body?:unknown, key?:string)=>Promise<T>
 const blank:Draft = { name:'', idea:'', answers:'', discovery:{} }
 const active = (j:Job) => ['QUEUED','RUNNING','VALIDATING','RETRY_PENDING'].includes(j.status)
 const labels:Record<string,string> = { QUEUED:'En cola', RUNNING:'Analizando', VALIDATING:'Validando',
@@ -213,19 +214,25 @@ function Editor({api,project,id,saved,nav}:{nav:Navigation,api:Api,project:strin
       <div className="versions">{history.map(r=><button className={r===shown?'':'secondary'}
         key={r.revisionId} onClick={()=>view(r.revisionId)}>v{r.number}</button>)}</div>
       {shown && <><h3>{shown.name}</h3><p>{shown.idea}</p><p>{shown.answers}</p>
-        {shown.executions.length===0 && <small>SIN ANÁLISIS</small>}
-        {shown.executions.map(j=><Result key={j.executionId} job={j} api={api}/>)}</>}
+        <ImportDialog key={shown.revisionId} api={api} url={url} revisionId={shown.revisionId}
+          number={shown.number} disabled={busy} refresh={()=>read()}/>
+        {shown.executions.length===0 && <p><small>SIN ANÁLISIS</small></p>}
+        {shown.executions.map(j=><Result key={j.executionId} job={j} api={api}/>)}
+        {shown.imports.map(doc=><div className="job imported" key={doc.artifactId}>
+          <small>IMPORTED · Borrador · v{shown.number}</small>
+          <h3>{doc.declaredProvider} · sin verificar</h3>
+          <p>{new Date(doc.createdUtc).toLocaleString('es-MX')}</p>
+          <DocumentActions api={api} id={doc.artifactId} origin={doc.origin}/>
+        </div>)}</>}
     </article></div>
   </section>
 }
 
 function Result({job,api}:{job:Job,api:Api}){
-  const [document,setDocument]=useState('')
-  return <div className="job"><small>{labels[job.status]??'Estado desconocido'} · Simulado</small>
+  return <div className="job"><small>{labels[job.status]??'Estado desconocido'} · SIMULATED</small>
     {job.reason && <p>{job.reason}</p>}
-    {job.artifactId && <><h3>{labels[job.verdict??'']??'Sin evaluar'} · Borrador</h3><button className="secondary"
-      onClick={()=>api<string>('/artifacts/'+job.artifactId).then(setDocument).catch(e=>setDocument(e.message))}>
-      Abrir documento</button>{document && <pre>{document}</pre>}</>}
+    {job.artifactId && <><h3>{labels[job.verdict??'']??'Sin evaluar'} · Borrador</h3>
+      <DocumentActions api={api} id={job.artifactId} origin="SIMULATED"/></>}
   </div>
 }
 

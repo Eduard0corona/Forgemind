@@ -19,10 +19,12 @@ public sealed class FactoryDb(DbContextOptions<FactoryDb> options) : DbContext(o
         model.Entity<Analysis>().HasIndex(x => new { x.Status, x.EnqueuedMs });
         model.Entity<Attempt>().HasKey(x => new { x.ExecutionId, x.Number });
         model.Entity<Attempt>().HasOne<Analysis>().WithMany().HasForeignKey(x => x.ExecutionId);
-        model.Entity<Artifact>().HasIndex(x => x.ExecutionId).IsUnique();
+        model.Entity<Artifact>().HasIndex(x => x.ExecutionId).IsUnique().HasFilter("[ExecutionId] IS NOT NULL");
+        model.Entity<Artifact>().HasOne<Revision>().WithMany().HasForeignKey(a => a.RevisionId)
+            .OnDelete(DeleteBehavior.NoAction);
         model.Entity<Artifact>().HasOne<Analysis>().WithMany()
             .HasForeignKey(x => new { x.ExecutionId, x.RevisionId })
-            .HasPrincipalKey(x => new { x.Id, x.RevisionId });
+            .HasPrincipalKey(x => new { x.Id, x.RevisionId }).OnDelete(DeleteBehavior.Cascade);
         model.Entity<Idea>().HasOne<Project>().WithMany().HasForeignKey(i => i.ProjectId);
         model.Entity<Revision>().HasIndex(r => new { r.IdeaId, r.Number }).IsUnique();
         model.Entity<Revision>().HasOne<Revision>().WithMany()

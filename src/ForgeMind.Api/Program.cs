@@ -12,7 +12,7 @@ builder.Services.AddDbContext<FactoryDb>((services, options) =>
     var connection = config.GetConnectionString("Factory");
     switch (config["Storage"] ?? "Sqlite")
     {
-        case "Sqlite": options.UseSqlite(connection ?? "Data Source=ForgeMind-A06.db"); break;
+        case "Sqlite": options.UseSqlite(connection ?? "Data Source=ForgeMind-A07.db"); break;
         case "SqlServer": options.UseSqlServer(connection ?? throw new InvalidOperationException("Missing Factory connection")); break;
         default: throw new InvalidOperationException("Unknown storage");
     }
@@ -150,9 +150,10 @@ app.MapGet("/api/executions/{id:guid}", async (Guid id, FactoryDb db, LocalOwner
 app.MapGet("/api/artifacts/{id:guid}", async (Guid id, FactoryDb db, LocalOwner owner, CancellationToken ct) =>
 {
     var result = await db.Artifacts.AsNoTracking().SingleOrDefaultAsync(a => a.Id == id &&
-        db.Executions.Any(e => e.Id == a.ExecutionId && e.OwnerId == owner.Id), ct);
+        db.Revisions.Any(r => r.Id == a.RevisionId &&
+            db.Projects.Any(p => p.Id == r.ProjectId && p.OwnerId == owner.Id)), ct);
     return result is null ? Results.NotFound() : Results.File(
-        System.Text.Encoding.UTF8.GetBytes(result.Markdown), "text/markdown", $"SIMULATED-{id}.md");
+        System.Text.Encoding.UTF8.GetBytes(result.Markdown), "text/markdown; charset=utf-8", $"{result.Origin}-{id}.md");
 });
 
 app.MapRevisionRoutes();

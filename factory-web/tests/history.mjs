@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { readFile } from 'node:fs/promises'
 import { setTimeout as wait } from 'node:timers/promises'
 import assert from 'node:assert/strict'
 
@@ -21,6 +22,16 @@ function start(name,extra={}){
 let browser,server
 const api='http://127.0.0.1:15168'
 const button=(page,name)=>page.getByRole('button',{name,exact:true})
+async function download(page,origin){
+  const ready=page.waitForEvent('download')
+  await button(page,'Descargar Markdown').click()
+  const file=await ready
+  assert.ok(file.suggestedFilename().startsWith(origin+'-'))
+  assert.ok(file.suggestedFilename().endsWith('.md'))
+  if(process.env.FORGEMIND_EVIDENCE_DIR)
+    await file.saveAs(join(process.env.FORGEMIND_EVIDENCE_DIR,file.suggestedFilename()))
+  return readFile(await file.path(),'utf8')
+}
 async function enter(){
   const p=await browser.newPage()
   p.setDefaultTimeout(12000)
@@ -41,13 +52,20 @@ try {
   server=await createServer({configFile:false,server:{host:'127.0.0.1',port:15173,strictPort:true,proxy:{'/api':api}}})
   await server.listen()
   browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL||'chrome',headless:true})
-  const a=await enter()
+  let a=await enter()
   await a.getByLabel('Nombre del proyecto').fill('Ventas')
   await button(a,'Crear proyecto').click()
   await a.getByLabel('Nombre',{exact:true}).fill('Pedidos')
   await a.getByLabel('Idea',{exact:true}).fill('Registrar pedidos')
   await button(a,'Guardar idea').click()
+  const accepted=a.waitForResponse(r=>r.url().endsWith('/analyses') && r.status()===202)
   await button(a,'Analizar versión guardada').click()
+  const {revisionId}=await (await accepted).json()
+  await a.getByText(/En cola/).waitFor()
+  await browser.close()
+  browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL||'chrome',headless:true})
+  a=await enter()
+  await button(a,'Pedidos v1').click()
   await a.getByText(/En cola/).waitFor()
   const b=await enter()
   await button(b,'Pedidos v1').click()
@@ -73,6 +91,11 @@ try {
   await button(a,'v1').click()
   await button(a,'Abrir documento').click()
   const original=await a.locator('pre').innerText()
+  const first=await download(a,'SIMULATED')
+  assert.equal(first.match(/^## /gm)?.length,11)
+  assert.ok(first.includes(revisionId))
+  assert.ok(first.startsWith('# SIMULATED · DRAFT'))
+  console.log('AC-021 OK')
   assert.ok(!original.includes('Piloto con ventas'))
   await button(a,'v2').click()
   await a.getByText('SIN ANÁLISIS').waitFor()
@@ -81,6 +104,8 @@ try {
   await button(a,'Analizar versión guardada').click()
   await button(a,'Abrir documento').click()
   assert.match(await a.locator('pre').innerText(),/Piloto con ventas/)
+  const second=await download(a,'SIMULATED')
+  assert.ok(second.includes('Piloto con ventas') && !second.includes(revisionId))
   check((await a.locator('.job h3').innerText()).includes('Borrador'),'Dictamen sin traducir')
   await a.close()
   const c=await enter()
@@ -89,6 +114,44 @@ try {
   await button(c,'Abrir documento').click()
   assert.equal(await c.locator('pre').innerText(),original)
   console.log('AC-012 OK')
+
+  const pasted='## Propuesta\n\n[[Catálogos]] y revisión de costos.\n<script>window.injected=true</script>'
+  await button(c,'Importar Markdown').click()
+  await c.getByLabel('Motor declarado').selectOption('Claude Code')
+  await c.getByLabel('Texto Markdown').fill(pasted)
+  await button(c,'Guardar importación').click()
+  const imported=c.locator('.imported')
+  await imported.waitFor()
+  assert.match(await imported.innerText(),/Claude Code .*sin verificar/)
+  await button(imported,'Abrir documento').click()
+  assert.equal(await c.evaluate(()=>window.injected),undefined)
+  const pendingDownload=c.waitForEvent('download')
+  await button(imported,'Descargar Markdown').click()
+  const file=await pendingDownload
+  assert.match(file.suggestedFilename(),/^IMPORTED-.*\.md$/)
+  const manual=await readFile(await file.path(),'utf8')
+  assert.ok(manual.startsWith('# IMPORTED · DRAFT') && manual.includes(revisionId))
+  assert.ok(manual.includes('Claude Code') && manual.includes('sin verificar') && manual.endsWith(pasted))
+  await button(c,'v2').click()
+  assert.equal(await imported.count(),0)
+  await button(c,'Importar Markdown').click()
+  await c.getByLabel('Motor declarado').selectOption('Codex')
+  await c.locator('input[type=file]').setInputFiles({
+    name:'notas.md',mimeType:'text/markdown',buffer:Buffer.from('## Café\n\n[[Prueba]]')
+  })
+  await button(c,'Guardar importación').click()
+  await imported.waitFor()
+  assert.match(await imported.innerText(),/Codex .*sin verificar/)
+  await button(imported,'Abrir documento').click()
+  assert.ok((await imported.locator('pre').innerText()).endsWith('[[Prueba]]'))
+  await c.reload()
+  await c.getByLabel('Clave local').fill(token)
+  await button(c,'Entrar').click()
+  await button(c,'Pedidos v2').click()
+  await button(c,'v1').click()
+  await imported.waitFor()
+  assert.match(await imported.innerText(),/Claude Code .*sin verificar/)
+  console.log('AC-024 OK')
 
   // Resolve only the conflicting answer. The cloud changed only in the other tab.
   const keep=button(b,'Aplicar selección sobre v2')
@@ -112,7 +175,7 @@ try {
   for(let i=0;i<2;i++){
     await analyze.click()
     await b.getByRole('alert').waitFor()
-    await b.locator('fieldset:not([disabled])').waitFor()
+    await b.locator('article > fieldset:not([disabled])').waitFor()
   }
   assert.equal(requests[0].key,requests[1].key)
   await text.fill('Cuarta versión')
