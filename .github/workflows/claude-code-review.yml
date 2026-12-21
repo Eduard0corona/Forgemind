@@ -47,8 +47,8 @@ jobs:
             title: Dominio y aplicación
             paths: src/ForgeMind.Domain src/ForgeMind.Application
             focus: >-
-              estados y transiciones de la ejecución (QUEUED, RUNNING, VALIDATING, COMPLETED, FAILED, RETRY_PENDING,
-              BLOCKED con su motivo) contra SPEC-001 y PLAN-001; revisiones inmutables y entrada fijada al aceptar la
+              estados y transiciones de la ejecución (QUEUED, RUNNING, VALIDATING, COMPLETED, FAILED, CANCELLED,
+              RETRY_PENDING, BLOCKED con su motivo) contra SPEC-001 y PLAN-001; revisiones inmutables y entrada fijada al aceptar la
               petición; reglas del simulador de descubrimiento (NO_GO cuando el costo mínimo supera el presupuesto,
               VALIDATE_FIRST cuando falta actor, tarea o indicador o las nubes difieren, GO_WITH_CONDITIONS en otro
               caso; importes no negativos, comparación sin mayúsculas y con espacios recortados; ningún dictamen
@@ -101,6 +101,8 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
+          # Claude puede leer el checkout: el token del job no debe quedar en .git/config. La revisión no hace push.
+          persist-credentials: false
 
       # El diff del área. Se lee con Read, no con `gh pr diff`, que trae todos los archivos del PR. El repositorio no
       # tiene archivos generados (no hay migraciones ni clientes generados): si se agregan, excluirlos aquí y en el job
@@ -167,8 +169,9 @@ jobs:
                Rules: docs/SPEC-001-v0.2.md (the approved baseline: business rules, states and acceptance criteria
                AC-###), docs/PLAN-001-Entrega-A.md (persistence invariants, HTTP contracts, execution and recovery),
                README.md (the behavior the current delivery promises: discovery rules, recovery, identity and data)
-               and CONTRIBUTING.md. The code must do what they say: cite the ID (AC-###, RN-###, PA-###, BLK-###) or
-               the section in each finding that rests on one, and read it before you cite it.
+               and CONTRIBUTING.md. The code must do what they say: cite the acceptance criterion (AC-###), the open
+               question (PA-###) or the document section in each finding that rests on one, and read it before you
+               cite it. Do not cite IDs the repository does not define.
             3. Hunt for bugs. For every function, query, endpoint or test your patch adds or changes, ask what can
                reach it: empty, null, zero, negative, limits and overflow, duplicates, items arriving out of order,
                overlapping or boundary ranges, retries and two requests or two workers at the same time, an expired
@@ -344,6 +347,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
+          # El commit que revisaron los jobs de área: queda en el resumen como registro (CONTRIBUTING.md, paso 4).
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           # Las áreas de la matriz del job review, en el mismo orden.
           REVIEW_AREAS: domain-application infrastructure-hosts tests docs-and-rest
         run: |
@@ -379,8 +384,8 @@ jobs:
                 not_run: any(.[]; .status == "not-run")
               }' <<<"$RESULT")
           incomplete=$(jq '.incomplete' <<<"$RESULT")
-          body=$(jq -r --arg m "$marker" '
-            "\($m)\n**BLOCKER** \(.blocker) · **MAJOR** \(.major) · **MINOR** \(.minor)"
+          body=$(jq -r --arg m "$marker" --arg sha "$HEAD_SHA" '
+            "\($m)\n**BLOCKER** \(.blocker) · **MAJOR** \(.major) · **MINOR** \(.minor)\n\nCommit evaluado: `\($sha)`"
             + (if .incomplete then
                 "\n\n**Revisión incompleta**: los conteos cubren solo lo revisado. Sin revisar:\n"
                 + ([.areas[] | select(.status == "failed") | "- \(.title): su revisión falló (ver el job `review (\(.area))`)"]
