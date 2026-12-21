@@ -3,8 +3,5 @@
 *.db*
 .vs/
 .env*
-
-**/appsettings.Local.json
-**/TestResults/
-*.pfx
-*.pem
+**/node_modules/
+**/dist/
