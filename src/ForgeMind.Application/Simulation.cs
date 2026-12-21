@@ -1,6 +1,9 @@
 namespace ForgeMind.Application;
 
-public sealed record SimulationInput(string Name, string Idea, string Template, string[] Tools, int MaxAttempts, bool TeamEnabled, DiscoveryBrief? Discovery = null);
+public sealed record SimulationInput(string Name, string Idea, string Template, string[] Tools, int MaxAttempts, bool TeamEnabled, DiscoveryBrief? Discovery = null)
+{
+    public string? CorrectionReason { get; init; }
+}
 
 public sealed record SimulationResult(string Markdown, string Verdict);
 
