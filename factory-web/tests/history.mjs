@@ -121,11 +121,14 @@ try {
   await c.getByLabel('Texto Markdown').fill(pasted)
   // Unsaved Markdown survives Cancelar, Escape and leaving the page until the person confirms.
   const importDialog=c.getByRole('dialog',{name:'Importar Markdown'})
-  for(const leave of [()=>button(c,'Cancelar').click(),()=>c.keyboard.press('Escape')]){
+  // Escape twice in a row: Chrome lets a dialog block only one cancel per user activation, then closes it anyway.
+  const escape=()=>c.keyboard.press('Escape')
+  for(const leave of [()=>button(c,'Cancelar').click(),escape,escape,escape]){
     let asked=false
     c.once('dialog',d=>{asked=true;return d.dismiss()})
     await leave()
-    assert.ok(asked && await importDialog.isVisible())
+    assert.ok(asked)
+    await importDialog.waitFor({timeout:2000})
     assert.equal(await c.getByLabel('Texto Markdown').inputValue(),pasted)
   }
   assert.ok(await c.evaluate(()=>!dispatchEvent(new Event('beforeunload',{cancelable:true}))))

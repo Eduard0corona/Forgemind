@@ -35,6 +35,9 @@ export function DocumentActions({api,id,origin}:{api:Api,id:string,origin:'IMPOR
 type Props = { api:Api, url:string, revisionId:string, number:number, disabled:boolean, refresh:()=>Promise<void> }
 export function ImportDialog({api,url,revisionId,number,disabled,refresh}:Props){
   const dialog=useRef<HTMLDialogElement>(null)
+  // Set by close(): any other close comes from the browser, which ends a dialog after one blocked cancel per user
+  // activation (repeated Escape), even if the person rejected the discard.
+  const closing=useRef(false)
   const [markdown,edit]=useState('')
   const [fileError,rejectFile]=useState('')
   const pending=useRef<{markdown:string,provider:string,key:string}|null>(null)
@@ -48,6 +51,7 @@ export function ImportDialog({api,url,revisionId,number,disabled,refresh}:Props)
     return ()=>window.removeEventListener('beforeunload',guard)
   },[markdown,busy])
   function close(){
+    closing.current=!!dialog.current?.open
     dialog.current?.close()
     dialog.current?.querySelector('form')?.reset()
     pending.current=null
@@ -90,7 +94,12 @@ export function ImportDialog({api,url,revisionId,number,disabled,refresh}:Props)
     <button className="secondary" disabled={disabled} onClick={()=>{fail('');dialog.current?.showModal()}}>
       Importar Markdown</button>
     {error && !dialog.current?.open && <p role="alert">{error}</p>}
-    <dialog ref={dialog} aria-label="Importar Markdown" onCancel={e=>{e.preventDefault();cancel()}}>
+    <dialog ref={dialog} aria-label="Importar Markdown" onCancel={e=>{e.preventDefault();cancel()}}
+      onClose={()=>{
+        if(closing.current){closing.current=false;return}
+        if(markdown || busy) dialog.current?.showModal()
+        else close()
+      }}>
       <form onSubmit={e=>{e.preventDefault();submit()}}>
         <small>IMPORTACIÓN MANUAL · v{number}</small>
         <h2>Importar Markdown</h2>
