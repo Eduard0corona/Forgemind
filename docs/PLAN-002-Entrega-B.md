@@ -533,7 +533,7 @@ B02 puede empezar en paralelo con B01, porque no depende del proveedor. B03 nece
 
 | ID | Pregunta | Recomendación |
 |---|---|---|
-| Q1 | ¿Modo de facturación del piloto? (a) suscripción con `setup-token`, (b) API key con tope, (c) NO_GO | (a) si aceptas por escrito la ambigüedad de los Consumer Terms. Si no, (b) con un tope de 10 USD al mes |
+| Q1 | ¿Modo de facturación del piloto? (a) suscripción con `setup-token`, (b) API key con tope, (c) NO_GO | **Resuelta el 21 de diciembre de 2026: (a) suscripción de Claude.** Registrada en [[ADR-001-Proveedor-piloto-B]] |
 | Q2 | ¿Primer proveedor Claude Code, con Codex diferido? | Sí |
 | Q3 | ¿El piloto local sin Azure, aplazando PA-001? | Sí. Azure, Entra ID y la cola por HTTPS se planean después de B06 con estimación de costo |
 | Q4 | ¿Reanudación de QUOTA solo manual en B? | Sí. La reanudación programada después de `retryAfter` puede venir después, con su propio límite |
