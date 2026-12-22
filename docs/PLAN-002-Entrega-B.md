@@ -335,6 +335,7 @@ public sealed record ProviderUsage(long? InputTokens, long? OutputTokens, decima
 - **Directorio de trabajo.** Es temporal, vacío y se crea por intento. Se elimina al terminar.
 - **Entorno.** Se construye desde cero:
   - `PATH` mínimo.
+  - Las variables de sistema de Windows que necesitan el proceso y la red: `SystemRoot`, `windir`, `USERPROFILE`, `TEMP`, `TMP`, `LOCALAPPDATA`, `APPDATA`, `ComSpec` y `PATHEXT`. Sin `SystemRoot`, Winsock no inicializa y toda conexión falla. La lista definitiva la fija B01 (ADR-001, paso 6b).
   - `CLAUDE_CONFIG_DIR` dedicado.
   - `CLAUDE_CODE_OAUTH_TOKEN` en el modo (a), o `ANTHROPIC_API_KEY` en el modo (b).
   - Nunca los dos.
