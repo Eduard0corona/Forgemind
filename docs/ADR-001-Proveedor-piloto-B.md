@@ -36,7 +36,7 @@ El CLI identifica el uso no interactivo ante el proveedor. ForgeMind no altera n
 4. **El proceso del CLI nunca recibe `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `apiKeyHelper`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY`, `ANTHROPIC_BASE_URL` ni variables de proxy.** Sin cambio automático a la API. El equipo no tiene configuración administrada de Claude Code (B-CR-004).
 5. **Cero herramientas, cero MCP, un turno**, directorio de trabajo vacío, `CLAUDE_CONFIG_DIR` dedicado y las variables de supresión de reenvíos y de aislamiento de PLAN-002 §11.2. `CLAUDE_CODE_MAX_RETRIES=0` **no basta**: en el CLI 2.1.355 hay dos reenvíos internos que no controla (B-CR-001).
 6. **Antes de cualquier envío real desde ForgeMind, B02 tiene que estar fusionado** (OUTCOME_UNKNOWN sin reenvío automático y concesión por proveedor), **y se cumple la puerta de habilitación** de PLAN-002 CND-6, que se activa en el PR BH, después de fusionar la interfaz de decisiones (B05). El laboratorio manual de este documento es independiente de esa regla.
-7. **El token vive solo en el almacén de credenciales del sistema operativo** de la PC. Nunca en el repositorio, `appsettings`, la base de datos, los logs ni una variable de entorno de la sesión.
+7. **El token vive solo en el almacén de credenciales del sistema operativo** de la PC: cifrado con DPAPI para el usuario que ejecuta el Worker (paso 6). Nunca en el repositorio, `appsettings`, la base de datos, los logs ni una variable de entorno de la sesión.
 8. **Versión fijada en una instalación dedicada del CLI** para el Worker, sin autoactualización, que pasó el [banco de reenvíos](evidence/B01/banco-reenvios/README.md). Cambiar de versión o de modelo exige repetir el banco (B-CR-007).
 9. **Sin compartir, revender ni ofrecer como servicio** un ForgeMind con proveedor real.
 10. **Antes de exponer la web fuera de loopback (Azure)**, una lista permitida de identidades de un solo elemento: el titular.
@@ -221,13 +221,25 @@ Invoke-ClaudeIsolated -Token $revoked -Stdin "OK" -Out auth-revoked.jsonl
 
 Si claude.ai no permite revocar el token, se registra como limitación del accesorio y la salida real se captura en B06.
 
-### 6. Limpieza
+### 6. Guardar el token y limpiar
+
+Primero se guarda el token definitivo y después se borra de la sesión. Se guarda cifrado con DPAPI (PLAN-002 §14, modo a), con la sesión del **mismo usuario de Windows que ejecutará el Worker**: DPAPI ata el cifrado a ese usuario y ese equipo. `ConvertFrom-SecureString` sin `-Key` usa DPAPI y nunca convierte el token a texto plano en la sesión.
 
 ```powershell
+$dir = Join-Path $env:LOCALAPPDATA "ForgeMind"
+New-Item -ItemType Directory -Force $dir | Out-Null
+$acl = Get-Acl $dir; $acl.SetAccessRuleProtection($true, $false)
+$acl.Access | ForEach-Object { $acl.RemoveAccessRule($_) | Out-Null }
+$acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.WindowsIdentity]::GetCurrent().Name, "FullControl", "ContainerInherit,ObjectInherit", "None", "Allow"))
+Set-Acl $dir $acl
+$tokenFile = Join-Path $dir "claude-token.dpapi"
+$token | ConvertFrom-SecureString | Set-Content -NoNewline $tokenFile
+# Comprobación sin mostrar el valor: se puede descifrar y tiene la misma longitud.
+"guardado=" + ((Get-Content $tokenFile | ConvertTo-SecureString).Length -eq $token.Length)
 Remove-Variable token, revoked -ErrorAction SilentlyContinue
 ```
 
-Guardar el token definitivo en el almacén de credenciales de Windows, no en un archivo.
+Registrar la ruta y `guardado=True`, nunca el contenido del archivo. Registrar también la **fecha de emisión** y la **fecha de caducidad** del token (PLAN-002 §14, modo a: dura un año y la interfaz avisa antes de que venza): la que muestre `claude setup-token` o la configuración de la cuenta en claude.ai; si ninguna la muestra, la de emisión más un año, marcada como estimada. El archivo solo sirve en ese equipo y con ese usuario; copiarlo a otro lado no lo descifra. Si el token se reemplaza, se sobrescribe este archivo, se revoca el anterior y se actualizan las dos fechas. Si `guardado=False`, no se continúa: se revoca el token y se repite el paso 1.
 
 ## Qué registrar
 
@@ -246,5 +258,6 @@ Guardar el token definitivo en el almacén de credenciales de Windows, no en un 
 | 8 | Créditos de uso adicional | Apagados, con captura de Settings › Usage | |
 | 8b | Uso de datos para entrenamiento | Estado de la opción en la configuración de privacidad de la cuenta, con captura (CND-7) | |
 | 9 | Cuota | Solo si ocurre de forma natural: guardar el JSON del error. Si no ocurre, se cubre con un accesorio en B03 | |
+| 10 | Token guardado (paso 6) | Ruta del archivo, `guardado=True`, fecha de emisión y fecha de caducidad (indicar si es estimada); nunca su contenido | |
 
 **Resultado de B01:** GO / GO_WITH_CONDITIONS / NO_GO. Pendiente.

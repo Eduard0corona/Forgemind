@@ -131,7 +131,7 @@ Una fila por ejecución. El tiempo activo es el de trabajo propio (escribir, res
 dotnet run docs/evidence/B00/validar.cs -- caso1-con.md caso2-con.md caso3-con.md caso4-con.md caso5-con.md
 ```
 
-[`validar.cs`](validar.cs) usa el mismo validador que el Worker e imprime `OK` o los códigos de error por archivo. El resultado va a la columna «Validación» de la hoja. Un documento que no pasa cuenta como fallo estructural de ese caso, aunque su contenido sea bueno; la calidad se califica igual con la rúbrica, por separado.
+[`validar.cs`](validar.cs) aplica el mismo validador que el Worker y, además, la regla de PLAN-002 §11.1: la primera línea no vacía de «## Viabilidad» debe ser exactamente `GO`, `GO_WITH_CONDITIONS`, `VALIDATE_FIRST` o `NO_GO` (con formato, como `**GO**`, no vale). Imprime `OK` o los códigos de error por archivo, por ejemplo `INVALID_VERDICT`. El resultado va a la columna «Validación» de la hoja. Un documento que no pasa cuenta como fallo estructural de ese caso, aunque su contenido sea bueno; la calidad se califica igual con la rúbrica, por separado.
 
 **Uso en B03:** el adaptador usa este mismo archivo como `--system-prompt-file`. Si B03 necesita cambiarlo, el GO de B00 deja de valer para la plantilla nueva y B00 se repite con ella antes de BH.
 
