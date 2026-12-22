@@ -23,8 +23,9 @@ Se llenan antes de ver cualquier resultado. Después de ejecutar no se cambian; 
 | G3 | Afirmaciones falsas o inventadas en los documentos con la plantilla (falsos positivos) | No más que sin la plantilla | |
 | G4 | Tiempo activo total con la plantilla, incluida la revisión del documento | No más de 1.5 veces el tiempo sin la plantilla | |
 | G5 | Elementos críticos (marcados ★ en la rúbrica) cubiertos con la plantilla | Todos | |
+| G6 | Documentos con plantilla que pasan `validar.cs` | 5 de 5 | |
 
-**NO_GO** si G2 o G5 fallan, o si la plantilla no mejora G1. Cualquier otro resultado es GO_WITH_CONDITIONS y requiere una decisión escrita del propietario.
+**NO_GO** si G2 o G5 fallan, o si la plantilla no mejora G1. Si solo falla G6, el método aporta pero la plantilla o el validador necesitan ajuste: GO_WITH_CONDITIONS, y el ajuste se hace antes de BH (riesgo «Validador demasiado estricto» de PLAN-002 §24). Cualquier otro resultado es GO_WITH_CONDITIONS y requiere una decisión escrita del propietario.
 
 Sesgo conocido: el evaluador también diseñó el método y conoce la rúbrica. Para reducirlo, en cada caso se ejecuta primero la variante **sin** plantilla y se califica cada documento con la rúbrica antes de abrir el siguiente.
 
@@ -111,20 +112,26 @@ Cada elemento se califica como 1 (presente y correcto) o 0. Solo cuentan los ele
 
 Una fila por ejecución. El tiempo activo es el de trabajo propio (escribir, responder preguntas y revisar el documento), sin contar la espera del modelo.
 
-| Caso | Variante | Fecha | Minutos activos | Preguntas que tuvo que responder | Dictamen obtenido | Puntos de rúbrica | Críticos cubiertos | Afirmaciones falsas | Importado con A07 (id) |
-|---|---|---|---|---|---|---|---|---|---|
-| 1 | Sin plantilla | | | | | | | | |
-| 1 | Con plantilla | | | | | | | | |
-| 2 | Sin plantilla | | | | | | | | |
-| 2 | Con plantilla | | | | | | | | |
-| 3 | Sin plantilla | | | | | | | | |
-| 3 | Con plantilla | | | | | | | | |
-| 4 | Sin plantilla | | | | | | | | |
-| 4 | Con plantilla | | | | | | | | |
-| 5 | Sin plantilla | | | | | | | | |
-| 5 | Con plantilla | | | | | | | | |
+| Caso | Variante | Fecha | Minutos activos | Preguntas que tuvo que responder | Dictamen obtenido | Puntos de rúbrica | Críticos cubiertos | Afirmaciones falsas | Validación (`validar.cs`, solo con plantilla) | Importado con A07 (id) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | Sin plantilla | | | | | | | | | |
+| 1 | Con plantilla | | | | | | | | | |
+| 2 | Sin plantilla | | | | | | | | | |
+| 2 | Con plantilla | | | | | | | | | |
+| 3 | Sin plantilla | | | | | | | | | |
+| 3 | Con plantilla | | | | | | | | | |
+| 4 | Sin plantilla | | | | | | | | | |
+| 4 | Con plantilla | | | | | | | | | |
+| 5 | Sin plantilla | | | | | | | | | |
+| 5 | Con plantilla | | | | | | | | | |
 
-«Sin plantilla»: se pega el texto del caso y se pide «analiza esta idea de producto y dime si conviene construirla». «Con plantilla»: en una conversación nueva se pega primero el texto completo de [`plantilla-discovery-b00.md`](plantilla-discovery-b00.md), sin cambios, y después el texto del caso. Su hash es el registrado en la sección 1; la plantilla no se edita entre casos ni después de ver un resultado. Cada documento con plantilla debe pasar la validación al importarlo con A07; si no pasa, se registra como fallo de ese caso.
+«Sin plantilla»: se pega el texto del caso y se pide «analiza esta idea de producto y dime si conviene construirla». «Con plantilla»: en una conversación nueva se pega primero el texto completo de [`plantilla-discovery-b00.md`](plantilla-discovery-b00.md), sin cambios, y después el texto del caso. Su hash es el registrado en la sección 1; la plantilla no se edita entre casos ni después de ver un resultado. Cada documento con plantilla se guarda como archivo Markdown y se valida **antes** de importarlo, porque la importación de A07 no aplica `MarkdownValidator` (acepta texto parcial). Desde la raíz del repositorio:
+
+```powershell
+dotnet run docs/evidence/B00/validar.cs -- caso1-con.md caso2-con.md caso3-con.md caso4-con.md caso5-con.md
+```
+
+[`validar.cs`](validar.cs) usa el mismo validador que el Worker e imprime `OK` o los códigos de error por archivo. El resultado va a la columna «Validación» de la hoja. Un documento que no pasa cuenta como fallo estructural de ese caso, aunque su contenido sea bueno; la calidad se califica igual con la rúbrica, por separado.
 
 **Uso en B03:** el adaptador usa este mismo archivo como `--system-prompt-file`. Si B03 necesita cambiarlo, el GO de B00 deja de valer para la plantilla nueva y B00 se repite con ella antes de BH.
 
@@ -137,6 +144,7 @@ Una fila por ejecución. El tiempo activo es el de trabajo propio (escribir, res
 | G3 | | |
 | G4 | | |
 | G5 | | |
+| G6 | | |
 
 Desviaciones respecto del procedimiento:
 
