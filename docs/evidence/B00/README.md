@@ -12,7 +12,7 @@ Se llenan antes de ver cualquier resultado. Después de ejecutar no se cambian; 
 |---|---|
 | Fecha y hora de registro de los criterios | |
 | Modelo y cliente usados (por ejemplo, claude.ai con el modelo X) | |
-| Versión de la plantilla de ForgeMind (`discovery-v2` u otra) | |
+| Plantilla: [`plantilla-discovery-b00.md`](plantilla-discovery-b00.md), con su SHA-256 (`Get-FileHash plantilla-discovery-b00.md`) | |
 
 **GO para continuar con B03** si se cumplen todas:
 
@@ -124,7 +124,9 @@ Una fila por ejecución. El tiempo activo es el de trabajo propio (escribir, res
 | 5 | Sin plantilla | | | | | | | | |
 | 5 | Con plantilla | | | | | | | | |
 
-«Sin plantilla»: se pega el texto del caso y se pide «analiza esta idea de producto y dime si conviene construirla». «Con plantilla»: se usa la plantilla de ForgeMind de la versión registrada en la sección 1.
+«Sin plantilla»: se pega el texto del caso y se pide «analiza esta idea de producto y dime si conviene construirla». «Con plantilla»: en una conversación nueva se pega primero el texto completo de [`plantilla-discovery-b00.md`](plantilla-discovery-b00.md), sin cambios, y después el texto del caso. Su hash es el registrado en la sección 1; la plantilla no se edita entre casos ni después de ver un resultado. Cada documento con plantilla debe pasar la validación al importarlo con A07; si no pasa, se registra como fallo de ese caso.
+
+**Uso en B03:** el adaptador usa este mismo archivo como `--system-prompt-file`. Si B03 necesita cambiarlo, el GO de B00 deja de valer para la plantilla nueva y B00 se repite con ella antes de BH.
 
 ## 5. Resultado
 

@@ -109,7 +109,7 @@ Set-Content sys.txt "Eres un asistente de prueba de ForgeMind. Responde solo lo 
 
 ### 2. Lanzador aislado
 
-Todos los pasos con token usan esta función. Construye el entorno desde cero con una lista permitida, recibe el token como parámetro y lo pone solo en el entorno del proceso hijo. Usa el entorno, los argumentos y el formato de salida (`stream-json`) exactos del adaptador de PLAN-002 §11.2 (B-CR-004, B-CR-017). El resultado es el último evento `result` del archivo `.jsonl`.
+Todos los pasos con token usan esta función. Construye el entorno desde cero con una lista permitida, recibe el token como parámetro y lo pone solo en el entorno del proceso hijo. Usa el entorno, los argumentos y el formato de salida (`stream-json`) exactos del adaptador de PLAN-002 §11.2 (B-CR-004, B-CR-017). El resultado es el último evento `result` del archivo `.jsonl`. Stdin, stdout y stderr van en UTF-8 sin BOM: sin eso, Windows usa la página de códigos de la consola (850 en español) y los acentos llegan corruptos al CLI.
 
 ```powershell
 function Invoke-ClaudeIsolated {
@@ -118,6 +118,7 @@ function Invoke-ClaudeIsolated {
     "-p","--verbose","--output-format","stream-json","--tools","","--strict-mcp-config","--setting-sources","user","--max-turns","1","--no-session-persistence","--model",$model,"--system-prompt-file",(Join-Path $WorkDir "sys.txt") | ForEach-Object { $psi.ArgumentList.Add($_) }
     $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.UseShellExecute = $false
     $psi.WorkingDirectory = $WorkDir
+    $utf8 = [Text.UTF8Encoding]::new($false); $psi.StandardInputEncoding = $utf8; $psi.StandardOutputEncoding = $utf8; $psi.StandardErrorEncoding = $utf8
     $psi.Environment.Clear()
     $psi.Environment["PATH"] = (@((Split-Path $claude), "$env:SystemRoot\System32", $env:SystemRoot) | Select-Object -Unique) -join ";"
     foreach ($n in "SystemRoot","windir","USERPROFILE","TEMP","TMP","LOCALAPPDATA","APPDATA","ComSpec","PATHEXT") { $psi.Environment[$n] = [Environment]::GetEnvironmentVariable($n) }

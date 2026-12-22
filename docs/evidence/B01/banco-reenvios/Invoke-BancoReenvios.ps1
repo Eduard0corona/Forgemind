@@ -98,6 +98,7 @@ function Invoke-Escenario([string] $scenario, [hashtable] $override, [string] $l
         $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
         $psi.UseShellExecute = $false
         $psi.WorkingDirectory = Join-Path $dir "work"
+        $utf8 = [Text.UTF8Encoding]::new($false); $psi.StandardInputEncoding = $utf8; $psi.StandardOutputEncoding = $utf8; $psi.StandardErrorEncoding = $utf8
         $psi.Environment.Clear()
         if ($IsWindows) {
             $minPath = @((Split-Path $claudePath), "$env:SystemRoot\System32", $env:SystemRoot) | Select-Object -Unique
