@@ -261,14 +261,13 @@ stateDiagram-v2
   QUEUED --> RUNNING: reclamar
   QUEUED --> BLOCKED: BUDGET (sin presupuesto al reclamar)
   RUNNING --> VALIDATING: respuesta persistida
-  RUNNING --> RETRY_PENDING: rechazo con evidencia de no ejecución (transitorio) y presupuesto disponible
   RUNNING --> BLOCKED: QUOTA / AUTH_REQUIRED / OUTCOME_UNKNOWN / BUDGET
   RUNNING --> FAILED: intentos agotados
   VALIDATING --> COMPLETED: once secciones y dictamen válidos
   VALIDATING --> RETRY_PENDING: estructura inválida (una corrección)
   VALIDATING --> FAILED: segunda estructura inválida
   RETRY_PENDING --> RUNNING
-  BLOCKED --> QUEUED: decisión «reanudar» (QUOTA, AUTH_REQUIRED, BUDGET)
+  BLOCKED --> QUEUED: decisión «reanudar» (QUOTA, AUTH_REQUIRED, BUDGET diario)
   BLOCKED --> QUEUED: decisión «repetir aceptando posible doble consumo» (OUTCOME_UNKNOWN)
   BLOCKED --> CANCELLED: decisión «cancelar»
   QUEUED --> CANCELLED: decisión «cancelar»
@@ -281,7 +280,7 @@ Reglas:
 
 - **R1.** Un intento pasa a `DISPATCHED` en una transacción confirmada **antes** de iniciar el proceso. Si existe `DISPATCHED` sin respuesta ni clasificación, el envío pudo consumir.
 - **R2.** La recuperación de una concesión vencida nunca invoca al proveedor si el último intento está en `DISPATCHED`. Registra `BLOCKED/OUTCOME_UNKNOWN`. Esto cubre AC-022.
-- **R3.** Solo un rechazo explícito del proveedor, con `is_error` y sin `result`, cuenta como evidencia de no ejecución: cuota o 429, autenticación (401 o 403), solicitud inválida (400) o sobrecarga (529). Un 500 u otro error de servidor puede ocurrir después de que el modelo empezó a generar, así que cuenta como `OUTCOME_UNKNOWN`, igual que la salida ilegible, el timeout, la terminación forzada y la caída. Si el Worker cae justo después de confirmar `DISPATCHED` y antes de iniciar el proceso, también queda `OUTCOME_UNKNOWN`. Es un falso positivo aceptado: es preferible preguntar a duplicar consumo.
+- **R3.** Solo un rechazo explícito del proveedor, con `is_error` y sin `result`, cuenta como evidencia de no ejecución: cuota o límite de uso (429), autenticación (401 o 403) o solicitud inválida (400). Esos rechazos se producen antes de generar. La sobrecarga (529) y cualquier 5xx **no** cuentan: con streaming, un `overloaded_error` puede llegar después de un 200, cuando el modelo ya empezó a generar. En el piloto, la sobrecarga, los 5xx, los errores de conexión, la salida ilegible, el timeout, la terminación forzada y la caída cuentan como `OUTCOME_UNKNOWN`. Si B01 demuestra que el CLI distingue un 529 en la respuesta HTTP inicial de uno a mitad del stream, solo el primero podría pasar a evidencia de no ejecución, con un cambio registrado en este plan. Si el Worker cae justo después de confirmar `DISPATCHED` y antes de iniciar el proceso, también queda `OUTCOME_UNKNOWN`. Es un falso positivo aceptado: es preferible preguntar a duplicar consumo.
 - **R4.** Nunca hay reintento automático de QUOTA ni de AUTH_REQUIRED. AC-010 prohíbe los reintentos inmediatos ilimitados. Se pospone la reanudación automática programada (Q4).
 - **R5.** `BUDGET` se evalúa antes de reservar cada envío (AC-019). Los resultados ya guardados no se tocan.
 - **R6.** El simulador conserva su política actual de repetición (AC-011) mediante una capacidad `SafeToRepeat = true`. Ningún proveedor real la declara.
@@ -307,7 +306,7 @@ public abstract record ProviderOutcome(ProviderUsage? Usage)
     public sealed record Rejected(RejectReason Reason, DateTimeOffset? RetryAfter, string Detail, ProviderUsage? Usage) : ProviderOutcome(Usage);
     public sealed record Unknown(string Detail) : ProviderOutcome((ProviderUsage?)null);
 }
-public enum RejectReason { Quota, AuthRequired, Transient, InvalidRequest }
+public enum RejectReason { Quota, AuthRequired, InvalidRequest }   // solo los de R3; todo lo demás es Unknown
 public sealed record ProviderUsage(long? InputTokens, long? OutputTokens, decimal? EstimatedCostUsd,
     string Source /* MEASURED_BY_PROVIDER | ESTIMATED | NONE */, string? ProviderVersion, string? Model, string? SessionId);
 ```
@@ -333,7 +332,7 @@ public sealed record ProviderUsage(long? InputTokens, long? OutputTokens, decima
   - `CLAUDE_CODE_OAUTH_TOKEN` en el modo (a), o `ANTHROPIC_API_KEY` en el modo (b).
   - Nunca los dos.
   - `CLAUDE_CODE_MAX_RETRIES=0`: el CLI no reenvía por su cuenta. Los reintentos de la red los decide ForgeMind según R3. Tampoco se define `CLAUDE_CODE_RETRY_WATCHDOG`.
-- **Respaldo si no se pueden desactivar los reintentos.** Si B01 muestra que la versión fijada ignora `CLAUDE_CODE_MAX_RETRIES=0`, el adaptador usa `--output-format stream-json`. Cualquier evento `system/api_retry` cuya categoría no sea `rate_limit`, `overloaded` o de autenticación clasifica el intento como `OUTCOME_UNKNOWN`, aunque el resultado final sea un éxito. El documento se conserva, pero la ejecución queda bloqueada y la decisión se registra.
+- **Respaldo si no se pueden desactivar los reintentos.** Si B01 muestra que la versión fijada ignora `CLAUDE_CODE_MAX_RETRIES=0`, el adaptador usa `--output-format stream-json`. Cualquier evento `system/api_retry` cuya categoría no sea `rate_limit` o de autenticación (incluido `overloaded`, por R3) clasifica el intento como `OUTCOME_UNKNOWN`, aunque el resultado final sea un éxito. El documento se conserva, pero la ejecución queda bloqueada y la decisión se registra.
 - **Timeout duro.** Al vencer se mata el árbol de procesos. En Windows se usa un Job Object con `KILL_ON_JOB_CLOSE` para que una caída del Worker no deje procesos huérfanos.
 - **Versión del CLI.** Se fija y se registra por intento.
 
@@ -386,7 +385,7 @@ Estas restricciones aplican al producto. Las herramientas que use el desarrollad
 
 | Límite | Valor inicial propuesto | Dónde se aplica |
 |---|---|---|
-| Envíos por ejecución | 2: el original y una corrección. `retry-accepting-duplicate` suma uno y queda registrado | Al reclamar. Excedido → BLOCKED/BUDGET |
+| Envíos por ejecución | 2 envíos con posible consumo: el original y la corrección que garantiza SPEC-001 §5. Los rechazos de R3 (cuota, autenticación, 400) no cuentan, porque no hubo ejecución. `retry-accepting-duplicate` permite un envío más y queda registrado en ExecutionDecisions | Al reclamar. Excedido → FAILED con motivo `ATTEMPTS_EXHAUSTED` (ya existe en A). No es BLOCKED: «reanudar» no podría continuar sin cambiar el límite. `BUDGET` queda solo para el límite diario |
 | Envíos por día y proveedor | 10 (configurable por el propietario) | `ProviderBudgets`, en la misma transacción que marca DISPATCHED. Sin DISPATCHED no hay reserva |
 | Turnos por envío | 1 | `--max-turns 1` |
 | Tiempo por envío | 5 min de timeout duro. La concesión dura el timeout más 2 min | Adaptador y Worker |
@@ -431,6 +430,7 @@ Estas restricciones aplican al producto. Las herramientas que use el desarrollad
 | Timeout | Se mata el árbol de procesos y queda OUTCOME_UNKNOWN | CLI falso que no termina |
 | Respuesta tardía de un titular vencido | Se descarta por el token (ya existe) | Ampliar `ExpiredWorkerCannotOverwriteNewResponse` |
 | Dos Workers | Un único DISPATCHED. El presupuesto no se excede | Carrera con dos runners y `ProviderBudgets` con límite 1 |
+| Límite por ejecución | Un rechazo de cuota seguido de reanudación no consume la corrección. Con dos envíos con consumo, la tercera reclamación termina en FAILED/ATTEMPTS_EXHAUSTED, sin BLOCKED ni bucle de reanudación | CLI falso: cuota, éxito inválido, éxito inválido. Contar invocaciones y verificar `allowedDecisions[]` vacío |
 | Fallo de persistencia del artefacto | Se revierte la transacción de COMPLETED y se reanuda desde VALIDATING (ya existe) | Prueba existente |
 
 ## 18. Observabilidad
@@ -465,7 +465,7 @@ Estas restricciones aplican al producto. Las herramientas que use el desarrollad
 
 | ID | Resultado verificable | Criterios | Toca código real |
 |---|---|---|---|
-| **B01** Spike de viabilidad y ADR | ADR-001 con la decisión de modo de facturación (Q1). Eduardo ejecuta 3 llamadas manuales de `claude -p` con los flags de 11.2 en un directorio vacío y captura las salidas saneadas: éxito, error de autenticación con token revocado y, si ocurre, cuota. También se comprueba lo que la investigación no pudo verificar: que el prompt completo puede ir solo por stdin, que `--tools ""` deja `permission_denials` vacío y sin herramientas disponibles, que no se carga ningún hook ni MCP con el `CLAUDE_CONFIG_DIR` dedicado, que `CLAUDE_CODE_MAX_RETRIES=0` desactiva los reintentos internos en la versión fijada (con `--output-format stream-json`, sin eventos `system/api_retry` ante un error inducido, como un token inválido), y el código de salida de cada caso. Incluye la verificación de CND-2 y la versión del CLI fijada. Termina en GO, GO_WITH_CONDITIONS o NO_GO | BLK-001 y BLK-002 | No (solo documentación y accesorios) |
+| **B01** Spike de viabilidad y ADR | ADR-001 con la decisión de modo de facturación (Q1). Eduardo ejecuta 3 llamadas manuales de `claude -p` con los flags de 11.2 en un directorio vacío y captura las salidas saneadas: éxito, error de autenticación con token revocado y, si ocurre, cuota. También se comprueba lo que la investigación no pudo verificar: que el prompt completo puede ir solo por stdin, que `--tools ""` deja `permission_denials` vacío y sin herramientas disponibles, que no se carga ningún hook ni MCP con el `CLAUDE_CONFIG_DIR` dedicado, que `CLAUDE_CODE_MAX_RETRIES=0` desactiva los reintentos internos en la versión fijada (un 401 nunca se reintenta, así que se induce un error de conexión con `ANTHROPIC_BASE_URL` apuntando a un puerto cerrado de 127.0.0.1. Control positivo con reintentos en 2: deben aparecer eventos `system/api_retry`. Con reintentos en 0: ninguno. Si el control positivo no muestra reintentos, la comprobación no es concluyente y se usa el respaldo de §11.2), y el código de salida de cada caso. Incluye la verificación de CND-2 y la versión del CLI fijada. Termina en GO, GO_WITH_CONDITIONS o NO_GO | BLK-001 y BLK-002 | No (solo documentación y accesorios) |
 | **B02** Contrato, estados y recuperación | `IAnalysisProvider`, `ProviderOutcome`, R1 a R7, concesión por proveedor, motivos BLOCKED, CANCELLED, ExecutionDecisions, endpoint de decisiones, esquema y `initial.sql`. Solo con un proveedor falso en memoria | AC-022 (núcleo) y regresión de A | Sí, sin proveedor real |
 | **B03** Adaptador Claude Code y ejecutor | Proceso, entorno, cwd, stdin, timeout, Job Object, parseo y clasificación con accesorios de B01, y CLI falso. Registro en el Worker detrás de configuración | AC-013, AC-017 y AC-020 con el proveedor real; T05 (autenticación) | Sí |
 | **B04** Consumo y cuota | `ProviderBudgets`, límites por ejecución, BLOCKED QUOTA, BUDGET y AUTH_REQUIRED, uso medido y estimado | AC-010 y AC-019 | Sí |

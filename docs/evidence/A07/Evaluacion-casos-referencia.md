@@ -35,11 +35,11 @@ Estado: **BORRADOR técnico**. La parte humana (tiempo activo y comparación con
 1. **El contrato de A funciona.** En las cuatro variantes estructuradas el simulador produce el dictamen esperado, once secciones, DRAFT y la separación de supuestos y evidencia. Esto coincide con las pruebas automatizadas de A04.
 2. **El simulador no sirve para evaluar el producto.** Con información solo en texto, los cuatro casos dan VALIDATE_FIRST con las mismas tres preguntas. Esto es correcto para un simulador, porque su objetivo era probar el flujo, pero confirma que **la utilidad real de ForgeMind sigue sin evidencia**.
 3. **Riesgo de interpretación:** la interfaz pide campos estructurados que la persona usuaria debe llenar para que el simulador «razone». En B, un proveedor real debe recibir también el texto libre y no depender de esos campos para detectar conflictos o inviabilidad.
-4. **La medición de tiempo y omisiones frente al proceso manual** (SPEC-001 T04 y PLAN-001 §7) **no se ha hecho**. No se puede hacer de forma significativa con el simulador. Recomiendo trasladarla a B07, con un proveedor real, usando estos mismos cuatro casos.
+4. **La medición de tiempo y omisiones frente al proceso manual** (SPEC-001 T04 y PLAN-001 §7) **no se ha hecho**. No se puede hacer de forma significativa con el simulador. Recomiendo trasladarla a B06, con un proveedor real, usando estos mismos cuatro casos.
 
 ## Procedimiento pendiente para el propietario
 
-Hacerlo en B07, con un proveedor real autorizado, y no con el simulador:
+Hacerlo en B06, con un proveedor real autorizado, y no con el simulador:
 
 1. Usar los cuatro casos de este documento en su variante **solo texto**, más una idea real de su trabajo, sin datos privados de clientes.
 2. **Línea base manual:** resolver cada caso en el cliente oficial (Claude o ChatGPT) con la plantilla de once secciones. Registrar los minutos de trabajo activo, sin contar la espera del modelo, y el número de preguntas que tuvo que responder.
