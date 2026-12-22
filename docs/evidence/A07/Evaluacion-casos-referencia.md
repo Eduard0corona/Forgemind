@@ -39,6 +39,8 @@ Estado: **BORRADOR técnico**. La parte humana (tiempo activo y comparación con
 
 ## Procedimiento pendiente para el propietario
 
+> **Actualización (PLAN-002, B-CR-011, B-CR-012 y B-CR-020):** esta medición se adelanta a B00, sin código, con el material de [`docs/evidence/B00/README.md`](../B00/README.md), que fija los textos, la rúbrica y los criterios. La idea real debe ser **personal y no confidencial** (CND-7), no del trabajo.
+
 Hacerlo en B06, con un proveedor real autorizado, y no con el simulador:
 
 1. Usar los cuatro casos de este documento en su variante **solo texto**, más una idea real de su trabajo, sin datos privados de clientes.
