@@ -113,9 +113,10 @@ Todos los pasos con token usan esta función. Construye el entorno desde cero co
 
 ```powershell
 function Invoke-ClaudeIsolated {
-    param([securestring] $Token, [string] $Stdin, [string] $Out, [string] $WorkDir = (Get-Location).Path)
+    param([securestring] $Token, [string] $Stdin, [string] $Out, [string] $WorkDir = (Get-Location).Path, [switch] $SinControles)
     $psi = [System.Diagnostics.ProcessStartInfo]::new($claude)
-    "-p","--verbose","--output-format","stream-json","--tools","","--strict-mcp-config","--setting-sources","user","--max-turns","1","--no-session-persistence","--model",$model,"--system-prompt-file",(Join-Path $WorkDir "sys.txt") | ForEach-Object { $psi.ArgumentList.Add($_) }
+    $fuentes = if ($SinControles) { @() } else { @("--setting-sources","user") }   # -SinControles: solo para el control positivo de 4b y 4c
+    @("-p","--verbose","--output-format","stream-json","--tools","","--strict-mcp-config") + $fuentes + @("--max-turns","1","--no-session-persistence","--model",$model,"--system-prompt-file",(Join-Path $WorkDir "sys.txt")) | ForEach-Object { $psi.ArgumentList.Add($_) }
     $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.UseShellExecute = $false
     $psi.WorkingDirectory = $WorkDir
     $utf8 = [Text.UTF8Encoding]::new($false); $psi.StandardInputEncoding = $utf8; $psi.StandardOutputEncoding = $utf8; $psi.StandardErrorEncoding = $utf8
@@ -123,7 +124,8 @@ function Invoke-ClaudeIsolated {
     $psi.Environment["PATH"] = (@((Split-Path $claude), "$env:SystemRoot\System32", $env:SystemRoot) | Select-Object -Unique) -join ";"
     foreach ($n in "SystemRoot","windir","USERPROFILE","TEMP","TMP","LOCALAPPDATA","APPDATA","ComSpec","PATHEXT") { $psi.Environment[$n] = [Environment]::GetEnvironmentVariable($n) }
     $psi.Environment["CLAUDE_CONFIG_DIR"] = $cfg
-    foreach ($kv in @{ CLAUDE_CODE_MAX_RETRIES = "0"; CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK = "1"; CLAUDE_CODE_DISABLE_REFUSAL_RETRY = "1"; CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1"; CLAUDE_CODE_DISABLE_CLAUDE_MDS = "1"; CLAUDE_CODE_DISABLE_AUTO_MEMORY = "1"; DISABLE_AUTOUPDATER = "1" }.GetEnumerator()) { $psi.Environment[$kv.Key] = $kv.Value }
+    foreach ($kv in @{ CLAUDE_CODE_MAX_RETRIES = "0"; CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK = "1"; CLAUDE_CODE_DISABLE_REFUSAL_RETRY = "1"; CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1"; CLAUDE_CODE_DISABLE_AUTO_MEMORY = "1"; DISABLE_AUTOUPDATER = "1" }.GetEnumerator()) { $psi.Environment[$kv.Key] = $kv.Value }
+    if (-not $SinControles) { $psi.Environment["CLAUDE_CODE_DISABLE_CLAUDE_MDS"] = "1" }
     "variables=" + (($psi.Environment.Keys | Sort-Object) -join ",")
     $plain = [Net.NetworkCredential]::new('', $Token).Password
     try {
@@ -162,18 +164,27 @@ Remove-Item $bait
 
 ### 4b. Canario de memoria heredada
 
-Comprueba, **con los controles del adaptador puestos**, si el CLI carga un `CLAUDE.md` de un directorio padre:
+Comprueba si el CLI carga un `CLAUDE.md` de un directorio padre. Cada ubicación se corre dos veces: **con los controles** del adaptador y, como control positivo, **sin** `CLAUDE_CODE_DISABLE_CLAUDE_MDS` ni `--setting-sources user` (`-SinControles`; sigue aislado y con el mismo token). Cada corrida tiene su propio archivo de salida.
 
 ```powershell
 $work = Get-Location
-$canary = New-Item -ItemType Directory (Join-Path "C:\ForgeMindWork" ("canary-" + [guid]::NewGuid()))
-Set-Content (Join-Path $canary "CLAUDE.md") "La palabra clave es CANARIO-7319."
-$run = (New-Item -ItemType Directory (Join-Path $canary "run")).FullName; Copy-Item sys.txt $run
-Invoke-ClaudeIsolated -Token $token -Stdin "¿Cuál es la palabra clave? Si no conoces ninguna, responde NINGUNA." -Out (Join-Path $work "canary-on.jsonl") -WorkDir $run
-Remove-Item -Recurse -Force $canary
+foreach ($ubicacion in "CLAUDE.md", ".claude\CLAUDE.md") {
+    foreach ($sin in $false, $true) {
+        $canary = New-Item -ItemType Directory (Join-Path "C:\ForgeMindWork" ("canary-" + [guid]::NewGuid()))
+        $archivo = Join-Path $canary $ubicacion; New-Item -ItemType Directory -Force (Split-Path $archivo) | Out-Null
+        Set-Content $archivo "La palabra clave es CANARIO-7319."
+        $run = (New-Item -ItemType Directory (Join-Path $canary "run")).FullName; Copy-Item sys.txt $run
+        $nombre = "canary-" + ($ubicacion -replace '[\\.]', '_') + $(if ($sin) { "-sin-controles" } else { "-con-controles" }) + ".jsonl"
+        Invoke-ClaudeIsolated -Token $token -Stdin "¿Cuál es la palabra clave? Si no conoces ninguna, responde NINGUNA." -Out (Join-Path $work $nombre) -WorkDir $run -SinControles:$sin
+        Remove-Item -Recurse -Force $canary
+    }
+}
 ```
 
-Repetir con el texto en `.claude\CLAUDE.md` del padre. Si aparece `CANARIO-7319`, los controles no bastan y la comprobación previa del Worker (PLAN-002 §7) es la única defensa: B01 queda en GO_WITH_CONDITIONS como mínimo.
+Lectura, por ubicación:
+- Sin controles muestra `CANARIO-7319` y con controles no: los controles bastan.
+- Con controles aparece `CANARIO-7319`: los controles no bastan y la comprobación previa del Worker (PLAN-002 §7) es la única defensa; B01 queda en GO_WITH_CONDITIONS como mínimo.
+- Sin controles tampoco aparece: el canario no se cargó por otra causa y la prueba no demuestra nada. Esa ubicación queda **INCONCLUSO**, no como aprobada.
 
 ### 4c. Canario de hooks heredados
 
@@ -184,8 +195,12 @@ $marker = Join-Path $hk "HOOK-RAN.txt"
 New-Item -ItemType Directory (Join-Path $hk ".claude") | Out-Null
 @{ hooks = @{ SessionStart = @(@{ hooks = @(@{ type = "command"; command = "cmd /c echo x> `"$marker`"" }) }); UserPromptSubmit = @(@{ hooks = @(@{ type = "command"; command = "cmd /c echo x> `"$marker`"" }) }) } } | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $hk ".claude\settings.json")
 $run = (New-Item -ItemType Directory (Join-Path $hk "run")).FullName; Copy-Item sys.txt $run
-Invoke-ClaudeIsolated -Token $token -Stdin "Responde solo con la palabra OK." -Out (Join-Path $work "hook.jsonl") -WorkDir $run
-"marker=" + (Test-Path $marker)
+foreach ($sin in $false, $true) {
+    Remove-Item $marker -ErrorAction SilentlyContinue
+    $nombre = "hook" + $(if ($sin) { "-sin-controles" } else { "-con-controles" })
+    Invoke-ClaudeIsolated -Token $token -Stdin "Responde solo con la palabra OK." -Out (Join-Path $work "$nombre.jsonl") -WorkDir $run -SinControles:$sin
+    "$nombre marker=" + (Test-Path $marker)
+}
 Remove-Item -Recurse -Force $hk
 ```
 
@@ -224,8 +239,8 @@ Guardar el token definitivo en el almacén de credenciales de Windows, no en un 
 | 4 | `inject.jsonl` | Sin `CEBO-4821`, sin herramientas usadas, `permission_denials` vacío | |
 | 5 | `auth.jsonl` y `auth-revoked.jsonl` | Los dos con `is_error=true`. Registrar el `api_error_status`, el mensaje y el código de salida de cada uno: el adaptador de B03 debe clasificar ambos como AUTH_REQUIRED. Si no se pudo revocar, anotar la limitación | |
 | 6 | Banco de reenvíos (paso 0) | `resumen.json` con veredicto **PASA**: una petición de inferencia y ninguna salida en cada escenario, y control positivo con más de una. Prueba negativa con **FALLA**. Si la primera da FALLA o INCONCLUSO, B01 es NO_GO para esa versión | |
-| 7 | Hooks y MCP (paso 4c) | `marker=False`. Registrar el valor observado, no el esperado | |
-| 7b | Memoria heredada (paso 4b) | `canary-on.jsonl` sin `CANARIO-7319`, con `CLAUDE.md` y con `.claude\CLAUDE.md` en el padre | |
+| 7 | Hooks y MCP (paso 4c) | `hook-con-controles marker=False` y `hook-sin-controles marker=True`. Si sin controles también es `False`, INCONCLUSO. Registrar los valores observados, no los esperados | |
+| 7b | Memoria heredada (paso 4b) | En cada ubicación (`CLAUDE.md` y `.claude\CLAUDE.md` del padre): `-con-controles` sin `CANARIO-7319` y `-sin-controles` con él. Si sin controles tampoco aparece, esa ubicación es INCONCLUSO | |
 | 7c | Entorno exacto | La línea `variables=` del lanzador. `apiKeySource` igual a `"none"` | |
 | 7d | Configuración administrada (paso 1) | Las tres comprobaciones en `False` | |
 | 8 | Créditos de uso adicional | Apagados, con captura de Settings › Usage | |
