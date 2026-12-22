@@ -7,13 +7,13 @@ Puerta por versión del CLI de PLAN-002 §11.2 y ADR-001, paso 0. Comprueba que,
 Requiere Node.js y PowerShell 7.3 o posterior. En la PC del Worker, con la instalación dedicada del CLI:
 
 ```powershell
-pwsh -File Invoke-BancoReenvios.ps1 -Claude C:\ForgeMind\cli\<versión>\claude.exe -Model <modelo-fijado> -OutDir C:\ForgeMindWork\banco-<versión>
+pwsh -File Invoke-BancoReenvios.ps1 -Claude G:\ForgeMindWork\cli\<versión>\node_modules\@anthropic-ai\claude-code\bin\claude.exe -Model <modelo-fijado> -OutDir G:\ForgeMindWork\banco-<versión>
 ```
 
 Prueba negativa, para comprobar que el banco detecta el problema:
 
 ```powershell
-pwsh -File Invoke-BancoReenvios.ps1 -Claude C:\ForgeMind\cli\<versión>\claude.exe -Model <modelo-fijado> -OmitirVariables CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK,CLAUDE_CODE_DISABLE_REFUSAL_RETRY
+pwsh -File Invoke-BancoReenvios.ps1 -Claude G:\ForgeMindWork\cli\<versión>\node_modules\@anthropic-ai\claude-code\bin\claude.exe -Model <modelo-fijado> -OmitirVariables CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK,CLAUDE_CODE_DISABLE_REFUSAL_RETRY
 ```
 
 | Escenario | Qué hace el simulador |
@@ -44,9 +44,26 @@ El banco usa los argumentos y el formato de salida del adaptador (`--verbose --o
 
 `-Model` es obligatorio y debe ser el modelo fijado del adaptador: el CLI tiene caminos de reenvío que dependen del modelo, así que el PASA vale para el par versión del CLI y modelo. Cambiar cualquiera de los dos exige repetir el banco.
 
-`resumen.json` registra la versión, el modelo, el sistema operativo, las variables y los argumentos usados. Se archiva en `docs/evidence/B01/` por versión.
+`resumen.json` registra la versión, el modelo, el sistema operativo, las variables y los argumentos usados. Se archiva junto al banco, en una carpeta por versión y sistema operativo (por ejemplo `resultados-2.1.355-windows/`).
 
-## Resultado de referencia (no sustituye la ejecución en Windows)
+## Resultado en Windows (B01a)
+
+Windows 10.0.26300, CLI 2.1.355 instalado con npm en una carpeta propia, modelo `claude-sonnet-5-6`, PowerShell 7.5.4, timeout de 300 s, 22 de diciembre de 2026. Resúmenes: [`adaptador.json`](resultados-2.1.355-windows/adaptador.json) y [`negativa.json`](resultados-2.1.355-windows/negativa.json).
+
+| Escenario | Con la configuración del adaptador | Sin `DISABLE_NONSTREAMING_FALLBACK` ni `DISABLE_REFUSAL_RETRY` |
+|---|---|---|
+| `ok`, `reset`, `e429`, `e500`, `e529` | 1 | 1 |
+| `midstream` | 1 | **2** (la segunda sin streaming) |
+| `overload_stream` | 1 | **2** (la segunda sin streaming) |
+| `refusal` | 1 | **2** |
+| `stall` con el timeout de 300 s | 1 (lo termina el timeout) | 1 |
+| Control positivo `reset` y `midstream` con 2 reintentos | 3 y 3 | 3 y 4 |
+| Salidas al proxy, en todos los escenarios | 0 | 0 |
+| Veredicto | **PASA** | **FALLA** |
+
+Coincide con el resultado de Linux. Los JSON se reescribieron con sangría desde los `resumen.json` originales, sin cambiar valores; no contienen rutas, usuario ni credenciales.
+
+## Resultado de referencia en Linux
 
 Linux, CLI 2.1.355, 22 de diciembre de 2026, con los criterios de terminación y de conteo corregidos (B-CR-015 y B-CR-016). En todos los escenarios la terminación fue la esperada:
 

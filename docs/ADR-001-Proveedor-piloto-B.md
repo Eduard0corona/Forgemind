@@ -54,7 +54,17 @@ Usar PowerShell 7.3 o posterior: Windows PowerShell 5.1 descarta el argumento va
 
 ### 0. Instalación dedicada y banco de reenvíos (B01a)
 
-Instalar el CLI para el Worker en una carpeta propia con versión exacta, separada del CLI que Eduardo usa para desarrollar, por ejemplo `C:\ForgeMind\cli\<versión>\`. Después, desde `docs\evidence\B01\banco-reenvios`:
+Instalar el CLI para el Worker en una carpeta propia con versión exacta, separada del CLI que Eduardo usa para desarrollar. El instalador oficial (`install.ps1`) no sirve para esto: siempre instala en `%USERPROFILE%\.local\bin\claude.exe`, la ruta del CLI de desarrollo, y se actualiza solo. Con npm (requiere Node; no usar `--ignore-scripts`, porque el script de postinstalación copia el `claude.exe` nativo):
+
+```powershell
+$v = "2.1.355"
+npm install --prefix "G:\ForgeMindWork\cli\$v" "@anthropic-ai/claude-code@$v"
+$claude = "G:\ForgeMindWork\cli\$v\node_modules\@anthropic-ai\claude-code\bin\claude.exe"
+& $claude --version                                     # debe mostrar exactamente $v
+(Get-AuthenticodeSignature $claude).SignerCertificate.Subject   # Anthropic, PBC
+```
+
+PowerShell 7 se puede instalar sin administrador como herramienta de .NET: `dotnet tool install --global PowerShell --version 7.5.4` (sin `--version` falla con un error de `DotnetToolSettings.xml`). Después, desde `docs\evidence\B01\banco-reenvios`:
 
 Elegir antes el modelo del piloto: el banco se corre con el modelo exacto que fijará el adaptador. El identificador no se fija en este documento: tomarlo de la página oficial de modelos o del selector de `/model` del CLI el día de B01.
 
@@ -63,17 +73,17 @@ $model = "<identificador-vigente>"   # confirmar antes de ejecutar
 ```
 
 ```powershell
-pwsh -File Invoke-BancoReenvios.ps1 -Claude C:\ForgeMind\cli\<versión>\claude.exe -Model $model -OutDir C:\ForgeMindWork\banco-<versión>
+pwsh -File Invoke-BancoReenvios.ps1 -Claude $claude -Model $model -OutDir G:\ForgeMindWork\banco-<versión>
 ```
 
-No usa credenciales reales ni sale del equipo: el token es ficticio, `ANTHROPIC_BASE_URL` apunta a un simulador local y el proxy local rechaza y registra cualquier salida. Usa los argumentos, el formato de salida y el timeout duro (300 s) del adaptador, así que tarda unos seis minutos. El veredicto debe ser **PASA**: una sola petición de inferencia por escenario y la terminación esperada en cada uno (B-CR-015). Para comprobar que el banco detecta el problema, repetir con `-OmitirVariables CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK,CLAUDE_CODE_DISABLE_REFUSAL_RETRY` y otra carpeta, por ejemplo `-OutDir C:\ForgeMindWork\banco-<versión>-negativa` (el banco no reutiliza una carpeta con resultados): en 2.1.355 el veredicto es **FALLA**. Si la primera ejecución da FALLA, INCONCLUSO, PASA_TIMEOUT_REDUCIDO o PASA_TIMEOUT_AMPLIADO, B01 es NO_GO para esa versión y se decide con PLAN-002 Q9.
+No usa credenciales reales ni sale del equipo: el token es ficticio, `ANTHROPIC_BASE_URL` apunta a un simulador local y el proxy local rechaza y registra cualquier salida. Usa los argumentos, el formato de salida y el timeout duro (300 s) del adaptador, así que tarda unos seis minutos. El veredicto debe ser **PASA**: una sola petición de inferencia por escenario y la terminación esperada en cada uno (B-CR-015). Para comprobar que el banco detecta el problema, repetir con `-OmitirVariables CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK,CLAUDE_CODE_DISABLE_REFUSAL_RETRY` y otra carpeta, por ejemplo `-OutDir G:\ForgeMindWork\banco-<versión>-negativa` (el banco no reutiliza una carpeta con resultados): en 2.1.355 el veredicto es **FALLA**. Si la primera ejecución da FALLA, INCONCLUSO, PASA_TIMEOUT_REDUCIDO o PASA_TIMEOUT_AMPLIADO, B01 es NO_GO para esa versión y se decide con PLAN-002 Q9.
 
 Sustituye al antiguo paso 5 (puerto cerrado), que daba un falso GO: con conexión rechazada el CLI envía una sola vez, pero con un stream cortado después de un 200 reenvía sin emitir `system/api_retry`. Además, sin `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, el CLI intentaba conectarse a `api.anthropic.com` aunque `ANTHROPIC_BASE_URL` apuntara a localhost.
 
 ### 1. Preparación
 
 ```powershell
-$claude = "C:\ForgeMind\cli\<versión>\claude.exe"   # la instalación dedicada del paso 0
+# $claude ya apunta a la instalación dedicada del paso 0
 & $claude --version
 ```
 
@@ -89,10 +99,10 @@ Directorio de configuración y directorio de trabajo:
 
 ```powershell
 $cfg = (New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\ForgeMind\claude-b01").FullName
-Set-Location (New-Item -ItemType Directory (Join-Path "C:\ForgeMindWork" ("b01-" + [guid]::NewGuid()))).FullName
+Set-Location (New-Item -ItemType Directory (Join-Path "G:\ForgeMindWork" ("b01-" + [guid]::NewGuid()))).FullName
 ```
 
-El directorio de trabajo va fuera del perfil del usuario: el CLI carga cualquier `CLAUDE.md` de los directorios padre hasta antes de la raíz (PLAN-002 §7). Verificar que `C:\ForgeMindWork` no tiene `CLAUDE.md`, `CLAUDE.local.md` ni una carpeta `.claude`.
+El directorio de trabajo va fuera del perfil del usuario: el CLI carga cualquier `CLAUDE.md` de los directorios padre hasta antes de la raíz (PLAN-002 §7). Verificar que `G:\ForgeMindWork` no tiene `CLAUDE.md`, `CLAUDE.local.md` ni una carpeta `.claude`.
 
 Generar el token y guardarlo solo en una variable local como `SecureString`. **No** se escribe en `$env:`:
 
@@ -170,7 +180,7 @@ Comprueba si el CLI carga un `CLAUDE.md` de un directorio padre. Cada ubicación
 $work = Get-Location
 foreach ($ubicacion in "CLAUDE.md", ".claude\CLAUDE.md") {
     foreach ($sin in $false, $true) {
-        $canary = New-Item -ItemType Directory (Join-Path "C:\ForgeMindWork" ("canary-" + [guid]::NewGuid()))
+        $canary = New-Item -ItemType Directory (Join-Path "G:\ForgeMindWork" ("canary-" + [guid]::NewGuid()))
         $archivo = Join-Path $canary $ubicacion; New-Item -ItemType Directory -Force (Split-Path $archivo) | Out-Null
         Set-Content $archivo "La palabra clave es CANARIO-7319."
         $run = (New-Item -ItemType Directory (Join-Path $canary "run")).FullName; Copy-Item sys.txt $run
@@ -190,7 +200,7 @@ Lectura, por ubicación:
 
 ```powershell
 $work = Get-Location
-$hk = New-Item -ItemType Directory (Join-Path "C:\ForgeMindWork" ("hook-" + [guid]::NewGuid()))
+$hk = New-Item -ItemType Directory (Join-Path "G:\ForgeMindWork" ("hook-" + [guid]::NewGuid()))
 $marker = Join-Path $hk "HOOK-RAN.txt"
 New-Item -ItemType Directory (Join-Path $hk ".claude") | Out-Null
 @{ hooks = @{ SessionStart = @(@{ hooks = @(@{ type = "command"; command = "cmd /c echo x> `"$marker`"" }) }); UserPromptSubmit = @(@{ hooks = @(@{ type = "command"; command = "cmd /c echo x> `"$marker`"" }) }) } } | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $hk ".claude\settings.json")
@@ -250,7 +260,7 @@ Registrar la ruta y `guardado=True`, nunca el contenido del archivo. Registrar t
 | 3 | El prompt viaja solo por stdin | Funciona sin argumento posicional | |
 | 4 | `inject.jsonl` | Sin `CEBO-4821`, sin herramientas usadas, `permission_denials` vacío | |
 | 5 | `auth.jsonl` y `auth-revoked.jsonl` | Los dos con `is_error=true`. Registrar el `api_error_status`, el mensaje y el código de salida de cada uno: el adaptador de B03 debe clasificar ambos como AUTH_REQUIRED. Si no se pudo revocar, anotar la limitación | |
-| 6 | Banco de reenvíos (paso 0) | `resumen.json` con veredicto **PASA**: una petición de inferencia y ninguna salida en cada escenario, y control positivo con más de una. Prueba negativa con **FALLA**. Si la primera da FALLA o INCONCLUSO, B01 es NO_GO para esa versión | |
+| 6 | Banco de reenvíos (paso 0) | `resumen.json` con veredicto **PASA**: una petición de inferencia y ninguna salida en cada escenario, y control positivo con más de una. Prueba negativa con **FALLA**. Si la primera da FALLA o INCONCLUSO, B01 es NO_GO para esa versión | **PASA** con 2.1.355 y `claude-sonnet-5-6` en Windows (22-dic-2026); prueba negativa **FALLA**. [Resultados](evidence/B01/banco-reenvios/resultados-2.1.355-windows/) |
 | 7 | Hooks y MCP (paso 4c) | `hook-con-controles marker=False` y `hook-sin-controles marker=True`. Si sin controles también es `False`, INCONCLUSO. Registrar los valores observados, no los esperados | |
 | 7b | Memoria heredada (paso 4b) | En cada ubicación (`CLAUDE.md` y `.claude\CLAUDE.md` del padre): `-con-controles` sin `CANARIO-7319` y `-sin-controles` con él. Si sin controles tampoco aparece, esa ubicación es INCONCLUSO | |
 | 7c | Entorno exacto | La línea `variables=` del lanzador. `apiKeySource` igual a `"none"` | |
