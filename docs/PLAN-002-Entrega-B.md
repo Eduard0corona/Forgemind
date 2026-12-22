@@ -343,7 +343,7 @@ public sealed record ProviderUsage(long? InputTokens, long? OutputTokens, decima
 
 | Operación | Resultado |
 |---|---|
-| `POST /api/ideas/{ideaId}/analyses` | Sin cambios de forma. `provider` admite `Mock` y los proveedores habilitados por configuración. Con cualquier otro valor, 400. Los límites se fijan en la entrada de la cola al aceptar (como AC-017) |
+| `POST /api/ideas/{ideaId}/analyses` | Sin cambios de forma. `provider` admite `Mock` y los proveedores habilitados por configuración. Un proveedor real se habilita solo para el `OwnerId` configurado (CND-5 y condición 1 de ADR-001): para cualquier otro propietario, o con cualquier otro valor, 400. Los límites se fijan en la entrada de la cola al aceptar (como AC-017) |
 | `GET /api/executions/{id}` | Agrega `reason` (QUOTA, OUTCOME_UNKNOWN, AUTH_REQUIRED o BUDGET), `retryAfter`, `allowedDecisions[]` y el uso agregado observable |
 | `POST /api/executions/{id}/decisions` | `Idempotency-Key`. Cuerpo: `{ action: "resume" \| "retry-accepting-duplicate" \| "accept-received-response" \| "cancel", expectedReason, acknowledgeDuplicate }`. Responde 200 con el nuevo estado. Responde 409 si el estado o el motivo ya cambiaron. Responde 400 si la acción no es válida para el motivo, si es `retry-accepting-duplicate` sin `acknowledgeDuplicate=true`, o si esa ejecución ya usó su única repetición. `accept-received-response` solo se admite con OUTCOME_UNKNOWN y una respuesta guardada en el último intento. Pasa a VALIDATING sin enviar nada. Responde 404 si la ejecución es de otro propietario. Una decisión idéntica con la misma clave devuelve el mismo resultado |
 
@@ -393,7 +393,7 @@ Estas restricciones aplican al producto. Las herramientas que use el desarrollad
 | Turnos por envío | 1 | `--max-turns 1` |
 | Tiempo por envío | 5 min de timeout duro. La concesión dura el timeout más 2 min | Adaptador y Worker |
 | Entrada y salida | Entrada ≤ 32 KB. Salida ≤ 128 KB | API (entrada) y adaptador (salida) |
-| Ejecuciones reales simultáneas | 1 | Configuración del Worker |
+| Ejecuciones reales simultáneas | 1 en todo el sistema, no por Worker | En la base, al reclamar: una ejecución de un proveedor real no se reclama si ya hay otra de ese proveedor en RUNNING con un intento DISPATCHED vigente. La comprobación va en la misma sentencia condicional del reclamo, así que dos Workers no pueden ganar a la vez |
 
 - **Medido o estimado:**
   - Los tokens de `usage` se guardan como `MEASURED_BY_PROVIDER`.
@@ -433,6 +433,8 @@ Estas restricciones aplican al producto. Las herramientas que use el desarrollad
 | Timeout | Se mata el árbol de procesos y queda OUTCOME_UNKNOWN | CLI falso que no termina |
 | Respuesta tardía de un titular vencido | Se descarta por el token (ya existe) | Ampliar `ExpiredWorkerCannotOverwriteNewResponse` |
 | Dos Workers | Un único DISPATCHED. El presupuesto no se excede | Carrera con dos runners y `ProviderBudgets` con límite 1 |
+| Una sola ejecución real en el sistema (CND-5) | Con dos ejecuciones distintas en cola y dos Workers, solo una pasa a DISPATCHED. La otra espera en QUEUED hasta que la primera termine | Dos runners en carrera con un CLI falso en espera. Una invocación mientras la primera sigue abierta |
+| Un solo usuario (CND-5) | Un propietario distinto del configurado recibe 400 al pedir el proveedor real. `Mock` le sigue funcionando | Dos usuarios en `LocalUsers` y el proveedor real habilitado para uno |
 | La cuota no consume la corrección | El rechazo de cuota no cuenta. Después de reanudar, el envío inválido tiene derecho a su corrección. La segunda estructura inválida termina en FAILED por validación, como en A | CLI falso: cuota, éxito inválido, éxito inválido. Tres invocaciones. Motivo de FAILED igual al error de validación. `allowedDecisions[]` vacío |
 | Repetición acotada | `retry-accepting-duplicate` se admite una sola vez por ejecución. Si el envío repetido vuelve a quedar incierto, solo quedan «cancelar» o importar el resultado con A07 | CLI falso: éxito inválido, corrección con caída, decisión `retry-accepting-duplicate` y otra caída. Tres invocaciones, BLOCKED/OUTCOME_UNKNOWN y `allowedDecisions[]` igual a `[cancel]`. Una segunda decisión de repetir devuelve 400 |
 | Éxito después de un reintento interno (respaldo) | BLOCKED/OUTCOME_UNKNOWN con la respuesta guardada. «Aceptar la respuesta recibida» la valida y publica sin otro envío | CLI falso con `stream-json` que emite `api_retry` (`overloaded`) y luego un éxito válido. Una invocación. Después de la decisión: COMPLETED y la decisión registrada |
