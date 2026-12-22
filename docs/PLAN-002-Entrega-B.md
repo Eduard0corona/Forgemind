@@ -343,7 +343,7 @@ public sealed record ProviderUsage(long? InputTokens, long? OutputTokens, decima
 |---|---|
 | `POST /api/ideas/{ideaId}/analyses` | Sin cambios de forma. `provider` admite `Mock` y los proveedores habilitados por configuración. Con cualquier otro valor, 400. Los límites se fijan en la entrada de la cola al aceptar (como AC-017) |
 | `GET /api/executions/{id}` | Agrega `reason` (QUOTA, OUTCOME_UNKNOWN, AUTH_REQUIRED o BUDGET), `retryAfter`, `allowedDecisions[]` y el uso agregado observable |
-| `POST /api/executions/{id}/decisions` | `Idempotency-Key`. Cuerpo: `{ action: "resume" \| "retry-accepting-duplicate" \| "cancel", expectedReason, acknowledgeDuplicate }`. Responde 200 con el nuevo estado. Responde 409 si el estado o el motivo ya cambiaron. Responde 400 si la acción no es válida para el motivo, o si es `retry-accepting-duplicate` sin `acknowledgeDuplicate=true`. Responde 404 si la ejecución es de otro propietario. Una decisión idéntica con la misma clave devuelve el mismo resultado |
+| `POST /api/executions/{id}/decisions` | `Idempotency-Key`. Cuerpo: `{ action: "resume" \| "retry-accepting-duplicate" \| "cancel", expectedReason, acknowledgeDuplicate }`. Responde 200 con el nuevo estado. Responde 409 si el estado o el motivo ya cambiaron. Responde 400 si la acción no es válida para el motivo, si es `retry-accepting-duplicate` sin `acknowledgeDuplicate=true`, o si esa ejecución ya usó su única repetición. Responde 404 si la ejecución es de otro propietario. Una decisión idéntica con la misma clave devuelve el mismo resultado |
 
 ## 12. Cambios de persistencia
 
@@ -386,7 +386,7 @@ Estas restricciones aplican al producto. Las herramientas que use el desarrollad
 
 | Límite | Valor inicial propuesto | Dónde se aplica |
 |---|---|---|
-| Envíos por ejecución | 2 envíos con posible consumo: el original y la corrección que garantiza SPEC-001 §5. Los rechazos de R3 (cuota, autenticación, 400) no cuentan, porque no hubo ejecución. `retry-accepting-duplicate` permite un envío más y queda registrado en ExecutionDecisions | Al reclamar. Excedido → FAILED con motivo `ATTEMPTS_EXHAUSTED` (ya existe en A). No es BLOCKED: «reanudar» no podría continuar sin cambiar el límite. `BUDGET` queda solo para el límite diario |
+| Envíos por ejecución | 2 envíos con posible consumo: el original y la corrección que garantiza SPEC-001 §5. Los rechazos de R3 (cuota, autenticación, 400) no cuentan, porque no hubo ejecución. `retry-accepting-duplicate` repite el envío incierto, queda registrado en ExecutionDecisions y se admite **una sola vez por ejecución** | Al reclamar, como guarda defensiva. Excedido → FAILED con motivo `ATTEMPTS_EXHAUSTED` (ya existe en A), sin enviar. En la práctica, la segunda estructura inválida termina antes en FAILED por validación. `BUDGET` queda solo para el límite diario |
 | Envíos por día y proveedor | 10 (configurable por el propietario) | `ProviderBudgets`, en la misma transacción que marca DISPATCHED. Sin DISPATCHED no hay reserva |
 | Turnos por envío | 1 | `--max-turns 1` |
 | Tiempo por envío | 5 min de timeout duro. La concesión dura el timeout más 2 min | Adaptador y Worker |
@@ -432,7 +432,8 @@ Estas restricciones aplican al producto. Las herramientas que use el desarrollad
 | Respuesta tardía de un titular vencido | Se descarta por el token (ya existe) | Ampliar `ExpiredWorkerCannotOverwriteNewResponse` |
 | Dos Workers | Un único DISPATCHED. El presupuesto no se excede | Carrera con dos runners y `ProviderBudgets` con límite 1 |
 | La cuota no consume la corrección | El rechazo de cuota no cuenta. Después de reanudar, el envío inválido tiene derecho a su corrección. La segunda estructura inválida termina en FAILED por validación, como en A | CLI falso: cuota, éxito inválido, éxito inválido. Tres invocaciones. Motivo de FAILED igual al error de validación. `allowedDecisions[]` vacío |
-| Límite por ejecución agotado | Con dos envíos con consumo más el que concede `retry-accepting-duplicate`, la siguiente reclamación termina en FAILED/ATTEMPTS_EXHAUSTED, sin BLOCKED ni bucle de reanudación | CLI falso: éxito inválido, corrección con caída (OUTCOME_UNKNOWN), decisión `retry-accepting-duplicate` y éxito inválido. Tres invocaciones, FAILED/ATTEMPTS_EXHAUSTED y `allowedDecisions[]` vacío |
+| Repetición acotada | `retry-accepting-duplicate` se admite una sola vez por ejecución. Si el envío repetido vuelve a quedar incierto, solo quedan «cancelar» o importar el resultado con A07 | CLI falso: éxito inválido, corrección con caída, decisión `retry-accepting-duplicate` y otra caída. Tres invocaciones, BLOCKED/OUTCOME_UNKNOWN y `allowedDecisions[]` igual a `[cancel]`. Una segunda decisión de repetir devuelve 400 |
+| Guarda de límite por ejecución | Con las transiciones de §10, ninguna secuencia normal llega a reclamar con el límite agotado: la segunda estructura inválida termina en FAILED por validación, y un envío incierto termina en BLOCKED. La comprobación al reclamar queda como guarda defensiva y registra FAILED/ATTEMPTS_EXHAUSTED sin enviar | Sembrar una ejecución RETRY_PENDING con `DispatchCount` igual al límite y reclamarla. Cero invocaciones y FAILED/ATTEMPTS_EXHAUSTED |
 | Solicitud inválida (400) | FAILED/INVALID_REQUEST, sin reintento, con una sola reserva diaria consumida | CLI falso que responde 400 siempre. Una invocación y `Used` igual a 1 |
 | Fallo de persistencia del artefacto | Se revierte la transacción de COMPLETED y se reanuda desde VALIDATING (ya existe) | Prueba existente |
 
