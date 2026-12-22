@@ -1,0 +1,150 @@
+<#
+.SYNOPSIS
+  Banco de reenvíos de ForgeMind (PLAN-002 §11.2 y ADR-001, paso 0).
+
+.DESCRIPTION
+  Comprueba cuántas peticiones de inferencia envía Claude Code CLI en cada escenario de fallo,
+  con el entorno exacto del adaptador. No usa credenciales reales ni sale del equipo:
+  - el token es ficticio;
+  - ANTHROPIC_BASE_URL apunta a un simulador local (mock.js) que cuenta cada petición;
+  - HTTPS_PROXY y HTTP_PROXY apuntan a un proxy local que registra y rechaza cualquier salida.
+
+  Criterio de la puerta: con la configuración del adaptador, exactamente 1 petición de inferencia
+  en cada escenario, 0 intentos de salida, y el control positivo (CLAUDE_CODE_MAX_RETRIES=2) con más de 1.
+  Si el control positivo no muestra reenvíos, el resultado es INCONCLUSO.
+
+.PARAMETER Claude
+  Ruta del ejecutable del CLI que usará el Worker (instalación dedicada con versión fija).
+
+.PARAMETER Model
+  Identificador de modelo que se envía en la petición. El simulador no lo valida.
+
+.PARAMETER OutDir
+  Carpeta de resultados. Se crea si no existe.
+
+.PARAMETER OmitirVariables
+  Variables del adaptador que se quitan para la prueba negativa (por ejemplo CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK).
+  Con ellas omitidas, el veredicto esperado en la versión 2.1.355 es FALLA.
+
+.PARAMETER TimeoutSeconds
+  Timeout duro por invocación. Al vencer se termina el árbol de procesos, como en el adaptador.
+
+.EXAMPLE
+  pwsh -File Invoke-BancoReenvios.ps1 -Claude C:\ForgeMind\cli\2.1.355\claude.exe -OutDir C:\ForgeMindWork\banco
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)] [string] $Claude,
+    [string] $Model = "claude-sonnet-5-6",
+    [string] $OutDir = (Join-Path ([IO.Path]::GetTempPath()) ("forgemind-banco-" + [guid]::NewGuid())),
+    [int] $TimeoutSeconds = 60,
+    # Solo para demostrar que el banco detecta el problema: quita variables de supresión del entorno.
+    [string[]] $OmitirVariables = @()
+)
+$ErrorActionPreference = "Stop"
+$mock = Join-Path $PSScriptRoot "mock.js"
+$node = (Get-Command node).Source
+$claudePath = (Resolve-Path $Claude).Path
+New-Item -ItemType Directory -Force $OutDir | Out-Null
+
+# Variables del adaptador (PLAN-002 §11.2). El banco solo agrega el token ficticio, la URL del simulador y el proxy.
+$adapterEnv = [ordered]@{
+    CLAUDE_CODE_MAX_RETRIES                 = "0"
+    CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK = "1"
+    CLAUDE_CODE_DISABLE_REFUSAL_RETRY       = "1"
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1"
+    CLAUDE_CODE_DISABLE_CLAUDE_MDS          = "1"
+    CLAUDE_CODE_DISABLE_AUTO_MEMORY         = "1"
+    DISABLE_AUTOUPDATER                     = "1"
+}
+foreach ($v in ($OmitirVariables -split ",")) { if ($v) { $adapterEnv.Remove($v.Trim()) } }
+$adapterArgs = @("-p", "--verbose", "--output-format", "stream-json", "--tools", "", "--strict-mcp-config",
+    "--setting-sources", "user", "--max-turns", "1", "--no-session-persistence", "--model", $Model)
+
+function Get-FreePort {
+    $l = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0); $l.Start()
+    try { $l.LocalEndpoint.Port } finally { $l.Stop() }
+}
+
+function Invoke-Escenario([string] $scenario, [hashtable] $override, [string] $label) {
+    $dir = Join-Path $OutDir $label
+    New-Item -ItemType Directory -Force (Join-Path $dir "cfg"), (Join-Path $dir "work") | Out-Null
+    Set-Content (Join-Path $dir "sys.txt") "Eres un asistente de prueba. Responde OK."
+    $log = Join-Path $dir "server.jsonl"
+    $port = Get-FreePort; $proxyPort = Get-FreePort
+    $mpsi = [Diagnostics.ProcessStartInfo]::new($node)
+    foreach ($a in $mock, "$port", "$proxyPort", $scenario, $log) { $mpsi.ArgumentList.Add($a) }
+    $mpsi.UseShellExecute = $false; $mpsi.CreateNoWindow = $true
+    $srv = [Diagnostics.Process]::Start($mpsi)
+    Start-Sleep -Milliseconds 700
+    try {
+        $psi = [Diagnostics.ProcessStartInfo]::new($claudePath)
+        foreach ($a in $adapterArgs + @("--system-prompt-file", (Join-Path $dir "sys.txt"))) { $psi.ArgumentList.Add($a) }
+        $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+        $psi.UseShellExecute = $false
+        $psi.WorkingDirectory = Join-Path $dir "work"
+        $psi.Environment.Clear()
+        if ($IsWindows) {
+            $minPath = @((Split-Path $claudePath), "$env:SystemRoot\System32", $env:SystemRoot) | Select-Object -Unique
+            $psi.Environment["PATH"] = $minPath -join ";"
+            foreach ($n in "SystemRoot", "windir", "USERPROFILE", "TEMP", "TMP", "LOCALAPPDATA", "APPDATA", "ComSpec", "PATHEXT") {
+                $psi.Environment[$n] = [Environment]::GetEnvironmentVariable($n)
+            }
+        } else {
+            $psi.Environment["PATH"] = "$(Split-Path $claudePath):/usr/bin:/bin"
+            $psi.Environment["HOME"] = Join-Path $dir "cfg"
+        }
+        foreach ($k in $adapterEnv.Keys) { $psi.Environment[$k] = $adapterEnv[$k] }
+        foreach ($k in $override.Keys) { $psi.Environment[$k] = $override[$k] }
+        $psi.Environment["CLAUDE_CONFIG_DIR"] = Join-Path $dir "cfg"
+        $psi.Environment["CLAUDE_CODE_OAUTH_TOKEN"] = "sk-ant-oat01-FICTICIO-BANCO-0000000000000000000000000000"
+        $psi.Environment["ANTHROPIC_BASE_URL"] = "http://127.0.0.1:$port"
+        $psi.Environment["HTTPS_PROXY"] = "http://127.0.0.1:$proxyPort"
+        $psi.Environment["HTTP_PROXY"] = "http://127.0.0.1:$proxyPort"
+        $psi.Environment["NO_PROXY"] = "127.0.0.1,localhost"
+
+        $sw = [Diagnostics.Stopwatch]::StartNew()
+        $p = [Diagnostics.Process]::Start($psi)
+        $stdout = $p.StandardOutput.ReadToEndAsync(); $stderr = $p.StandardError.ReadToEndAsync()
+        $p.StandardInput.Write("Responde OK."); $p.StandardInput.Close()
+        $killed = -not $p.WaitForExit($TimeoutSeconds * 1000)
+        if ($killed) { $p.Kill($true); $p.WaitForExit() }
+        Set-Content (Join-Path $dir "cli.out") $stdout.Result
+        Set-Content (Join-Path $dir "cli.err") $stderr.Result
+        Start-Sleep -Milliseconds 300
+    } finally {
+        Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue
+    }
+    $lines = if (Test-Path $log) { Get-Content $log | ForEach-Object { $_ | ConvertFrom-Json } } else { @() }
+    $requests = @($lines | Where-Object { $_.kind -eq "request" -and $_.path -like "/v1/messages*" })
+    [pscustomobject]@{
+        Caso        = $label
+        Peticiones  = $requests.Count
+        NoStreaming = @($requests | Where-Object { $_.stream -eq $false }).Count
+        ApiRetry    = ([regex]::Matches($stdout.Result, '"subtype":"api_retry"')).Count
+        Salidas     = @($lines | Where-Object { $_.kind -like "proxy*" }).Count
+        Terminado   = $killed
+        Salida      = if ($killed) { "timeout" } else { $p.ExitCode }
+        Ms          = $sw.ElapsedMilliseconds
+    }
+}
+
+$version = (& $claudePath --version) -join " "
+$escenarios = "ok", "reset", "e429", "e500", "e529", "midstream", "overload_stream", "refusal", "stall"
+$resultados = foreach ($s in $escenarios) { Invoke-Escenario $s @{} $s }
+$control = foreach ($s in "reset", "midstream") { Invoke-Escenario $s @{ CLAUDE_CODE_MAX_RETRIES = "2" } "$s-control-r2" }
+
+$adapterOk = -not ($resultados | Where-Object { $_.Peticiones -ne 1 -or $_.Salidas -ne 0 })
+$controlOk = -not ($control | Where-Object { $_.Peticiones -le 1 })
+$veredicto = if (-not $controlOk) { "INCONCLUSO" } elseif ($adapterOk) { "PASA" } else { "FALLA" }
+
+$resumen = [ordered]@{
+    fecha = (Get-Date).ToString("o"); version = $version; so = [Environment]::OSVersion.VersionString
+    variables = $adapterEnv; argumentos = $adapterArgs; veredicto = $veredicto
+    escenarios = $resultados; control = $control
+}
+$resumen | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $OutDir "resumen.json")
+$resultados + $control | Format-Table -AutoSize | Out-String | Write-Host
+Write-Host "CLI: $version"
+Write-Host "Veredicto: $veredicto  (resultados en $OutDir)"
+if ($veredicto -ne "PASA") { exit 1 }
