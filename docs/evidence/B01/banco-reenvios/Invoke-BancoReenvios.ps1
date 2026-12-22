@@ -9,9 +9,15 @@
   - ANTHROPIC_BASE_URL apunta a un simulador local (mock.js) que cuenta cada petición;
   - HTTPS_PROXY y HTTP_PROXY apuntan a un proxy local que registra y rechaza cualquier salida.
 
-  Criterio de la puerta: con la configuración del adaptador, exactamente 1 petición de inferencia
-  en cada escenario, 0 intentos de salida, y el control positivo (CLAUDE_CODE_MAX_RETRIES=2) con más de 1.
-  Si el control positivo no muestra reenvíos, el resultado es INCONCLUSO.
+  Criterio de la puerta, por escenario y con la configuración del adaptador:
+  - exactamente 1 petición de inferencia (POST /v1/messages; count_tokens y otras rutas se cuentan aparte);
+  - 0 intentos de salida del equipo;
+  - la terminación esperada: `ok` termina solo con código 0 y un evento `result` con is_error=false y "OK";
+    los escenarios de error terminan solos con un evento `result` con is_error=true; `stall` lo termina el timeout duro.
+  Un escenario que no termina como se espera falla, aunque haya enviado una sola petición: un CLI colgado
+  podría reenviar después de que el banco lo mata.
+  El control positivo (CLAUDE_CODE_MAX_RETRIES=2) debe terminar solo y mostrar más de 1 petición; si no, INCONCLUSO.
+  Con un timeout menor que el del adaptador (300 s), el veredicto máximo es PASA_TIMEOUT_REDUCIDO, que no habilita.
 
 .PARAMETER Claude
   Ruta del ejecutable del CLI que usará el Worker (instalación dedicada con versión fija).
@@ -28,6 +34,7 @@
 
 .PARAMETER TimeoutSeconds
   Timeout duro por invocación. Al vencer se termina el árbol de procesos, como en el adaptador.
+  Debe ser igual al timeout duro del adaptador (PLAN-002 §15: 300 s) para que el resultado sirva como puerta.
 
 .EXAMPLE
   pwsh -File Invoke-BancoReenvios.ps1 -Claude C:\ForgeMind\cli\2.1.355\claude.exe -OutDir C:\ForgeMindWork\banco
@@ -37,17 +44,18 @@ param(
     [Parameter(Mandatory)] [string] $Claude,
     [string] $Model = "claude-sonnet-5-6",
     [string] $OutDir = (Join-Path ([IO.Path]::GetTempPath()) ("forgemind-banco-" + [guid]::NewGuid())),
-    [int] $TimeoutSeconds = 60,
+    [int] $TimeoutSeconds = 300,
     # Solo para demostrar que el banco detecta el problema: quita variables de supresión del entorno.
     [string[]] $OmitirVariables = @()
 )
 $ErrorActionPreference = "Stop"
+$AdapterTimeoutSeconds = 300   # PLAN-002 §15, «Tiempo por envío»
 $mock = Join-Path $PSScriptRoot "mock.js"
 $node = (Get-Command node).Source
 $claudePath = (Resolve-Path $Claude).Path
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 
-# Variables del adaptador (PLAN-002 §11.2). El banco solo agrega el token ficticio, la URL del simulador y el proxy.
+# Argumentos y variables del adaptador (PLAN-002 §11.2), los mismos que usa el Worker. El banco solo agrega el token ficticio, la URL del simulador y el proxy.
 $adapterEnv = [ordered]@{
     CLAUDE_CODE_MAX_RETRIES                 = "0"
     CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK = "1"
@@ -116,14 +124,33 @@ function Invoke-Escenario([string] $scenario, [hashtable] $override, [string] $l
         Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue
     }
     $lines = if (Test-Path $log) { Get-Content $log | ForEach-Object { $_ | ConvertFrom-Json } } else { @() }
-    $requests = @($lines | Where-Object { $_.kind -eq "request" -and $_.path -like "/v1/messages*" })
+    $all = @($lines | Where-Object { $_.kind -eq "request" })
+    # Solo cuenta como inferencia POST /v1/messages (con o sin query). count_tokens y otras rutas son auxiliares.
+    $requests = @($all | Where-Object { $_.method -eq "POST" -and $_.path -match '^/v1/messages(\?|$)' })
+    $result = $null
+    foreach ($l in ($stdout.Result -split "`n")) {
+        if ($l -match '"type"\s*:\s*"result"') { try { $result = $l | ConvertFrom-Json } catch { } }
+    }
+    $terminacion = switch ($scenario) {
+        "stall" { if ($killed) { "OK" } else { "termino-sin-timeout" } }
+        "ok" {
+            if ($killed) { "colgado" } elseif ($p.ExitCode -ne 0) { "salida-$($p.ExitCode)" }
+            elseif (-not $result) { "sin-result" } elseif ($result.is_error) { "is_error" }
+            elseif ("$($result.result)".Trim() -ne "OK") { "texto-inesperado" } else { "OK" }
+        }
+        default {
+            if ($killed) { "colgado" } elseif (-not $result) { "sin-result" }
+            elseif (-not $result.is_error) { "sin-is_error" } else { "OK" }
+        }
+    }
     [pscustomobject]@{
         Caso        = $label
         Peticiones  = $requests.Count
+        Auxiliares  = $all.Count - $requests.Count
         NoStreaming = @($requests | Where-Object { $_.stream -eq $false }).Count
         ApiRetry    = ([regex]::Matches($stdout.Result, '"subtype":"api_retry"')).Count
         Salidas     = @($lines | Where-Object { $_.kind -like "proxy*" }).Count
-        Terminado   = $killed
+        Terminacion = $terminacion
         Salida      = if ($killed) { "timeout" } else { $p.ExitCode }
         Ms          = $sw.ElapsedMilliseconds
     }
@@ -134,12 +161,14 @@ $escenarios = "ok", "reset", "e429", "e500", "e529", "midstream", "overload_stre
 $resultados = foreach ($s in $escenarios) { Invoke-Escenario $s @{} $s }
 $control = foreach ($s in "reset", "midstream") { Invoke-Escenario $s @{ CLAUDE_CODE_MAX_RETRIES = "2" } "$s-control-r2" }
 
-$adapterOk = -not ($resultados | Where-Object { $_.Peticiones -ne 1 -or $_.Salidas -ne 0 })
-$controlOk = -not ($control | Where-Object { $_.Peticiones -le 1 })
-$veredicto = if (-not $controlOk) { "INCONCLUSO" } elseif ($adapterOk) { "PASA" } else { "FALLA" }
+$adapterOk = -not ($resultados | Where-Object { $_.Peticiones -ne 1 -or $_.Salidas -ne 0 -or $_.Terminacion -ne "OK" })
+$controlOk = -not ($control | Where-Object { $_.Peticiones -le 1 -or $_.Terminacion -ne "OK" })
+$veredicto = if (-not $adapterOk) { "FALLA" } elseif (-not $controlOk) { "INCONCLUSO" }
+    elseif ($TimeoutSeconds -lt $AdapterTimeoutSeconds) { "PASA_TIMEOUT_REDUCIDO" } else { "PASA" }
 
 $resumen = [ordered]@{
     fecha = (Get-Date).ToString("o"); version = $version; so = [Environment]::OSVersion.VersionString
+    timeoutSegundos = $TimeoutSeconds; timeoutAdaptador = $AdapterTimeoutSeconds
     variables = $adapterEnv; argumentos = $adapterArgs; veredicto = $veredicto
     escenarios = $resultados; control = $control
 }

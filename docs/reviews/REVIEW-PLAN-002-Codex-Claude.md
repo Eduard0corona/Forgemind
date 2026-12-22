@@ -841,3 +841,20 @@ B02 → B05 → B06
 - La entrada de `apiKeyHelper` en settings-reference.
 - Si la configuración administrada depende de `CLAUDE_CONFIG_DIR`.
 - El escenario «timeout no streaming» del banco (`CLAUDE_CODE_NONSTREAMING_TIMEOUT_RETRIES`).
+
+---
+
+## Anexo · Segunda revisión de Codex sobre el PR #16 (B-CR-015 a B-CR-020)
+
+Validados por Claude contra el banco y los documentos del PR #16 en `dc9161d`. Los seis se corrigen en el mismo PR.
+
+| ID | Severidad Codex | Dictamen Claude | Evidencia | Corrección |
+|---|---|---|---|---|
+| B-CR-015 | BLOCKER | **CONFIRMED**, BLOCKER | Reproducido con un CLI falso que envía una vez y se cuelga en todos los escenarios: el banco daba **PASA**. Con un CLI colgado, un reenvío posterior al timeout del banco no se vería | Criterio de terminación por escenario: `ok` termina solo con código 0 y `is_error=false`; los errores terminan solos con `result` e `is_error=true`; solo `stall` termina por timeout. El timeout por omisión pasa a ser el del adaptador (300 s); con uno menor, el veredicto es `PASA_TIMEOUT_REDUCIDO` y no habilita. Con la corrección, el mismo CLI falso da **FALLA** y el CLI real 2.1.355 sigue en **PASA**. `stall` con 300 s: una sola petición |
+| B-CR-016 | MAJOR | **CONFIRMED**, MAJOR | El filtro `path -like "/v1/messages*"` contaba `/v1/messages/count_tokens`. Reproducido con un CLI falso: 2 peticiones donde había 1 inferencia. El error produce falsos FALLA, no falsos PASA, pero invalida el conteo | Solo cuenta `POST /v1/messages` con o sin query. Las demás rutas van a la columna `Auxiliares` |
+| B-CR-017 | MAJOR | **CONFIRMED**, MAJOR | El banco usaba `stream-json` y PLAN-002 §11.2 fijaba `--output-format json`, mientras la defensa adicional ya suponía `stream-json`. El comportamiento de reenvío podría depender del formato | El adaptador usa `--verbose --output-format stream-json` (PLAN §11.2) y el lanzador de ADR-001 también. El formato forma parte del contrato verificado por el banco. Además se elimina la llamada duplicada con el token real del paso 3 |
+| B-CR-018 | MAJOR | **CONFIRMED**, MAJOR | §20 hacía de B04 el punto de habilitación y §21 ponía B04 antes de B05. Sin la interfaz, un BLOCKED solo se resuelve con llamadas manuales a la API y la confirmación de doble consumo de SPEC §4 no tiene pantalla | Nuevo PR **BH** después de B05 y B01 en GO. B04 solo implementa la comprobación de arranque. Diagrama y orden de PR actualizados |
+| B-CR-019 | MINOR | **CONFIRMED**, MINOR | Con la compuerta, si la barrera va después del `UPDATE` de `RealDispatchGate`, el primer runner espera en la barrera con el bloqueo y el segundo espera el bloqueo: la prueba se cuelga | Con compuerta, la barrera va antes del `UPDATE` con las transacciones ya abiertas; sin compuerta, entre comprobar e insertar. Barrera y espera con timeout; `busy_timeout` en SQLite |
+| B-CR-020 | MINOR | **CONFIRMED**, MINOR | B00 citaba «los cuatro casos de referencia», pero el arnés de A no se versionó y no había textos, rúbrica ni hoja de registro. El procedimiento de A07 además pedía «una idea real de su trabajo», en conflicto con CND-7 | `docs/evidence/B00/README.md`: textos canónicos de los cuatro casos (reconstruidos desde A07), rúbrica cerrada con elementos críticos, hoja de registro y criterios de decisión con umbrales propuestos para fijar y fechar antes de ejecutar. Nota en A07 que remite a B00 y exige una idea personal no confidencial |
+
+Desacuerdos: ninguno de fondo. Matiz sobre B-CR-016: el error inflaba el conteo, así que su efecto era un falso FALLA; se corrige porque un conteo equivocado invalida la evidencia en cualquier dirección.

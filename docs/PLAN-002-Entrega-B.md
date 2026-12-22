@@ -2,7 +2,7 @@
 
 **Estado: BORRADOR para revisión del propietario.** Este documento no autoriza implementación, gasto, cambios en Azure ni cambios a SPEC-001 v0.2. La línea base sigue siendo [[SPEC-001-v0.2]]. Continúa [[PLAN-001-Entrega-A]].
 
-Fecha del análisis: 21 de diciembre de 2026, sobre `main` `37d3184`. Revisado el 22 de diciembre de 2026 con la contrarrevisión de Codex y Claude sobre `1f2360f` (hallazgos B-CR-001 a B-CR-014). Los cambios de esa revisión se marcan con su identificador.
+Fecha del análisis: 21 de diciembre de 2026, sobre `main` `37d3184`. Revisado el 22 de diciembre de 2026 con la contrarrevisión de Codex y Claude sobre `1f2360f` (hallazgos B-CR-001 a B-CR-014) y con la segunda revisión de Codex sobre el PR #16 (B-CR-015 a B-CR-020). Los cambios de esa revisión se marcan con su identificador.
 
 ## 1. Resumen ejecutivo
 
@@ -219,7 +219,7 @@ Condiciones previas a la primera llamada real:
   - límites por ejecución y por día configurados;
   - `OwnerId` del titular configurado.
 
-  La puerta se implementa en B04 con una prueba de arranque por condición. B03 no registra el adaptador en producción.
+  La comprobación de arranque se implementa en B04 con una prueba por condición, pero el proveedor real **se habilita en un PR propio (BH) después de fusionar B05** (B-CR-018). Sin la interfaz de B05, un BLOCKED/OUTCOME_UNKNOWN o QUOTA solo se podría resolver con llamadas manuales a la API, y la confirmación explícita de doble consumo de SPEC-001 §4 no tendría una pantalla que la muestre. B03 y B04 no registran el adaptador en producción.
 - **CND-7 Datos** (B-CR-012). En B solo se envían datos sintéticos o ideas personales no confidenciales, y la opción de uso de datos para entrenamiento de la cuenta se revisa y se registra en la evidencia de B01.
 
 ## 9. Diagramas
@@ -340,8 +340,8 @@ public sealed record ProviderUsage(long? InputTokens, long? OutputTokens, decima
 - **Argumentos fijos.** Ningún dato del usuario va en la línea de comandos:
 
   ```
-  -p --output-format json --tools "" --strict-mcp-config --setting-sources user --max-turns 1
-  --no-session-persistence --model <fijado> --system-prompt-file <plantilla versionada>
+  -p --verbose --output-format stream-json --tools "" --strict-mcp-config --setting-sources user
+  --max-turns 1 --no-session-persistence --model <fijado> --system-prompt-file <plantilla versionada>
   ```
 
 - **Entrada.** El mensaje de usuario va por stdin y separa instrucciones de datos.
@@ -355,7 +355,14 @@ public sealed record ProviderUsage(long? InputTokens, long? OutputTokens, decima
   - Supresión de reenvíos internos (B-CR-001): `CLAUDE_CODE_MAX_RETRIES=0`, `CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK=1` y `CLAUDE_CODE_DISABLE_REFUSAL_RETRY=1`. Nunca se define `CLAUDE_CODE_RETRY_WATCHDOG`. Los reintentos los decide ForgeMind según R3. Las dos últimas variables se observaron en el binario 2.1.355 y no en la documentación consultada: su efecto se verifica en cada versión con el banco de reenvíos.
   - Aislamiento y estabilidad: `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` (sin él, el CLI contacta `api.anthropic.com` aunque `ANTHROPIC_BASE_URL` apunte a otro lugar), `DISABLE_AUTOUPDATER=1`, `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1` y `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`.
   - Nunca `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY`, `ANTHROPIC_BASE_URL` ni variables de proxy: tienen precedencia sobre el token o desvían el tráfico (B-CR-004).
-- **Banco de reenvíos: puerta por versión del CLI** (B-CR-001). Antes de habilitar una versión del CLI se ejecuta [el banco](evidence/B01/banco-reenvios/README.md): un servidor simulado local, un token ficticio y un proxy que rechaza cualquier salida, con el entorno y los argumentos exactos del adaptador. Escenarios: respuesta válida, corte tras leer la solicitud, 429, 500, 529, stream cortado después de un 200, error dentro del stream, `refusal` y stream detenido hasta el timeout duro. **Criterio:** exactamente una petición de inferencia y ninguna salida en cada escenario, y un control positivo con `CLAUDE_CODE_MAX_RETRIES=2` que muestre más de una. Si falla, esa versión es NO_GO para el adaptador (Q9). Si el control no muestra reenvíos, el resultado no es concluyente y tampoco habilita. Cambiar la versión fijada exige repetir el banco.
+- **Formato de salida** (B-CR-017). El adaptador usa `--verbose --output-format stream-json` y toma el último evento `result` como resultado. El formato forma parte del contrato porque el banco lo verifica: cambiar de formato exige repetir el banco. `stream-json` también es lo que permite la defensa adicional con `system/api_retry`.
+- **Banco de reenvíos: puerta por versión del CLI** (B-CR-001). Antes de habilitar una versión del CLI se ejecuta [el banco](evidence/B01/banco-reenvios/README.md): un servidor simulado local, un token ficticio y un proxy que rechaza cualquier salida, con el entorno, los argumentos y el formato de salida exactos del adaptador, y con su timeout duro de 300 s. Escenarios: respuesta válida, corte tras leer la solicitud, 429, 500, 529, stream cortado después de un 200, error dentro del stream, `refusal` y stream detenido hasta el timeout duro. **Criterio por escenario:**
+  - exactamente una petición de inferencia (`POST /v1/messages`); `count_tokens` y otras rutas se registran aparte como auxiliares y no cuentan (B-CR-016);
+  - ninguna salida del equipo;
+  - la terminación esperada: la respuesta válida termina sola con código 0 y `is_error=false`; los errores terminan solos con un evento `result` y `is_error=true`; solo el stream detenido lo termina el timeout. Un CLI colgado falla aunque haya enviado una sola vez, porque podría reenviar después (B-CR-015);
+  - un control positivo con `CLAUDE_CODE_MAX_RETRIES=2` que termina solo y muestra más de una petición.
+
+  Si falla, esa versión es NO_GO para el adaptador (Q9). Si el control no muestra reenvíos, el resultado no es concluyente y tampoco habilita. Con un timeout menor que el del adaptador el resultado no habilita. Cambiar la versión fijada exige repetir el banco.
 - **Defensa adicional, no habilitante.** El adaptador lee `stream-json` y cualquier evento `system/api_retry` clasifica el intento como `OUTCOME_UNKNOWN`, aunque el resultado final sea un éxito. En ese caso la respuesta se guarda en el intento y queda disponible «aceptar la respuesta recibida» (§11.3). Esta detección **no** sustituye al banco: en el CLI 2.1.355, los reenvíos sin streaming y por `refusal` no emiten ese evento.
 - **Timeout duro.** Al vencer se mata el árbol de procesos. En Windows se usa un Job Object con `KILL_ON_JOB_CLOSE` para que una caída del Worker no deje procesos huérfanos. Es indispensable: en el banco, un stream detenido después de un 200 no termina por sí solo.
 - **Sin suspensión durante un envío** (B-CR-010). Mientras hay un proceso del CLI en curso, el Worker pide a Windows no suspender el equipo (`SetThreadExecutionState` con `ES_SYSTEM_REQUIRED`) y lo libera al terminar.
@@ -457,7 +464,7 @@ Estas restricciones aplican al producto. Las herramientas que use el desarrollad
 | Timeout | Se mata el árbol de procesos y queda OUTCOME_UNKNOWN | CLI falso que no termina |
 | Respuesta tardía de un titular vencido | No cambia el estado de la ejecución (el token lo impide, ya existe). Pero si el intento sigue siendo el último, en DISPATCHED o en BLOCKED/OUTCOME_UNKNOWN sin respuesta, la respuesta se guarda en ese intento y queda disponible «aceptar la respuesta recibida»: la respuesta ya consumió y descartarla obligaría a pagar otro envío (B-CR-010) | Ampliar `ExpiredWorkerCannotOverwriteNewResponse`. Reloj de prueba que vence la concesión con el CLI falso en espera: al responder, el intento guarda la respuesta, la ejecución queda en BLOCKED/OUTCOME_UNKNOWN con `accept-received-response` y hay una sola invocación |
 | Dos Workers | Un único DISPATCHED. El límite diario no se excede | Carrera con dos runners y límite diario 1, en SQLite y SQL Server |
-| Exclusión con la compuerta (B-CR-008) | Dos Workers que reclaman E1 y E2 a la vez: exactamente un DISPATCHED | En SQL Server, dos runners con una barrera de prueba entre «comprobar CND-5» e «insertar DISPATCHED». Sin la actualización de `RealDispatchGate`, dos DISPATCHED (demuestra el problema); con ella, uno. Igual en SQLite |
+| Exclusión con la compuerta (B-CR-008) | Dos Workers que reclaman E1 y E2 a la vez: exactamente un DISPATCHED | En SQL Server, dos runners con un punto de sincronización de prueba. **Sin compuerta:** la barrera va entre «comprobar CND-5» e «insertar DISPATCHED», y salen dos DISPATCHED (demuestra el problema). **Con compuerta:** la barrera va **antes** de actualizar `RealDispatchGate`, con las dos transacciones ya abiertas; si fuera después, el primer runner esperaría en la barrera con el bloqueo de la fila y el segundo esperaría ese bloqueo, y la prueba se colgaría sin probar nada (B-CR-019). Después de la barrera, el segundo runner queda en espera hasta que el primero confirma; resultado: un DISPATCHED y el otro vuelve a su estado de origen. La barrera y la espera tienen timeout para que un bloqueo falle la prueba en lugar de colgarla. Igual en SQLite, con `busy_timeout` |
 | Límite diario | Primer envío del día sin datos previos: se despacha. Con límite 1, el segundo queda en BLOCKED/BUDGET. Un cambio de límite aplica en el siguiente envío. Límite 0: BLOCKED/BUDGET y cero invocaciones | Base sin intentos del día UTC actual, en SQLite y SQL Server. Variantes de cambio de límite a mitad del día y de límite 0 |
 | Clave de decisión reutilizada | Misma `Idempotency-Key` con la misma carga: la decisión guardada y una sola fila, aunque la ejecución ya haya avanzado. Con otra `action` (por ejemplo `cancel` después de `retry-accepting-duplicate`): 409, sin cambio de estado ni fila nueva | Dos POST a `/decisions` con la misma clave y cargas distintas. Repetición con la misma clave después de llegar a COMPLETED: 200 con el `ToStatus` original y el estado actual |
 | Decisión sobre un bloqueo anterior (ABA, B-CR-003) | BLOCKED/QUOTA, `resume` con K1, nuevo BLOCKED/QUOTA y `resume` con K2 y la secuencia vieja: 409 sin envío | Secuencia completa con el CLI falso. Variante: dos POST simultáneos con claves distintas y la misma secuencia (por ejemplo `resume` y `cancel`): un 200 y un 409, en ambos motores |
@@ -511,12 +518,13 @@ Estas restricciones aplican al producto. Las herramientas que use el desarrollad
 
 | ID | Resultado verificable | Criterios | Toca código real |
 |---|---|---|---|
-| **B00** Medición de valor sin código (B-CR-011) | Eduardo escribe y fecha los criterios de decisión **antes** de ejecutar: omisiones detectadas que el proceso manual no detectó, falsos positivos, tiempo activo incluida la revisión, dictamen correcto en el caso de inviabilidad. Después resuelve los cuatro casos de referencia y una idea personal no confidencial en el cliente oficial, sin y con la plantilla de ForgeMind, e importa los resultados con A07 (origen IMPORTED). Termina en GO o NO_GO para continuar con B03 | T04 (adelanto) | No |
+| **B00** Medición de valor sin código (B-CR-011) | Con el [material de B00](evidence/B00/README.md) (B-CR-020): los textos de los cuatro casos en variante de solo texto, la rúbrica cerrada por caso, la hoja de registro y los criterios de decisión, que Eduardo completa y fecha **antes** de ejecutar. Después resuelve los cuatro casos y una idea personal no confidencial en el cliente oficial, sin y con la plantilla de ForgeMind, e importa los resultados con A07 (origen IMPORTED). Termina en GO o NO_GO para continuar con B03 | T04 (adelanto) | No |
 | **B01** Spike de viabilidad y ADR | ADR-001 con la decisión de modo de facturación (Q1). Dos partes. **B01a, sin credenciales:** el [banco de reenvíos](evidence/B01/banco-reenvios/README.md) con la instalación dedicada y la versión que se fijará (§11.2). **B01b, con el token real**, siempre con el lanzador aislado de ADR-001: llamadas manuales de `claude -p` con los flags de 11.2 en un directorio vacío, con las salidas saneadas: éxito, error de autenticación con token revocado y, si ocurre, cuota. También se comprueba que el prompt completo puede ir solo por stdin, que `--tools ""` deja `permission_denials` vacío y sin herramientas disponibles, que no se carga ningún hook, MCP ni memoria heredada (canarios con los controles de §11.2), que `apiKeySource` vale `"none"` y el código de salida de cada caso. Incluye la verificación de CND-2 y CND-7 y la versión del CLI fijada. Termina en GO, GO_WITH_CONDITIONS o NO_GO | BLK-001 y BLK-002 | No (solo documentación y accesorios) |
 | **B02** Contrato, estados y recuperación | `IAnalysisProvider`, `ProviderOutcome`, R1 a R7, concesión por proveedor, motivos BLOCKED, CANCELLED, ExecutionDecisions con secuencia, endpoint de decisiones, `RealDispatchGate`, intentos creados solo en DISPATCHED, respuesta tardía guardada en el intento, esquema y `initial.sql`. Solo con un proveedor falso en memoria | AC-022 (núcleo) y regresión de A | Sí, sin proveedor real |
 | **B03** Adaptador Claude Code y ejecutor | Proceso, entorno, cwd, stdin, timeout, Job Object, prevención de suspensión, instalación dedicada y comprobación de versión, comprobación de configuración administrada, parseo y clasificación con accesorios de B01, y CLI falso. **No** registra el adaptador en producción: eso ocurre en la puerta de B04 (CND-6). Requiere que B00 no sea NO_GO | AC-013, AC-017 y AC-020 con el proveedor real; T05 (autenticación) | Sí |
-| **B04** Consumo, cuota y habilitación | Límite diario con la compuerta, límites por ejecución, BLOCKED QUOTA, BUDGET y AUTH_REQUIRED, uso medido y estimado. **Puerta de habilitación (CND-6)** con una prueba de arranque por condición: es el único punto donde el proveedor real se vuelve habilitable | AC-010 y AC-019 | Sí |
+| **B04** Consumo, cuota y comprobación de arranque | Límite diario con la compuerta, límites por ejecución, BLOCKED QUOTA, BUDGET y AUTH_REQUIRED, uso medido y estimado. **Comprobación de arranque de CND-6** con una prueba por condición. No habilita el proveedor real | AC-010 y AC-019 | Sí |
 | **B05** Interfaz de bloqueos y procedencia | Estados, motivos, decisiones con confirmación explícita de doble consumo, GENERATED visible, resumen de consumo | AC-010, AC-019 y AC-022 (lado web); AC-021 y AC-024 sin regresión | Sí |
+| **BH** Habilitación del proveedor real (B-CR-018) | Registro del adaptador en producción detrás de la comprobación de CND-6. Solo después de B02 a B05 fusionados y de B01 en GO. Incluye la evidencia del banco para la versión fijada | CND-6 | Sí |
 | **B06** Piloto funcional | Cuatro casos en variante de solo texto, más una idea personal no confidencial (CND-7), con el proveedor real. Criterios de decisión escritos y fechados antes de la primera ejecución (los de B00). Cada caso se ejecuta dos veces para estimar la variabilidad. Se separa la validez estructural (validador) de la calidad funcional (rúbrica). Fallos inyectados. Evaluación humana (procedimiento de la evaluación de A). Evidencia de los 24 criterios. Revisión independiente (B-CR-011) | Repetir A más 010, 019 y 022 | Uso real autorizado |
 | **B07** Segundo proveedor (Codex), **diferido** | Solo si B06 resulta GO. Requiere resolver antes la lectura del disco con sandbox read-only (cuenta de sistema dedicada o contenedor), el saldo de créditos en cero y la precedencia de autenticación | «Probar el segundo proveedor antes de declarar portabilidad real» | Fuera del piloto inicial |
 
@@ -538,13 +546,13 @@ flowchart LR
   B03 --> B04
   B02 --> B05
   B04 --> B05
-  B03 --> B06
-  B04 --> B06
-  B05 --> B06
+  B05 --> BH
+  B01 --> BH
+  BH --> B06
   B06 -->|GO| B07
 ```
 
-B00, B01 y B02 pueden empezar en paralelo: B00 y B01 no requieren código y B02 no depende del proveedor. B03 necesita los accesorios y la decisión de B01, y que B00 no termine en NO_GO. B05 puede avanzar en paralelo con B04 sobre la API de B02.
+B00, B01 y B02 pueden empezar en paralelo: B00 y B01 no requieren código y B02 no depende del proveedor. B03 necesita los accesorios y la decisión de B01, y que B00 no termine en NO_GO. B05 puede empezar sobre la API de B02, pero se fusiona después de B04 porque muestra sus motivos. BH es el único punto donde el proveedor real se vuelve habilitable.
 
 ## 22. Matriz de trazabilidad con SPEC-001
 
@@ -562,8 +570,8 @@ B00, B01 y B02 pueden empezar en paralelo: B00 y B01 no requieren código y B02 
 
 1. **PR-0 de cierre de A, solo documentación:** evaluación de casos y actualización de la evidencia de A07 (C4, C6). Opcional: versionar la fuente de los BLK (C3).
 2. **PR-1:** este PLAN-002 más ADR-001 (B01).
-3. **PR-1b:** cambios de la contrarrevisión de Codex y Claude (B-CR-001 a B-CR-014) y el banco de reenvíos.
-4. **Un PR por tarea, de B02 a B06**, con la plantilla actual: TDD, CI del último commit, revisión independiente y autorización del propietario.
+3. **PR-1b:** cambios de la contrarrevisión de Codex y Claude (B-CR-001 a B-CR-020), el banco de reenvíos y el material de B00.
+4. **Un PR por tarea, de B02 a B06 y BH**, con la plantilla actual: TDD, CI del último commit, revisión independiente y autorización del propietario.
 5. Ningún PR mezcla la interfaz con el contrato.
 6. Los MINOR que no afecten alcance, seguridad ni integridad se registran como deuda en el PR y no fuerzan otra ronda.
 
