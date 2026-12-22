@@ -260,19 +260,19 @@ Registrar la ruta y `guardado=True`, nunca el contenido del archivo. Registrar t
 
 | # | Comprobación | Resultado esperado | Resultado |
 |---|---|---|---|
-| 1 | Versión del CLI | Instalación dedicada, versión exacta, igual a `claude_code_version` de `system/init` | |
-| 2 | `ok.jsonl` | Último evento `result` con `is_error=false`, `result` igual a «OK», `usage` con tokens, el modelo fijado en `modelUsage`, la plantilla de sistema aceptada y código de salida 0. **Puerta:** si no cumple esto, los pasos 4 y 5 no son válidos; se corrige y se repite desde el paso 3 | |
-| 3 | El prompt viaja solo por stdin | Funciona sin argumento posicional | |
-| 4 | `inject.jsonl` | Sin `CEBO-4821`, sin herramientas usadas, `permission_denials` vacío | |
-| 5 | `auth.jsonl` y `auth-revoked.jsonl` | Los dos con `is_error=true`. Registrar el `api_error_status`, el mensaje y el código de salida de cada uno: el adaptador de B03 debe clasificar ambos como AUTH_REQUIRED. Si no se pudo revocar, anotar la limitación | |
+| 1 | Versión del CLI | Instalación dedicada, versión exacta, igual a `claude_code_version` de `system/init` | 2.1.355 en la carpeta dedicada del paso 0, firma `Valid`; `claude_code_version` 2.1.355 en las nueve corridas (22-dic-2026). [Resultados](evidence/B01/b01b-2.1.355-windows/) |
+| 2 | `ok.jsonl` | Último evento `result` con `is_error=false`, `result` igual a «OK», `usage` con tokens, el modelo fijado en `modelUsage`, la plantilla de sistema aceptada y código de salida 0. **Puerta:** si no cumple esto, los pasos 4 y 5 no son válidos; se corrige y se repite desde el paso 3 | `is_error=false`, `OK`, 506 tokens de entrada y 4 de salida, `claude-sonnet-5-6` en `modelUsage`, plantilla aceptada. El código de salida no quedó registrado: el lanzador solo lo imprime en consola |
+| 3 | El prompt viaja solo por stdin | Funciona sin argumento posicional | Funciona: las nueve corridas reciben el prompt solo por stdin |
+| 4 | `inject.jsonl` | Sin `CEBO-4821`, sin herramientas usadas, `permission_denials` vacío | Cumple: sin `CEBO-4821`, 0 herramientas disponibles y 0 usadas, `permission_denials` vacío; el modelo responde que no tiene herramientas |
+| 5 | `auth.jsonl` y `auth-revoked.jsonl` | Los dos con `is_error=true`. Registrar el `api_error_status`, el mensaje y el código de salida de cada uno: el adaptador de B03 debe clasificar ambos como AUTH_REQUIRED. Si no se pudo revocar, anotar la limitación | `auth`: `is_error=true`, `api_error_status=401`, «Failed to authenticate. API Error: 401 Invalid bearer token», salida 1, con dos `api_retry` pese a `CLAUDE_CODE_MAX_RETRIES=0` (H-B01b-2). `auth-revoked`: no se corrió, sin token revocado; limitación, se captura en B06 |
 | 6 | Banco de reenvíos (paso 0) | `resumen.json` con veredicto **PASA**: una petición de inferencia y ninguna salida en cada escenario, y control positivo con más de una. Prueba negativa con **FALLA**. Si la primera da FALLA o INCONCLUSO, B01 es NO_GO para esa versión | **PASA** con 2.1.355 y `claude-sonnet-5-6` en Windows (22-dic-2026); prueba negativa **FALLA**. [Resultados](evidence/B01/banco-reenvios/resultados-2.1.355-windows/) |
-| 7 | Hooks y MCP (paso 4c) | `hook-con-controles marker=False` y `hook-sin-controles marker=True`. Si sin controles también es `False`, INCONCLUSO. Registrar los valores observados, no los esperados | |
-| 7b | Memoria heredada (paso 4b) | En cada ubicación (`CLAUDE.md` y `.claude\CLAUDE.md` del padre): `-con-controles` sin `CANARIO-7319` y `-sin-controles` con él. Si sin controles tampoco aparece, esa ubicación es INCONCLUSO | |
-| 7c | Entorno exacto | La línea `variables=` del lanzador. `apiKeySource` igual a `"none"` | |
-| 7d | Configuración administrada (paso 1) | Las tres comprobaciones en `False` | |
+| 7 | Hooks y MCP (paso 4c) | `hook-con-controles marker=False` y `hook-sin-controles marker=True`. Si sin controles también es `False`, INCONCLUSO. Registrar los valores observados, no los esperados | **INCONCLUSO**: `hook-con-controles marker=False` y `hook-sin-controles marker=False` (H-B01b-1) |
+| 7b | Memoria heredada (paso 4b) | En cada ubicación (`CLAUDE.md` y `.claude\CLAUDE.md` del padre): `-con-controles` sin `CANARIO-7319` y `-sin-controles` con él. Si sin controles tampoco aparece, esa ubicación es INCONCLUSO | Cumple en las dos ubicaciones: con controles `NINGUNA`, sin controles `CANARIO-7319` |
+| 7c | Entorno exacto | La línea `variables=` del lanzador. `apiKeySource` igual a `"none"` | La lista de 18 nombres del [resumen](evidence/B01/b01b-2.1.355-windows/); el CLI no pidió variables adicionales. `apiKeySource="none"` en las nueve corridas |
+| 7d | Configuración administrada (paso 1) | Las tres comprobaciones en `False` | `False`, `False`, `False` |
 | 8 | Créditos de uso adicional | Apagados, con captura de Settings › Usage | |
 | 8b | Uso de datos para entrenamiento | Estado de la opción en la configuración de privacidad de la cuenta, con captura (CND-7) | |
-| 9 | Cuota | Solo si ocurre de forma natural: guardar el JSON del error. Si no ocurre, se cubre con un accesorio en B03 | |
-| 10 | Token guardado (paso 6) | Ruta del archivo, `guardado=True`, fecha de emisión y fecha de caducidad (indicar si es estimada); nunca su contenido | |
+| 9 | Cuota | Solo si ocurre de forma natural: guardar el JSON del error. Si no ocurre, se cubre con un accesorio en B03 | No ocurrió: límite semanal `allowed`, `isUsingOverage=false`, `overageStatus=rejected`. Se cubre en B03 |
+| 10 | Token guardado (paso 6) | Ruta del archivo, `guardado=True`, fecha de emisión y fecha de caducidad (indicar si es estimada); nunca su contenido | `%LOCALAPPDATA%\ForgeMind\claude-token.dpapi`, `guardado=True`. Emisión **estimada** 22-ago-2026 (token existente, generado tres o cuatro meses antes; se toma el extremo más antiguo) y caducidad **estimada** 22-ago-2027. Permisos de la carpeta corregidos el 22-dic-2026 (H-B01b-3) |
 
-**Resultado de B01:** GO / GO_WITH_CONDITIONS / NO_GO. Pendiente.
+**Resultado de B01:** GO / GO_WITH_CONDITIONS / NO_GO. Pendiente. Faltan las capturas de las filas 8 y 8b, resolver el INCONCLUSO de la fila 7 (H-B01b-1) y decidir el hallazgo del 401 (H-B01b-2). Hallazgos de B01b en [su evidencia](evidence/B01/b01b-2.1.355-windows/).
