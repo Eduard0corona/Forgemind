@@ -26,7 +26,7 @@
   Identificador de modelo que se envía en la petición. El simulador no lo valida.
 
 .PARAMETER OutDir
-  Carpeta de resultados. Se crea si no existe.
+  Carpeta de resultados. Debe ser nueva o estar vacía: el banco se niega a reutilizar una corrida anterior.
 
 .PARAMETER OmitirVariables
   Variables del adaptador que se quitan para la prueba negativa (por ejemplo CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK).
@@ -53,6 +53,11 @@ $AdapterTimeoutSeconds = 300   # PLAN-002 §15, «Tiempo por envío»
 $mock = Join-Path $PSScriptRoot "mock.js"
 $node = (Get-Command node).Source
 $claudePath = (Resolve-Path $Claude).Path
+# Cada corrida necesita una carpeta nueva: el simulador agrega líneas al log, y una corrida anterior
+# inflaría los conteos y sobrescribiría su resumen.json.
+if ((Test-Path $OutDir) -and (Get-ChildItem -Force $OutDir | Select-Object -First 1)) {
+    throw "La carpeta de resultados ya existe y no está vacía: $OutDir. Usa una carpeta nueva para cada corrida."
+}
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 
 # Argumentos y variables del adaptador (PLAN-002 §11.2), los mismos que usa el Worker. El banco solo agrega el token ficticio, la URL del simulador y el proxy.
@@ -79,6 +84,7 @@ function Invoke-Escenario([string] $scenario, [hashtable] $override, [string] $l
     New-Item -ItemType Directory -Force (Join-Path $dir "cfg"), (Join-Path $dir "work") | Out-Null
     Set-Content (Join-Path $dir "sys.txt") "Eres un asistente de prueba. Responde OK."
     $log = Join-Path $dir "server.jsonl"
+    Remove-Item -Force $log -ErrorAction SilentlyContinue
     $port = Get-FreePort; $proxyPort = Get-FreePort
     $mpsi = [Diagnostics.ProcessStartInfo]::new($node)
     foreach ($a in $mock, "$port", "$proxyPort", $scenario, $log) { $mpsi.ArgumentList.Add($a) }
