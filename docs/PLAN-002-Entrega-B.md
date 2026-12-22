@@ -263,6 +263,7 @@ stateDiagram-v2
   RUNNING --> VALIDATING: respuesta persistida
   RUNNING --> BLOCKED: QUOTA / AUTH_REQUIRED / OUTCOME_UNKNOWN / BUDGET
   RUNNING --> FAILED: intentos agotados
+  RUNNING --> FAILED: INVALID_REQUEST (400, sin reintento)
   VALIDATING --> COMPLETED: once secciones y dictamen válidos
   VALIDATING --> RETRY_PENDING: estructura inválida (una corrección)
   VALIDATING --> FAILED: segunda estructura inválida
@@ -281,7 +282,7 @@ Reglas:
 - **R1.** Un intento pasa a `DISPATCHED` en una transacción confirmada **antes** de iniciar el proceso. Si existe `DISPATCHED` sin respuesta ni clasificación, el envío pudo consumir.
 - **R2.** La recuperación de una concesión vencida nunca invoca al proveedor si el último intento está en `DISPATCHED`. Registra `BLOCKED/OUTCOME_UNKNOWN`. Esto cubre AC-022.
 - **R3.** Solo un rechazo explícito del proveedor, con `is_error` y sin `result`, cuenta como evidencia de no ejecución: cuota o límite de uso (429), autenticación (401 o 403) o solicitud inválida (400). Esos rechazos se producen antes de generar. La sobrecarga (529) y cualquier 5xx **no** cuentan: con streaming, un `overloaded_error` puede llegar después de un 200, cuando el modelo ya empezó a generar. En el piloto, la sobrecarga, los 5xx, los errores de conexión, la salida ilegible, el timeout, la terminación forzada y la caída cuentan como `OUTCOME_UNKNOWN`. Si B01 demuestra que el CLI distingue un 529 en la respuesta HTTP inicial de uno a mitad del stream, solo el primero podría pasar a evidencia de no ejecución, con un cambio registrado en este plan. Si el Worker cae justo después de confirmar `DISPATCHED` y antes de iniciar el proceso, también queda `OUTCOME_UNKNOWN`. Es un falso positivo aceptado: es preferible preguntar a duplicar consumo.
-- **R4.** Nunca hay reintento automático de QUOTA ni de AUTH_REQUIRED. AC-010 prohíbe los reintentos inmediatos ilimitados. Se pospone la reanudación automática programada (Q4).
+- **R4.** En el piloto no hay reenvío automático después de un rechazo del proveedor. QUOTA y AUTH_REQUIRED pasan a BLOCKED y se reanudan solo por decisión del propietario. Un 400 (`InvalidRequest`) es determinista porque la entrada, el modelo y los argumentos se fijan al aceptar, así que termina en FAILED con motivo `INVALID_REQUEST` y sin reintento. AC-010 prohíbe los reintentos inmediatos ilimitados. Se pospone la reanudación automática programada (Q4).
 - **R5.** `BUDGET` se evalúa antes de reservar cada envío (AC-019). Los resultados ya guardados no se tocan.
 - **R6.** El simulador conserva su política actual de repetición (AC-011) mediante una capacidad `SafeToRepeat = true`. Ningún proveedor real la declara.
 - **R7.** Ni COMPLETED ni un dictamen implican aprobación. El artefacto se guarda con origen `GENERATED`, estado DRAFT y modelo y versión del CLI visibles.
@@ -408,7 +409,7 @@ Estas restricciones aplican al producto. Las herramientas que use el desarrollad
 | Publicación | Un artefacto por ejecución | Índice filtrado (A07) |
 | Decisiones | Una decisión por clave | Índice único en ExecutionDecisions |
 
-- **Reintento seguro:** solo después de `Rejected` con evidencia de no ejecución, y siempre dentro del presupuesto.
+- **Reintento seguro:** solo por decisión del propietario («reanudar») después de QUOTA o AUTH_REQUIRED, que son rechazos con evidencia de no ejecución, y siempre dentro del límite diario. En el piloto no hay reenvío automático tras un rechazo. Un 400 termina en FAILED (R4). Las únicas reclamaciones automáticas que envían son el envío original y la corrección de SPEC-001 §5.
 - **Resultado incierto:** se registra como `OUTCOME_UNKNOWN` y el sistema se detiene.
 - **Efecto externo irreversible:** el consumo de cuota o de tokens. ForgeMind no lo puede deshacer, solo evitar duplicarlo.
 - **Reconciliación** (SPEC-001 §4, «reconciliar antes de repetir»):
@@ -430,7 +431,9 @@ Estas restricciones aplican al producto. Las herramientas que use el desarrollad
 | Timeout | Se mata el árbol de procesos y queda OUTCOME_UNKNOWN | CLI falso que no termina |
 | Respuesta tardía de un titular vencido | Se descarta por el token (ya existe) | Ampliar `ExpiredWorkerCannotOverwriteNewResponse` |
 | Dos Workers | Un único DISPATCHED. El presupuesto no se excede | Carrera con dos runners y `ProviderBudgets` con límite 1 |
-| Límite por ejecución | Un rechazo de cuota seguido de reanudación no consume la corrección. Con dos envíos con consumo, la tercera reclamación termina en FAILED/ATTEMPTS_EXHAUSTED, sin BLOCKED ni bucle de reanudación | CLI falso: cuota, éxito inválido, éxito inválido. Contar invocaciones y verificar `allowedDecisions[]` vacío |
+| La cuota no consume la corrección | El rechazo de cuota no cuenta. Después de reanudar, el envío inválido tiene derecho a su corrección. La segunda estructura inválida termina en FAILED por validación, como en A | CLI falso: cuota, éxito inválido, éxito inválido. Tres invocaciones. Motivo de FAILED igual al error de validación. `allowedDecisions[]` vacío |
+| Límite por ejecución agotado | Con dos envíos con consumo más el que concede `retry-accepting-duplicate`, la siguiente reclamación termina en FAILED/ATTEMPTS_EXHAUSTED, sin BLOCKED ni bucle de reanudación | CLI falso: éxito inválido, corrección con caída (OUTCOME_UNKNOWN), decisión `retry-accepting-duplicate` y éxito inválido. Tres invocaciones, FAILED/ATTEMPTS_EXHAUSTED y `allowedDecisions[]` vacío |
+| Solicitud inválida (400) | FAILED/INVALID_REQUEST, sin reintento, con una sola reserva diaria consumida | CLI falso que responde 400 siempre. Una invocación y `Used` igual a 1 |
 | Fallo de persistencia del artefacto | Se revierte la transacción de COMPLETED y se reanuda desde VALIDATING (ya existe) | Prueba existente |
 
 ## 18. Observabilidad
