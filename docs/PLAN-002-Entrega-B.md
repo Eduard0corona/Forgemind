@@ -535,7 +535,7 @@ B02 puede empezar en paralelo con B01, porque no depende del proveedor. B03 nece
 |---|---|---|
 | Q1 | ¿Modo de facturación del piloto? (a) suscripción con `setup-token`, (b) API key con tope, (c) NO_GO | **Resuelta el 21 de diciembre de 2026: (a) suscripción de Claude.** Registrada en [[ADR-001-Proveedor-piloto-B]] |
 | Q2 | ¿Primer proveedor Claude Code, con Codex diferido? | Sí |
-| Q3 | ¿El piloto local sin Azure, aplazando PA-001? | Sí. Azure, Entra ID y la cola por HTTPS se planean después de B06 con estimación de costo |
+| Q3 | ¿El piloto local sin Azure, aplazando PA-001? | **Resuelta el 22 de diciembre de 2026: primero el piloto local y después Azure.** La web, la API y la base de datos irán a Azure. El Worker con Claude Code se queda en la PC y se conecta por HTTPS saliente. Esa etapa se planea después de B06, con estimación de costo y Entra ID |
 | Q4 | ¿Reanudación de QUOTA solo manual en B? | Sí. La reanudación programada después de `retryAfter` puede venir después, con su propio límite |
 | Q5 | ¿Cuenta de sistema operativo dedicada para el Worker? | Recomendada. Es obligatoria antes de B07 (Codex) |
 | Q6 | ¿Se acepta el motivo `AUTH_REQUIRED` como precisión de SPEC-001 §4? | Sí, porque T05 lo exige |

@@ -7,7 +7,9 @@
 
 El piloto de la entrega B usa **Claude Code CLI con la suscripción de Claude de Eduardo**, en el **modo (a)**: el token se obtiene con `claude setup-token`.
 
-Lo ejecuta el Worker existente en la PC de Eduardo. La web, la API y la base de datos son locales. No se usa API key ni Azure.
+Lo ejecuta el Worker existente en la PC de Eduardo. Durante el piloto, la web, la API y la base de datos son locales. No se usa API key ni Azure.
+
+**Despliegue posterior (decisión del 22 de diciembre de 2026).** Después del piloto, la web, la API y la base de datos irán a Azure. El Worker que invoca Claude Code **se queda en la PC de Eduardo**, reclama trabajo por HTTPS saliente sin abrir puertos entrantes, y el token nunca sale de la PC. Esa etapa requiere Entra ID, una API de cola con concesiones y una estimación de costo aprobada antes de crear recursos (PA-002).
 
 ## Riesgo aceptado
 
