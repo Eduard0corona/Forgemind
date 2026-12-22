@@ -269,8 +269,10 @@ stateDiagram-v2
   VALIDATING --> RETRY_PENDING: estructura inválida (una corrección)
   VALIDATING --> FAILED: segunda estructura inválida
   RETRY_PENDING --> RUNNING
-  BLOCKED --> QUEUED: decisión «reanudar» (QUOTA, AUTH_REQUIRED, BUDGET diario)
-  BLOCKED --> QUEUED: decisión «repetir aceptando posible doble consumo» (OUTCOME_UNKNOWN)
+  BLOCKED --> QUEUED: decisión «reanudar» (QUOTA, AUTH_REQUIRED, BUDGET diario) si se bloqueó el envío original
+  BLOCKED --> RETRY_PENDING: decisión «reanudar» si se bloqueó la corrección (conserva el error de validación)
+  BLOCKED --> QUEUED: decisión «repetir aceptando posible doble consumo» (OUTCOME_UNKNOWN) del envío original
+  BLOCKED --> RETRY_PENDING: decisión «repetir aceptando posible doble consumo» de la corrección
   BLOCKED --> VALIDATING: decisión «aceptar la respuesta recibida» (OUTCOME_UNKNOWN con respuesta guardada)
   BLOCKED --> CANCELLED: decisión «cancelar»
   QUEUED --> CANCELLED: decisión «cancelar»
@@ -353,7 +355,7 @@ Solo los que exigen los criterios:
 
 | Tabla | Cambio | Justificación |
 |---|---|---|
-| Executions | `Status` admite BLOCKED y CANCELLED. `Reason` admite los nuevos motivos. `DispatchCount int not null default 0`. `RetryAfterMs bigint null` | AC-010, AC-019, AC-022. Contar envíos permite el límite por ejecución |
+| Executions | `Status` admite BLOCKED y CANCELLED. `Reason` admite los nuevos motivos. `DispatchCount int not null default 0`. `RetryAfterMs bigint null`. `ResumeStatus` (QUEUED o RETRY_PENDING) y `CorrectionReason nvarchar null`, que se guardan al bloquear para no perder el error de validación cuando `Reason` pasa a QUOTA, AUTH_REQUIRED, BUDGET u OUTCOME_UNKNOWN. Al decidir «reanudar» o «repetir», la ejecución vuelve a `ResumeStatus` y `Reason` se restaura desde `CorrectionReason` | AC-010, AC-019, AC-022. Contar envíos permite el límite por ejecución |
 | Attempts | `DispatchedUtc`, `Outcome` (`NOT_SENT`, `SUCCEEDED`, `REJECTED_*`, `UNKNOWN`), `InputTokens`, `OutputTokens`, `EstimatedCostUsd decimal(10,4)`, `UsageSource`, `ProviderVersion`, `Model`, `ProviderSessionId`, `DurationMs` | R1, R3, consumo observable, observabilidad |
 | ExecutionDecisions (nueva) | `Id`, `ExecutionId`, `OwnerId`, `Action`, `FromReason`, `AcknowledgedDuplicate`, `IdempotencyKey`, `DecidedUtc`. Índice único `(ExecutionId, IdempotencyKey)`. FK a Executions | SPEC-001 §4 exige una «decisión explícita que reconozca el posible doble consumo». Debe quedar trazable y no puede ser solo un cambio de estado |
 | ProviderBudgets (nueva) | `Provider`, `DayUtc` (PK compuesta), `Limit`, `Used`. Se reserva con `UPDATE … SET Used = Used + 1 WHERE Used < Limit` | Límite diario atómico sin carreras entre Workers (AC-019). Evita depender de un SELECT con COUNT |
@@ -434,6 +436,7 @@ Estas restricciones aplican al producto. Las herramientas que use el desarrollad
 | Respuesta tardía de un titular vencido | Se descarta por el token (ya existe) | Ampliar `ExpiredWorkerCannotOverwriteNewResponse` |
 | Dos Workers | Un único DISPATCHED. El presupuesto no se excede | Carrera con dos runners y `ProviderBudgets` con límite 1 |
 | Una sola ejecución real en el sistema (CND-5) | Con dos ejecuciones distintas en cola y dos Workers, solo una pasa a DISPATCHED. La otra espera en QUEUED hasta que la primera termine | Dos runners en carrera con un CLI falso en espera. Una invocación mientras la primera sigue abierta. Variante con el primer runner detenido entre el reclamo y DISPATCHED: el segundo no reclama, y si se fuerza su reclamo, la transacción DISPATCHED lo rechaza con cero invocaciones |
+| Bloqueo durante la corrección | «Reanudar» después de una cuota sobre la corrección devuelve la ejecución a RETRY_PENDING con su error de validación (AC-010, estado conservado). El envío siguiente es la corrección, no el prompt original | CLI falso: inválido, cuota, (reanudar), inválido. Tres invocaciones. El tercer prompt contiene el error de validación. Termina en FAILED por validación. Variante con OUTCOME_UNKNOWN y `retry-accepting-duplicate`: el envío repetido también contiene el error |
 | Corrección en espera (CND-5) | Una ejecución en RETRY_PENDING no despacha mientras otra está en vuelo. Si la segunda comprobación la rechaza, vuelve a RETRY_PENDING con su `Reason`, y la corrección posterior incluye el error de validación | E1 con DISPATCHED y concesión vigente, E2 en RETRY_PENDING y dos runners. Cero invocaciones para E2 mientras E1 sigue abierta. Después, una invocación cuyo prompt contiene el error de validación |
 | Recuperación con otra ejecución en espera (CND-5) | Una ejecución reanudada más antigua (E2) no bloquea la recuperación de otra que cayó después de DISPATCHED (E1). E1 pasa a BLOCKED/OUTCOME_UNKNOWN y después E2 se envía. No hay ciclo de reclamos | E2 reanudada con `EnqueuedMs` menor, E1 con intento DISPATCHED y concesión vencida. Cero invocaciones hasta que E1 queda en BLOCKED, después una para E2. Número de reclamos acotado |
 | Un solo usuario (CND-5) | Un propietario distinto del configurado recibe 400 al pedir el proveedor real. `Mock` le sigue funcionando | Dos usuarios en `LocalUsers` y el proveedor real habilitado para uno |
