@@ -61,8 +61,12 @@ $v = "2.1.355"
 npm install --prefix "G:\ForgeMindWork\cli\$v" "@anthropic-ai/claude-code@$v"
 $claude = "G:\ForgeMindWork\cli\$v\node_modules\@anthropic-ai\claude-code\bin\claude.exe"
 & $claude --version                                     # debe mostrar exactamente $v
-(Get-AuthenticodeSignature $claude).SignerCertificate.Subject   # Anthropic, PBC
+$sig = Get-AuthenticodeSignature $claude
+"firma=" + $sig.Status                                    # debe ser Valid: firma íntegra y cadena de confianza
+$sig.SignerCertificate.Subject                          # debe contener O="Anthropic, PBC"
 ```
+
+Si `firma` no es `Valid` (por ejemplo `HashMismatch` o `NotTrusted`) o el firmante no es Anthropic, PBC, no se continúa: se borra la carpeta y se instala de nuevo.
 
 PowerShell 7 se puede instalar sin administrador como herramienta de .NET: `dotnet tool install --global PowerShell --version 7.5.4` (sin `--version` falla con un error de `DotnetToolSettings.xml`). Después, desde `docs\evidence\B01\banco-reenvios`:
 
@@ -83,8 +87,9 @@ Sustituye al antiguo paso 5 (puerto cerrado), que daba un falso GO: con conexió
 ### 1. Preparación
 
 ```powershell
-# $claude ya apunta a la instalación dedicada del paso 0
-& $claude --version
+$claude = "G:\ForgeMindWork\cli\2.1.355\node_modules\@anthropic-ai\claude-code\bin\claude.exe"   # la misma ruta con la que pasó el banco (paso 0)
+& $claude --version                                     # debe mostrar la versión del banco
+(Get-AuthenticodeSignature $claude).Status              # debe ser Valid
 ```
 
 Comprobar que no hay configuración administrada. Las tres salidas deben ser `False`; si alguna es `True`, detenerse:
