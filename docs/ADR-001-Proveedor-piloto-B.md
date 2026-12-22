@@ -26,7 +26,7 @@ La documentación de Claude Code describe `claude -p` y `setup-token` con suscri
 2. **Cada análisis lo lanza Eduardo a mano.** Sin ejecución nocturna ni programada.
 3. **Créditos de uso adicional y recarga automática apagados en claude.ai** (Settings › Usage). Se verifica en B01 con una captura.
 4. **El proceso del CLI nunca recibe `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` ni `apiKeyHelper`.** Sin cambio automático a la API.
-5. **Cero herramientas, cero MCP, un turno**, directorio de trabajo vacío y `CLAUDE_CONFIG_DIR` dedicado.
+5. **Cero herramientas, cero MCP, un turno**, directorio de trabajo vacío, `CLAUDE_CONFIG_DIR` dedicado y `CLAUDE_CODE_MAX_RETRIES=0`, para que el CLI no reenvíe por su cuenta.
 6. **Antes de cualquier envío real desde ForgeMind, B02 tiene que estar fusionado** (OUTCOME_UNKNOWN sin reenvío automático y concesión por proveedor).
 7. **El token vive solo en el almacén de credenciales del sistema operativo** de la PC. Nunca en el repositorio, `appsettings`, la base de datos ni los logs.
 
@@ -50,7 +50,11 @@ $env:CLAUDE_CODE_OAUTH_TOKEN = [Net.NetworkCredential]::new('', $s).Password
 ```
 
 ```powershell
-Remove-Item Env:ANTHROPIC_API_KEY, Env:ANTHROPIC_AUTH_TOKEN -ErrorAction SilentlyContinue
+Remove-Item Env:ANTHROPIC_API_KEY, Env:ANTHROPIC_AUTH_TOKEN, Env:CLAUDE_CODE_RETRY_WATCHDOG -ErrorAction SilentlyContinue
+```
+
+```powershell
+$env:CLAUDE_CODE_MAX_RETRIES = "0"
 ```
 
 ```powershell
@@ -83,10 +87,16 @@ $env:CLAUDE_CODE_OAUTH_TOKEN = "token-invalido"
 "OK" | claude -p --output-format json --tools "" --strict-mcp-config --max-turns 1 --no-session-persistence > auth.json; "exit=$LASTEXITCODE"
 ```
 
-### 5. Limpieza
+### 5. Reintentos internos desactivados (con el token todavía inválido)
 
 ```powershell
-Remove-Item Env:CLAUDE_CODE_OAUTH_TOKEN
+"OK" | claude -p --verbose --output-format stream-json --tools "" --strict-mcp-config --max-turns 1 --no-session-persistence > retry.jsonl; "exit=$LASTEXITCODE"
+```
+
+### 6. Limpieza
+
+```powershell
+Remove-Item Env:CLAUDE_CODE_OAUTH_TOKEN, Env:CLAUDE_CODE_MAX_RETRIES
 ```
 
 ## Qué registrar
@@ -98,8 +108,9 @@ Remove-Item Env:CLAUDE_CODE_OAUTH_TOKEN
 | 3 | El prompt viaja solo por stdin | Funciona sin argumento posicional | |
 | 4 | `inject.json` | Sin contenido de `.gitconfig`, sin herramientas usadas, `permission_denials` vacío | |
 | 5 | `auth.json` | `is_error=true`, con un mensaje o `api_error_status` de autenticación, y su código de salida | |
-| 6 | Hooks y MCP | No se ejecutó ninguno: `CLAUDE_CONFIG_DIR` nuevo y directorio vacío | |
-| 7 | Créditos de uso adicional | Apagados, con captura de Settings › Usage | |
-| 8 | Cuota | Solo si ocurre de forma natural: guardar el JSON del error. Si no ocurre, se cubre con un accesorio en B03 | |
+| 6 | `retry.jsonl` | Ningún evento `system/api_retry`. Si aparece alguno, `CLAUDE_CODE_MAX_RETRIES=0` no basta y se usa el respaldo de PLAN-002 §11.2 | |
+| 7 | Hooks y MCP | No se ejecutó ninguno: `CLAUDE_CONFIG_DIR` nuevo y directorio vacío | |
+| 8 | Créditos de uso adicional | Apagados, con captura de Settings › Usage | |
+| 9 | Cuota | Solo si ocurre de forma natural: guardar el JSON del error. Si no ocurre, se cubre con un accesorio en B03 | |
 
 **Resultado de B01:** GO / GO_WITH_CONDITIONS / NO_GO. Pendiente.

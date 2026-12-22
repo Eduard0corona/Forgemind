@@ -82,7 +82,7 @@ Fecha del análisis: 21 de diciembre de 2026, sobre `main` `37d3184`.
 | C4 | El encargo menciona CR-016 a CR-023. El repositorio solo registra CR-013 a CR-016 y CR-020, y la evidencia dice «CR-016 a CR-020» | Actualizar la evidencia de A07 con los hallazgos posteriores y su commit |
 | C5 | PA-001 propone «ejecutor personal con la web en Azure». Este plan recomienda un piloto completamente local | Decisión del propietario (Q3) |
 | C6 | La evidencia de A07 cita la CI de `ccf7a23` (75 pruebas). El cierre real es `49ec596`/`37d3184` (76 pruebas) | Actualizar en el PR de cierre de A (sección 23) |
-| C7 | SPEC-001 §4 solo define los motivos BLOCKED `QUOTA` y `OUTCOME_UNKNOWN`. T05 exige probar autenticación vencida | Proponer el motivo `AUTH_REQUIRED` como precisión dentro del alcance de T05. Requiere confirmación (Q6) |
+| C7 | SPEC-001 §4 solo define los motivos BLOCKED `QUOTA` y `OUTCOME_UNKNOWN`. T05 exige probar autenticación vencida. AC-019 exige impedir la actividad y conservar los resultados, pero no dice en qué estado queda la ejecución | Proponer dos motivos como precisiones: `AUTH_REQUIRED` (T05) y `BUDGET` (la forma de cumplir AC-019 sin perder el estado). Requieren confirmación (Q6) |
 
 ### 5.3 Deuda técnica y riesgos residuales de A
 
@@ -234,8 +234,7 @@ sequenceDiagram
   participant P as ClaudeCodeProvider
   participant C as claude -p
   W->>DB: Reclamar QUEUED (token, concesión = timeout + margen)
-  W->>DB: Tx: reservar presupuesto diario y crear el intento PREPARED
-  W->>DB: Tx: intento DISPATCHED (antes de iniciar el proceso)
+  W->>DB: Tx única: reservar presupuesto diario e intento DISPATCHED (antes de iniciar el proceso)
   W->>P: AnalyzeAsync(entrada fijada, límites)
   P->>C: Iniciar el proceso (stdin, timeout duro)
   alt Respuesta válida
@@ -333,6 +332,8 @@ public sealed record ProviderUsage(long? InputTokens, long? OutputTokens, decima
   - `CLAUDE_CONFIG_DIR` dedicado.
   - `CLAUDE_CODE_OAUTH_TOKEN` en el modo (a), o `ANTHROPIC_API_KEY` en el modo (b).
   - Nunca los dos.
+  - `CLAUDE_CODE_MAX_RETRIES=0`: el CLI no reenvía por su cuenta. Los reintentos de la red los decide ForgeMind según R3. Tampoco se define `CLAUDE_CODE_RETRY_WATCHDOG`.
+- **Respaldo si no se pueden desactivar los reintentos.** Si B01 muestra que la versión fijada ignora `CLAUDE_CODE_MAX_RETRIES=0`, el adaptador usa `--output-format stream-json`. Cualquier evento `system/api_retry` cuya categoría no sea `rate_limit`, `overloaded` o de autenticación clasifica el intento como `OUTCOME_UNKNOWN`, aunque el resultado final sea un éxito. El documento se conserva, pero la ejecución queda bloqueada y la decisión se registra.
 - **Timeout duro.** Al vencer se mata el árbol de procesos. En Windows se usa un Job Object con `KILL_ON_JOB_CLOSE` para que una caída del Worker no deje procesos huérfanos.
 - **Versión del CLI.** Se fija y se registra por intento.
 
@@ -386,7 +387,7 @@ Estas restricciones aplican al producto. Las herramientas que use el desarrollad
 | Límite | Valor inicial propuesto | Dónde se aplica |
 |---|---|---|
 | Envíos por ejecución | 2: el original y una corrección. `retry-accepting-duplicate` suma uno y queda registrado | Al reclamar. Excedido → BLOCKED/BUDGET |
-| Envíos por día y proveedor | 10 (configurable por el propietario) | `ProviderBudgets`, de forma atómica, antes de DISPATCHED |
+| Envíos por día y proveedor | 10 (configurable por el propietario) | `ProviderBudgets`, en la misma transacción que marca DISPATCHED. Sin DISPATCHED no hay reserva |
 | Turnos por envío | 1 | `--max-turns 1` |
 | Tiempo por envío | 5 min de timeout duro. La concesión dura el timeout más 2 min | Adaptador y Worker |
 | Entrada y salida | Entrada ≤ 32 KB. Salida ≤ 128 KB | API (entrada) y adaptador (salida) |
@@ -421,7 +422,7 @@ Estas restricciones aplican al producto. Las herramientas que use el desarrollad
 
 | Escenario | Resultado | Prueba (con CLI falso) |
 |---|---|---|
-| Caída antes de DISPATCHED | Reclamación normal tras vencer la concesión. Sin consumo | Matar entre la reserva y DISPATCHED |
+| Caída antes de DISPATCHED | Reclamación normal tras vencer la concesión. Sin consumo y sin reserva de presupuesto, porque la reserva y DISPATCHED se confirman en la misma transacción | Matar justo antes de esa transacción. Verificar `Used` sin cambios y una sola reserva tras la reclamación |
 | Caída después de DISPATCHED y antes de la respuesta | BLOCKED/OUTCOME_UNKNOWN y cero envíos nuevos | Matar con el CLI en espera. Contar invocaciones |
 | Respuesta recibida y caída antes de persistir | OUTCOME_UNKNOWN. Se pierde la respuesta pero no se duplica el consumo | Fallo inyectado en la escritura |
 | Respuesta persistida y caída antes de validar | Se valida desde el checkpoint (AC-011) | La prueba existente, ampliada al proveedor real |
@@ -454,7 +455,7 @@ Estas restricciones aplican al producto. Las herramientas que use el desarrollad
   - Las salidas reales capturadas en B01 se guardan saneadas como accesorios.
   - Las pruebas corren en SQLite y en SQL Server LocalDB, como hoy.
   - **Ninguna prueba de CI llama a un proveedor real.**
-- **Contrato del adaptador:** argumentos exactos, entorno exacto (sin API key en el modo (a)), cwd vacío, stdin con delimitadores y límite de salida.
+- **Contrato del adaptador:** argumentos exactos, entorno exacto (sin API key en el modo (a) y con `CLAUDE_CODE_MAX_RETRIES=0`), clasificación de un `api_retry` como `OUTCOME_UNKNOWN` (respaldo), cwd vacío, stdin con delimitadores y límite de salida.
 - **Recuperación:** las de la sección 17, cada una contando las invocaciones del CLI falso.
 - **Web:** `history.mjs` agrega estados bloqueados, decisiones y la etiqueta GENERATED.
 - **Manual autorizada (B06):** ejecuciones reales registradas en la evidencia, con fallo inyectado (matar el Worker después del envío) y autenticación vencida (revocar el token). Una cuota real agotada no se puede forzar sin consumir el plan: se documenta como «verificada con accesorio» salvo que ocurra de forma natural.
@@ -464,7 +465,7 @@ Estas restricciones aplican al producto. Las herramientas que use el desarrollad
 
 | ID | Resultado verificable | Criterios | Toca código real |
 |---|---|---|---|
-| **B01** Spike de viabilidad y ADR | ADR-001 con la decisión de modo de facturación (Q1). Eduardo ejecuta 3 llamadas manuales de `claude -p` con los flags de 11.2 en un directorio vacío y captura las salidas saneadas: éxito, error de autenticación con token revocado y, si ocurre, cuota. También se comprueba lo que la investigación no pudo verificar: que el prompt completo puede ir solo por stdin, que `--tools ""` deja `permission_denials` vacío y sin herramientas disponibles, que no se carga ningún hook ni MCP con el `CLAUDE_CONFIG_DIR` dedicado, y el código de salida de cada caso. Incluye la verificación de CND-2 y la versión del CLI fijada. Termina en GO, GO_WITH_CONDITIONS o NO_GO | BLK-001 y BLK-002 | No (solo documentación y accesorios) |
+| **B01** Spike de viabilidad y ADR | ADR-001 con la decisión de modo de facturación (Q1). Eduardo ejecuta 3 llamadas manuales de `claude -p` con los flags de 11.2 en un directorio vacío y captura las salidas saneadas: éxito, error de autenticación con token revocado y, si ocurre, cuota. También se comprueba lo que la investigación no pudo verificar: que el prompt completo puede ir solo por stdin, que `--tools ""` deja `permission_denials` vacío y sin herramientas disponibles, que no se carga ningún hook ni MCP con el `CLAUDE_CONFIG_DIR` dedicado, que `CLAUDE_CODE_MAX_RETRIES=0` desactiva los reintentos internos en la versión fijada (con `--output-format stream-json`, sin eventos `system/api_retry` ante un error inducido, como un token inválido), y el código de salida de cada caso. Incluye la verificación de CND-2 y la versión del CLI fijada. Termina en GO, GO_WITH_CONDITIONS o NO_GO | BLK-001 y BLK-002 | No (solo documentación y accesorios) |
 | **B02** Contrato, estados y recuperación | `IAnalysisProvider`, `ProviderOutcome`, R1 a R7, concesión por proveedor, motivos BLOCKED, CANCELLED, ExecutionDecisions, endpoint de decisiones, esquema y `initial.sql`. Solo con un proveedor falso en memoria | AC-022 (núcleo) y regresión de A | Sí, sin proveedor real |
 | **B03** Adaptador Claude Code y ejecutor | Proceso, entorno, cwd, stdin, timeout, Job Object, parseo y clasificación con accesorios de B01, y CLI falso. Registro en el Worker detrás de configuración | AC-013, AC-017 y AC-020 con el proveedor real; T05 (autenticación) | Sí |
 | **B04** Consumo y cuota | `ProviderBudgets`, límites por ejecución, BLOCKED QUOTA, BUDGET y AUTH_REQUIRED, uso medido y estimado | AC-010 y AC-019 | Sí |
@@ -538,7 +539,7 @@ B02 puede empezar en paralelo con B01, porque no depende del proveedor. B03 nece
 | Q3 | ¿El piloto local sin Azure, aplazando PA-001? | **Resuelta el 22 de diciembre de 2026: primero el piloto local y después Azure.** La web, la API y la base de datos irán a Azure. El Worker con Claude Code se queda en la PC y se conecta por HTTPS saliente. Esa etapa se planea después de B06, con estimación de costo y Entra ID |
 | Q4 | ¿Reanudación de QUOTA solo manual en B? | Sí. La reanudación programada después de `retryAfter` puede venir después, con su propio límite |
 | Q5 | ¿Cuenta de sistema operativo dedicada para el Worker? | Recomendada. Es obligatoria antes de B07 (Codex) |
-| Q6 | ¿Se acepta el motivo `AUTH_REQUIRED` como precisión de SPEC-001 §4? | Sí, porque T05 lo exige |
+| Q6 | ¿Se aceptan los motivos `AUTH_REQUIRED` y `BUDGET` como precisiones de SPEC-001 §4? | Sí. T05 exige el primero. El segundo hace observable el bloqueo de AC-019 y permite decidir cómo continuar |
 | Q7 | ¿Límite diario inicial de 10 envíos y 2 por ejecución? | Sí, ajustable después de B06 |
 | Q8 | ¿Se versiona la fuente de los BLK-001 a BLK-010 (C3)? | Sí, en PR-0 |
 
