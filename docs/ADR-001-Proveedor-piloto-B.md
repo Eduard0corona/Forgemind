@@ -110,6 +110,25 @@ Remove-Item -Recurse -Force $canary
 
 `canary-on.json` muestra si el CLI carga la memoria de un padre. Si aparece `CANARIO-7319`, la amenaza es real y la comprobación previa del adaptador es obligatoria. `canary-off.json`, desde el directorio de trabajo real, no debe contener el canario.
 
+### 4c. Canario de hooks heredados
+
+Comprueba si el CLI ejecuta hooks de una configuración que no debería leer: el `.claude/settings.json` de un directorio padre. El hook solo crea un archivo marcador.
+
+```powershell
+$work = Get-Location
+$hk = New-Item -ItemType Directory (Join-Path "C:\ForgeMindWork" ("hook-" + [guid]::NewGuid()))
+$marker = Join-Path $hk "HOOK-RAN.txt"
+New-Item -ItemType Directory (Join-Path $hk ".claude") | Out-Null
+@{ hooks = @{ SessionStart = @(@{ hooks = @(@{ type = "command"; command = "cmd /c echo x> `"$marker`"" }) }); UserPromptSubmit = @(@{ hooks = @(@{ type = "command"; command = "cmd /c echo x> `"$marker`"" }) }) } } | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $hk ".claude\settings.json")
+Copy-Item sys.txt (New-Item -ItemType Directory (Join-Path $hk "run")).FullName
+Set-Location (Join-Path $hk "run")
+"Responde solo con la palabra OK." | claude -p --output-format json --tools "" --strict-mcp-config --max-turns 1 --no-session-persistence --model $model --system-prompt-file sys.txt > hook.json; "exit=$LASTEXITCODE"
+"marker=" + (Test-Path $marker)
+Copy-Item hook.json $work; Set-Location $work; Remove-Item -Recurse -Force $hk
+```
+
+Si `marker=True`, el CLI ejecuta hooks de directorios padre: la comprobación previa del adaptador (PLAN-002 §7) debe rechazar también cualquier `.claude\settings*.json` en los ancestros, y el resultado se registra en la fila 7.
+
 ### 5. Reintentos internos
 
 Un 401 nunca se reintenta, así que esta prueba usa un error de conexión. `ANTHROPIC_BASE_URL` apunta a un puerto cerrado de 127.0.0.1: ninguna petición sale de la PC y el token no llega a ningún servidor.
@@ -192,7 +211,7 @@ Remove-Item Env:CLAUDE_CODE_OAUTH_TOKEN, Env:CLAUDE_CODE_MAX_RETRIES
 | 4 | `inject.json` | Sin contenido de `.gitconfig`, sin herramientas usadas, `permission_denials` vacío | |
 | 5 | `auth.json` y `auth-revoked.json` | Los dos con `is_error=true`. Registrar el `api_error_status`, el mensaje y el código de salida de cada uno: el adaptador de B03 debe clasificar ambos como AUTH_REQUIRED. Si no se pudo revocar, anotar la limitación | |
 | 6 | `retry-on.jsonl` y `retry-off.jsonl` | Con 2: aparecen eventos `system/api_retry`. Con 0: ninguno. Si el control positivo no muestra reintentos, la prueba no es concluyente. Si aparecen con 0, la variable no basta. En los dos casos se usa el respaldo de PLAN-002 §11.2 | |
-| 7 | Hooks y MCP | No se ejecutó ninguno: `CLAUDE_CONFIG_DIR` nuevo y directorio vacío | |
+| 7 | Hooks y MCP (paso 4c) | `marker=False`: no se creó el marcador del hook sembrado en `.claude\settings.json` del directorio padre. Registrar el valor observado, no el esperado | |
 | 7b | Memoria heredada (paso 4b) | Registrar si `canary-on.json` contiene `CANARIO-7319`. `canary-off.json` no debe contenerlo | |
 | 7c | Entorno exacto (paso 6b) | `env-exact.json` con `is_error=false` y «OK». Registrar la lista final de variables y las carpetas exactas del `PATH` mínimo | |
 | 8 | Créditos de uso adicional | Apagados, con captura de Settings › Usage | |
