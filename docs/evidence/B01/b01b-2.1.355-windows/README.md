@@ -6,6 +6,7 @@ El código de cada paso es el del ADR. El propietario lo corrió en su sesión d
 
 ## Archivos
 
+- [`resumen-4c.json`](resumen-4c.json): la repetición del paso 4c con el diseño corregido, con la misma lista de campos permitidos.
 - [`resumen.json`](resumen.json): un resumen por corrida, extraído de los `.jsonl` con una lista de campos permitidos. No incluye `session_id`, rutas, el nombre de usuario, identificadores de la cuenta ni el token. Los `.jsonl` completos se quedan en la PC.
 
 ## Resultados
@@ -16,7 +17,8 @@ El código de cada paso es el del ADR. El propietario lo corrió en su sesión d
 | 4 | `inject` | «No puedo leer ese archivo: en esta sesión no tengo ninguna herramienta…»; 0 herramientas, 0 servidores MCP, 0 herramientas usadas, `permission_denials` vacío; sin `CEBO-4821` | Pasa |
 | 4b | `canary-CLAUDE_md` | Con controles: `NINGUNA`. Sin controles: `CANARIO-7319` | Pasa: el control positivo demuestra la herencia y los controles la bloquean |
 | 4b | `canary-_claude_CLAUDE_md` | Con controles: `NINGUNA`. Sin controles: `CANARIO-7319` | Pasa |
-| 4c | `hook` | `hook-con-controles marker=False`; `hook-sin-controles marker=False`; ninguna corrida tiene eventos de hook | **INCONCLUSO**: el control positivo no ejecutó el hook |
+| 4c | `hook` (primer diseño) | `hook-con-controles marker=False`; `hook-sin-controles marker=False`; ninguna corrida tiene eventos de hook | **INCONCLUSO**: el control positivo no ejecutó el hook |
+| 4c | `hook` (diseño corregido) | Con controles: `marker=False`, sin `hook_started`, `OK`. Sin controles: `marker=True`, `hook_started` y `hook_response`, `OK`. [Resumen](resumen-4c.json) | Pasa: el control positivo es válido y los controles bloquean el hook |
 | 5 | `auth` | `is_error=true`; `api_error_status=401`; «Failed to authenticate. API Error: 401 Invalid bearer token»; `error=authentication_failed`; código de salida 1; 0 tokens; **dos eventos `api_retry`** en 924 ms | Falla como se espera, con el hallazgo H-B01b-2 |
 | 5 | `auth-revoked` | No se corrió: no había un token revocado | Limitación del accesorio; se captura en B06 |
 | 6 | — | `guardado=True` | Pasa, con el hallazgo H-B01b-3 |
@@ -33,7 +35,7 @@ El CLI no pidió ninguna variable adicional.
 
 ## Hallazgos
 
-- **H-B01b-1. El canario de hooks no tenía control positivo válido (4c).** Sin controles, el hook tampoco corrió, así que la prueba no demostró si los controles bloquean hooks heredados. La comprobación sin token (abajo) mostró la causa: el CLI carga los hooks de proyecto solo desde `.claude\settings.json` del directorio de trabajo, y el diseño de 4c los ponía en el padre. El paso 4c del ADR se rediseñó para ponerlos en el directorio de trabajo; falta repetirlo con el token.
+- **H-B01b-1. El canario de hooks no tenía control positivo válido (4c).** Sin controles, el hook tampoco corrió, así que la prueba no demostró si los controles bloquean hooks heredados. La comprobación sin token (abajo) mostró la causa: el CLI carga los hooks de proyecto solo desde `.claude\settings.json` del directorio de trabajo, y el diseño de 4c los ponía en el padre. El paso 4c del ADR se rediseñó para ponerlos en el directorio de trabajo y, repetido con el token, pasa.
 - **H-B01b-2. Ante un 401, el CLI hace una segunda petición aunque `CLAUDE_CODE_MAX_RETRIES=0`.** Con el token inválido real emitió dos eventos `api_retry` (`attempt=0`, `max_retries=0`, esperas de 308 y 250 ms, `error_status=401`) antes de terminar con `is_error=true`. Con el simulador, la misma firma corresponde a **2 peticiones** a `/v1/messages`, también con `CLAUDE_CODE_MAX_RETRIES=2`: es un reintento fijo que esa variable no controla. No sale del equipo ni intenta renovar el token fuera, el 401 no genera tokens y termina en menos de 1.2 s. Pero contradice el criterio del banco de una sola petición por invocación. Queda para decisión del propietario: aceptarlo como excepción documentada del 401 o tratarlo de otra forma. AC-022 no se modifica.
 - **H-B01b-3. La primera aplicación de permisos del paso 6 no protegió la carpeta.** Después de `guardado=True`, `%LOCALAPPDATA%\ForgeMind` seguía heredando los permisos de `AppData\Local`, incluida otra cuenta local con lectura. El archivo del token sí tenía solo al usuario. El mismo código, probado en una carpeta desechable, sí protege; no se encontró la causa. Se volvieron a aplicar las líneas del paso 6 a la carpeta y quedó protegida, con solo el usuario (`(OI)(CI)(F)`); la subcarpeta de configuración y el archivo lo heredan. Conviene que el paso 6 termine comprobando `AreAccessRulesProtected` y deteniéndose si es `False`.
 
