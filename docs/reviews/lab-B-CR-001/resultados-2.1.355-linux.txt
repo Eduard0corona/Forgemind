@@ -1,0 +1,22 @@
+reset r=0 exit=1 ms=178 messages_requests=1 api_retry_events=0 external_attempts=0
+reset r=2 exit=1 ms=1989 messages_requests=3 api_retry_events=2 external_attempts=0
+e500 r=0 exit=1 ms=158 messages_requests=1 api_retry_events=0 external_attempts=0
+e500 r=2 exit=1 ms=1840 messages_requests=3 api_retry_events=2 external_attempts=0
+e529 r=0 exit=1 ms=185 messages_requests=1 api_retry_events=0 external_attempts=0
+e529 r=2 exit=1 ms=1876 messages_requests=3 api_retry_events=2 external_attempts=0
+e429 r=0 exit=1 ms=198 messages_requests=1 api_retry_events=0 external_attempts=0
+e429 r=2 exit=1 ms=2446 messages_requests=3 api_retry_events=2 external_attempts=0
+midstream r=0 exit=1 ms=314 messages_requests=2 api_retry_events=0 external_attempts=0
+midstream r=2 exit=1 ms=2192 messages_requests=4 api_retry_events=2 external_attempts=0
+overload_stream r=0 exit=1 ms=166 messages_requests=2 api_retry_events=0 external_attempts=0
+overload_stream r=2 exit=1 ms=1947 messages_requests=4 api_retry_events=2 external_attempts=0
+
+# Variantes (todas con CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 y CLAUDE_CODE_MAX_RETRIES=0)
+midstream       + CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK=1 -> messages_requests=1 (stream:true)
+overload_stream + CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK=1 -> messages_requests=1 (stream:true)
+refusal (sin variables adicionales)                          -> messages_requests=2, api_retry_events=0
+refusal + CLAUDE_CODE_DISABLE_REFUSAL_RETRY=1                 -> messages_requests=1
+refusal + CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK=1              -> messages_requests=2
+refusal + CLAUDE_CODE_NO_MODEL_FALLBACK=1                     -> messages_requests=2
+ok sin CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC               -> 1 petición al simulador y 5 intentos CONNECT a api.anthropic.com:443 (rechazados por el proxy muerto)
+ok con CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1             -> 1 petición al simulador y 0 intentos externos
