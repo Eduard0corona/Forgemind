@@ -184,8 +184,10 @@ $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.Us
 $psi.WorkingDirectory = (Get-Location).Path
 $psi.Environment.Clear()
 $claudeDir = Split-Path (Get-Command claude).Source
-$minPath = @($claudeDir, (Split-Path (Get-Command node -ErrorAction SilentlyContinue).Source -ErrorAction SilentlyContinue), "$env:SystemRoot\System32", $env:SystemRoot) | Where-Object { $_ } | Select-Object -Unique
+$node = Get-Command node -ErrorAction SilentlyContinue
+$minPath = @($claudeDir, $(if ($node) { Split-Path $node.Source }), "$env:SystemRoot\System32", $env:SystemRoot) | Where-Object { $_ } | Select-Object -Unique
 $psi.Environment["PATH"] = $minPath -join ";"
+"PATH=" + $psi.Environment["PATH"]
 foreach ($n in "SystemRoot","windir","USERPROFILE","TEMP","TMP","LOCALAPPDATA","APPDATA","ComSpec","PATHEXT","CLAUDE_CONFIG_DIR","CLAUDE_CODE_OAUTH_TOKEN") { $psi.Environment[$n] = [Environment]::GetEnvironmentVariable($n) }
 $psi.Environment["CLAUDE_CODE_MAX_RETRIES"] = "0"
 $p = [System.Diagnostics.Process]::Start($psi)
@@ -213,7 +215,7 @@ Remove-Item Env:CLAUDE_CODE_OAUTH_TOKEN, Env:CLAUDE_CODE_MAX_RETRIES
 | 6 | `retry-on.jsonl` y `retry-off.jsonl` | Con 2: aparecen eventos `system/api_retry`. Con 0: ninguno. Si el control positivo no muestra reintentos, la prueba no es concluyente. Si aparecen con 0, la variable no basta. En los dos casos se usa el respaldo de PLAN-002 §11.2 | |
 | 7 | Hooks y MCP (paso 4c) | `marker=False`: no se creó el marcador del hook sembrado en `.claude\settings.json` del directorio padre. Registrar el valor observado, no el esperado | |
 | 7b | Memoria heredada (paso 4b) | Registrar si `canary-on.json` contiene `CANARIO-7319`. `canary-off.json` no debe contenerlo | |
-| 7c | Entorno exacto (paso 6b) | `env-exact.json` con `is_error=false` y «OK». Registrar la lista final de variables y las carpetas exactas del `PATH` mínimo | |
+| 7c | Entorno exacto (paso 6b) | `env-exact.json` con `is_error=false` y «OK». Registrar la lista final de variables y el valor exacto de `PATH` que imprime el paso (`PATH=…`). Si sale vacío, el paso no es válido | |
 | 8 | Créditos de uso adicional | Apagados, con captura de Settings › Usage | |
 | 9 | Cuota | Solo si ocurre de forma natural: guardar el JSON del error. Si no ocurre, se cubre con un accesorio en B03 | |
 
