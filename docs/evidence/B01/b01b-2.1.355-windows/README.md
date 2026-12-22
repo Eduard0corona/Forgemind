@@ -33,9 +33,25 @@ El CLI no pidió ninguna variable adicional.
 
 ## Hallazgos
 
-- **H-B01b-1. El canario de hooks no tiene control positivo válido (4c).** Sin controles, el hook tampoco corrió, así que la prueba no demuestra si los controles bloquean hooks heredados. Hipótesis sin comprobar: el CLI no busca `.claude\settings.json` en los directorios padre, como sí hace con `CLAUDE.md`, sino solo en el directorio de trabajo o la raíz del repositorio git; el diseño de 4c lo pone en el padre. Se puede comprobar sin el token, con el simulador del banco, y rediseñar 4c antes de repetirlo.
-- **H-B01b-2. Ante un 401, el CLI reintenta aunque `CLAUDE_CODE_MAX_RETRIES=0`.** Emitió dos eventos `api_retry` (`attempt=0`, `max_retries=0`, esperas de 308 y 250 ms, `error_status=401`) antes de terminar con `is_error=true`. No consume cuota (0 tokens) y termina en menos de un segundo, pero contradice el supuesto de una sola petición por invocación. El evento no cuenta peticiones; lo probable es que hayan sido tres. El banco de reenvíos no cubre el 401: se puede medir el número exacto con un escenario 401 en el simulador, sin el token.
+- **H-B01b-1. El canario de hooks no tenía control positivo válido (4c).** Sin controles, el hook tampoco corrió, así que la prueba no demostró si los controles bloquean hooks heredados. La comprobación sin token (abajo) mostró la causa: el CLI carga los hooks de proyecto solo desde `.claude\settings.json` del directorio de trabajo, y el diseño de 4c los ponía en el padre. El paso 4c del ADR se rediseñó para ponerlos en el directorio de trabajo; falta repetirlo con el token.
+- **H-B01b-2. Ante un 401, el CLI hace una segunda petición aunque `CLAUDE_CODE_MAX_RETRIES=0`.** Con el token inválido real emitió dos eventos `api_retry` (`attempt=0`, `max_retries=0`, esperas de 308 y 250 ms, `error_status=401`) antes de terminar con `is_error=true`. Con el simulador, la misma firma corresponde a **2 peticiones** a `/v1/messages`, también con `CLAUDE_CODE_MAX_RETRIES=2`: es un reintento fijo que esa variable no controla. No sale del equipo ni intenta renovar el token fuera, el 401 no genera tokens y termina en menos de 1.2 s. Pero contradice el criterio del banco de una sola petición por invocación. Queda para decisión del propietario: aceptarlo como excepción documentada del 401 o tratarlo de otra forma. AC-022 no se modifica.
 - **H-B01b-3. La primera aplicación de permisos del paso 6 no protegió la carpeta.** Después de `guardado=True`, `%LOCALAPPDATA%\ForgeMind` seguía heredando los permisos de `AppData\Local`, incluida otra cuenta local con lectura. El archivo del token sí tenía solo al usuario. El mismo código, probado en una carpeta desechable, sí protege; no se encontró la causa. Se volvieron a aplicar las líneas del paso 6 a la carpeta y quedó protegida, con solo el usuario (`(OI)(CI)(F)`); la subcarpeta de configuración y el archivo lo heredan. Conviene que el paso 6 termine comprobando `AreAccessRulesProtected` y deteniéndose si es `False`.
+
+## Comprobación sin token con el simulador
+
+Para H-B01b-1 y H-B01b-2 se corrió [`mock/prueba-mock.ps1`](mock/prueba-mock.ps1) en la misma PC, con el mismo CLI, el entorno y los argumentos del adaptador, un token ficticio, [`mock/mock-b01b.js`](mock/mock-b01b.js) como `ANTHROPIC_BASE_URL` y un proxy local que rechaza y registra cualquier salida. Sin llamadas reales. [Resultados](mock/resumen.json):
+
+| Caso | Peticiones | Salidas | Eventos de hook | Marcador | Lectura |
+|---|---|---|---|---|---|
+| Hook en el directorio de trabajo, con controles | 1 | 0 | — | `False` | Los controles lo bloquean |
+| Hook en el directorio de trabajo, sin controles | 1 | 0 | `hook_started`, `hook_response` | `True` | Control positivo válido |
+| Hook en el directorio padre, con y sin controles | 1 | 0 | — | `False` | El CLI no lo busca ahí |
+| Hook en la raíz de un repositorio git, con y sin controles | 1 | 0 | — | `False` | El CLI no lo busca ahí |
+| `ok` | 1 | 0 | — | — | Base |
+| 401 con la configuración del adaptador | **2** | 0 | — | — | Dos `api_retry`, `is_error=true`, salida 1 |
+| 401 con `CLAUDE_CODE_MAX_RETRIES=2` | **2** | 0 | — | — | Igual: la variable no cambia el número |
+
+Cada caso de hook se corrió también con Git Bash en el `PATH` (variante `-gitbash`), con el mismo resultado: la ausencia de eventos no se debe a que falte un shell.
 
 ## Desviaciones del procedimiento
 
