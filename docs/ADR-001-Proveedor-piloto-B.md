@@ -239,7 +239,7 @@ $token | ConvertFrom-SecureString | Set-Content -NoNewline $tokenFile
 Remove-Variable token, revoked -ErrorAction SilentlyContinue
 ```
 
-Registrar la ruta y `guardado=True`, nunca el contenido del archivo. El archivo solo sirve en ese equipo y con ese usuario; copiarlo a otro lado no lo descifra. Si el token se reemplaza, se sobrescribe este archivo y se revoca el anterior. Si `guardado=False`, no se continúa: se revoca el token y se repite el paso 1.
+Registrar la ruta y `guardado=True`, nunca el contenido del archivo. Registrar también la **fecha de emisión** y la **fecha de caducidad** del token (PLAN-002 §14, modo a: dura un año y la interfaz avisa antes de que venza): la que muestre `claude setup-token` o la configuración de la cuenta en claude.ai; si ninguna la muestra, la de emisión más un año, marcada como estimada. El archivo solo sirve en ese equipo y con ese usuario; copiarlo a otro lado no lo descifra. Si el token se reemplaza, se sobrescribe este archivo, se revoca el anterior y se actualizan las dos fechas. Si `guardado=False`, no se continúa: se revoca el token y se repite el paso 1.
 
 ## Qué registrar
 
@@ -258,6 +258,6 @@ Registrar la ruta y `guardado=True`, nunca el contenido del archivo. El archivo 
 | 8 | Créditos de uso adicional | Apagados, con captura de Settings › Usage | |
 | 8b | Uso de datos para entrenamiento | Estado de la opción en la configuración de privacidad de la cuenta, con captura (CND-7) | |
 | 9 | Cuota | Solo si ocurre de forma natural: guardar el JSON del error. Si no ocurre, se cubre con un accesorio en B03 | |
-| 10 | Token guardado (paso 6) | Ruta del archivo y `guardado=True`; nunca su contenido | |
+| 10 | Token guardado (paso 6) | Ruta del archivo, `guardado=True`, fecha de emisión y fecha de caducidad (indicar si es estimada); nunca su contenido | |
 
 **Resultado de B01:** GO / GO_WITH_CONDITIONS / NO_GO. Pendiente.
