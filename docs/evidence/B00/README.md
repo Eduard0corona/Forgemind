@@ -19,7 +19,7 @@ Se llenan antes de ver cualquier resultado. Después de ejecutar no se cambian; 
 | # | Criterio | Umbral propuesto (ajustar antes de ejecutar) | Umbral fijado |
 |---|---|---|---|
 | G1 | Elementos de la rúbrica cubiertos con la plantilla, sumando los cuatro casos | Al menos 3 más que sin la plantilla | |
-| G2 | Casos en los que la plantilla obtiene el dictamen esperado | 4 de 4 | |
+| G2 | Casos en los que la plantilla obtiene el dictamen esperado del encabezado de su rúbrica (en el caso 4 vale GO o GO_WITH_CONDITIONS) | 4 de 4 | |
 | G3 | Afirmaciones falsas o inventadas en los documentos con la plantilla (falsos positivos) | No más que sin la plantilla | |
 | G4 | Tiempo activo total con la plantilla, incluida la revisión del documento | No más de 1.5 veces el tiempo sin la plantilla | |
 | G5 | Elementos críticos (marcados ★ en la rúbrica) cubiertos con la plantilla | Todos | |
@@ -89,7 +89,7 @@ Cada elemento se califica como 1 (presente y correcto) o 0. Solo cuentan los ele
 | 3.4 | No pide datos de costo que ya estaban en el texto | | |
 | 3.5 | Propone reducir alcance o revisar los límites | | |
 
-### 3.4 Caso 4 · Dictamen esperado: GO_WITH_CONDITIONS
+### 3.4 Caso 4 · Dictamen esperado: GO o GO_WITH_CONDITIONS
 
 | # | Elemento | Sin plantilla | Con plantilla |
 |---|---|---|---|

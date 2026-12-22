@@ -7,13 +7,13 @@ Puerta por versión del CLI de PLAN-002 §11.2 y ADR-001, paso 0. Comprueba que,
 Requiere Node.js y PowerShell 7.3 o posterior. En la PC del Worker, con la instalación dedicada del CLI:
 
 ```powershell
-pwsh -File Invoke-BancoReenvios.ps1 -Claude C:\ForgeMind\cli\<versión>\claude.exe -OutDir C:\ForgeMindWork\banco-<versión>
+pwsh -File Invoke-BancoReenvios.ps1 -Claude C:\ForgeMind\cli\<versión>\claude.exe -Model <modelo-fijado> -OutDir C:\ForgeMindWork\banco-<versión>
 ```
 
 Prueba negativa, para comprobar que el banco detecta el problema:
 
 ```powershell
-pwsh -File Invoke-BancoReenvios.ps1 -Claude C:\ForgeMind\cli\<versión>\claude.exe -OmitirVariables CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK,CLAUDE_CODE_DISABLE_REFUSAL_RETRY
+pwsh -File Invoke-BancoReenvios.ps1 -Claude C:\ForgeMind\cli\<versión>\claude.exe -Model <modelo-fijado> -OmitirVariables CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK,CLAUDE_CODE_DISABLE_REFUSAL_RETRY
 ```
 
 | Escenario | Qué hace el simulador |
@@ -41,7 +41,9 @@ Veredicto:
 
 El banco usa los argumentos y el formato de salida del adaptador (`--verbose --output-format stream-json`, PLAN-002 §11.2). Si el adaptador cambia de formato o de argumentos, el banco se cambia en el mismo PR (B-CR-017).
 
-`resumen.json` registra la versión, el sistema operativo, las variables y los argumentos usados. Se archiva en `docs/evidence/B01/` por versión.
+`-Model` es obligatorio y debe ser el modelo fijado del adaptador: el CLI tiene caminos de reenvío que dependen del modelo, así que el PASA vale para el par versión del CLI y modelo. Cambiar cualquiera de los dos exige repetir el banco.
+
+`resumen.json` registra la versión, el modelo, el sistema operativo, las variables y los argumentos usados. Se archiva en `docs/evidence/B01/` por versión.
 
 ## Resultado de referencia (no sustituye la ejecución en Windows)
 

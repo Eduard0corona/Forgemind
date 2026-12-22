@@ -23,7 +23,8 @@
   Ruta del ejecutable del CLI que usará el Worker (instalación dedicada con versión fija).
 
 .PARAMETER Model
-  Identificador de modelo que se envía en la petición. El simulador no lo valida.
+  Identificador exacto del modelo que fija el adaptador. Es obligatorio: el CLI tiene caminos de reenvío que dependen
+  del modelo (por ejemplo, el fallback por refusal), así que el PASA vale para el par versión del CLI y modelo.
 
 .PARAMETER OutDir
   Carpeta de resultados. Debe ser nueva o estar vacía: el banco se niega a reutilizar una corrida anterior.
@@ -37,12 +38,12 @@
   Debe ser igual al timeout duro del adaptador (PLAN-002 §15: 300 s) para que el resultado sirva como puerta.
 
 .EXAMPLE
-  pwsh -File Invoke-BancoReenvios.ps1 -Claude C:\ForgeMind\cli\2.1.355\claude.exe -OutDir C:\ForgeMindWork\banco
+  pwsh -File Invoke-BancoReenvios.ps1 -Claude C:\ForgeMind\cli\2.1.355\claude.exe -Model <modelo-fijado> -OutDir C:\ForgeMindWork\banco
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)] [string] $Claude,
-    [string] $Model = "claude-sonnet-5-6",
+    [Parameter(Mandatory)] [string] $Model,
     [string] $OutDir = (Join-Path ([IO.Path]::GetTempPath()) ("forgemind-banco-" + [guid]::NewGuid())),
     [int] $TimeoutSeconds = 300,
     # Solo para demostrar que el banco detecta el problema: quita variables de supresión del entorno.
@@ -173,7 +174,7 @@ $veredicto = if (-not $adapterOk) { "FALLA" } elseif (-not $controlOk) { "INCONC
     elseif ($TimeoutSeconds -lt $AdapterTimeoutSeconds) { "PASA_TIMEOUT_REDUCIDO" } else { "PASA" }
 
 $resumen = [ordered]@{
-    fecha = (Get-Date).ToString("o"); version = $version; so = [Environment]::OSVersion.VersionString
+    fecha = (Get-Date).ToString("o"); version = $version; modelo = $Model; so = [Environment]::OSVersion.VersionString
     timeoutSegundos = $TimeoutSeconds; timeoutAdaptador = $AdapterTimeoutSeconds
     variables = $adapterEnv; argumentos = $adapterArgs; veredicto = $veredicto
     escenarios = $resultados; control = $control
