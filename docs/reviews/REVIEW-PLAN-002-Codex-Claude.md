@@ -858,3 +858,18 @@ Validados por Claude contra el banco y los documentos del PR #16 en `dc9161d`. L
 | B-CR-020 | MINOR | **CONFIRMED**, MINOR | B00 citaba «los cuatro casos de referencia», pero el arnés de A no se versionó y no había textos, rúbrica ni hoja de registro. El procedimiento de A07 además pedía «una idea real de su trabajo», en conflicto con CND-7 | `docs/evidence/B00/README.md`: textos canónicos de los cuatro casos (reconstruidos desde A07), rúbrica cerrada con elementos críticos, hoja de registro y criterios de decisión con umbrales propuestos para fijar y fechar antes de ejecutar. Nota en A07 que remite a B00 y exige una idea personal no confidencial |
 
 Desacuerdos: ninguno de fondo. Matiz sobre B-CR-016: el error inflaba el conteo, así que su efecto era un falso FALLA; se corrige porque un conteo equivocado invalida la evidencia en cualquier dirección.
+
+## Anexo · Tercera revisión sobre el PR #16 (B-CR-021 a B-CR-026)
+
+B-CR-021 a B-CR-023 los encontró la revisión automática del PR; B-CR-024 a B-CR-026 los reprodujo Codex con pruebas sintéticas en PowerShell. Claude los validó y los reprodujo con CLIs falsos: el banco anterior y el corregido, contra el mismo CLI.
+
+| ID | Hallazgo | Dictamen Claude | Evidencia | Corrección |
+|---|---|---|---|---|
+| B-CR-021 | El banco acumula resultados al reutilizar `-OutDir` | **CONFIRMED**, MINOR | `mock.js` agrega líneas a `server.jsonl` y el script no lo borraba: una segunda corrida inflaba los conteos y sobrescribía `resumen.json`. | El banco se niega a correr si `-OutDir` existe y no está vacía, y borra el log de cada escenario (`1a6a8c5`). |
+| B-CR-022 | El modelo por omisión del banco puede diferir del adaptador | **CONFIRMED**, MINOR | El CLI tiene caminos de reenvío que dependen del modelo (fallback por `refusal`). | `-Model` es obligatorio y se registra; el PASA vale para el par versión y modelo (`4097d8a`). |
+| B-CR-023 | Rúbrica del caso 4 de B00 contradictoria | **CONFIRMED**, MINOR | El encabezado pedía GO_WITH_CONDITIONS y 4.1 ★ aceptaba GO; G2 dependía de la lectura. | Encabezado «GO o GO_WITH_CONDITIONS» y G2 remite al encabezado (`4097d8a`). |
+| B-CR-024 | `ok` acepta un `result` sin `is_error` | **CONFIRMED**, MINOR | CLI falso que emite `{"type":"result","result":"OK"}`: antes PASA_TIMEOUT_REDUCIDO, ahora FALLA. | `is_error` es obligatorio y booleano en todos los escenarios. |
+| B-CR-025 | El control positivo puede intentar salidas y dar PASA | **CONFIRMED**, MINOR | CLI falso que, con `CLAUDE_CODE_MAX_RETRIES=2`, intenta salir por HTTPS: antes PASA_TIMEOUT_REDUCIDO, ahora INCONCLUSO. | El control exige 0 salidas al proxy. |
+| B-CR-026 | Un timeout mayor que 300 s da PASA | **CONFIRMED**, MINOR | CLI falso correcto con `-TimeoutSeconds 301`: antes PASA, ahora PASA_TIMEOUT_AMPLIADO, que no habilita. | Solo 300 s da PASA. |
+
+Comprobación con el CLI real 2.1.355 tras la corrección: los nueve escenarios con 1 petición, 0 salidas y terminación OK, y el control con 3 peticiones (veredicto PASA_TIMEOUT_REDUCIDO por el timeout corto de la prueba).

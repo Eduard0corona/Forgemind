@@ -16,8 +16,10 @@
     los escenarios de error terminan solos con un evento `result` con is_error=true; `stall` lo termina el timeout duro.
   Un escenario que no termina como se espera falla, aunque haya enviado una sola petición: un CLI colgado
   podría reenviar después de que el banco lo mata.
-  El control positivo (CLAUDE_CODE_MAX_RETRIES=2) debe terminar solo y mostrar más de 1 petición; si no, INCONCLUSO.
-  Con un timeout menor que el del adaptador (300 s), el veredicto máximo es PASA_TIMEOUT_REDUCIDO, que no habilita.
+  El campo is_error del evento `result` es obligatorio y booleano: si falta o no es booleano, el escenario falla.
+  El control positivo (CLAUDE_CODE_MAX_RETRIES=2) debe terminar solo, mostrar más de 1 petición y 0 salidas al proxy; si no, INCONCLUSO.
+  Solo el timeout del adaptador (300 s) puede dar PASA: con uno menor el veredicto máximo es PASA_TIMEOUT_REDUCIDO,
+  y con uno mayor PASA_TIMEOUT_AMPLIADO. Ninguno de los dos habilita.
 
 .PARAMETER Claude
   Ruta del ejecutable del CLI que usará el Worker (instalación dedicada con versión fija).
@@ -143,12 +145,15 @@ function Invoke-Escenario([string] $scenario, [hashtable] $override, [string] $l
         "stall" { if ($killed) { "OK" } else { "termino-sin-timeout" } }
         "ok" {
             if ($killed) { "colgado" } elseif ($p.ExitCode -ne 0) { "salida-$($p.ExitCode)" }
-            elseif (-not $result) { "sin-result" } elseif ($result.is_error) { "is_error" }
+            elseif (-not $result) { "sin-result" }
+            elseif (-not ($result.PSObject.Properties["is_error"] -and $result.is_error -is [bool])) { "sin-is_error" }
+            elseif ($result.is_error) { "is_error" }
             elseif ("$($result.result)".Trim() -ne "OK") { "texto-inesperado" } else { "OK" }
         }
         default {
             if ($killed) { "colgado" } elseif (-not $result) { "sin-result" }
-            elseif (-not $result.is_error) { "sin-is_error" } else { "OK" }
+            elseif (-not ($result.PSObject.Properties["is_error"] -and $result.is_error -is [bool])) { "sin-is_error" }
+            elseif (-not $result.is_error) { "is_error-false" } else { "OK" }
         }
     }
     [pscustomobject]@{
@@ -170,9 +175,10 @@ $resultados = foreach ($s in $escenarios) { Invoke-Escenario $s @{} $s }
 $control = foreach ($s in "reset", "midstream") { Invoke-Escenario $s @{ CLAUDE_CODE_MAX_RETRIES = "2" } "$s-control-r2" }
 
 $adapterOk = -not ($resultados | Where-Object { $_.Peticiones -ne 1 -or $_.Salidas -ne 0 -or $_.Terminacion -ne "OK" })
-$controlOk = -not ($control | Where-Object { $_.Peticiones -le 1 -or $_.Terminacion -ne "OK" })
+$controlOk = -not ($control | Where-Object { $_.Peticiones -le 1 -or $_.Salidas -ne 0 -or $_.Terminacion -ne "OK" })
 $veredicto = if (-not $adapterOk) { "FALLA" } elseif (-not $controlOk) { "INCONCLUSO" }
-    elseif ($TimeoutSeconds -lt $AdapterTimeoutSeconds) { "PASA_TIMEOUT_REDUCIDO" } else { "PASA" }
+    elseif ($TimeoutSeconds -lt $AdapterTimeoutSeconds) { "PASA_TIMEOUT_REDUCIDO" }
+    elseif ($TimeoutSeconds -gt $AdapterTimeoutSeconds) { "PASA_TIMEOUT_AMPLIADO" } else { "PASA" }
 
 $resumen = [ordered]@{
     fecha = (Get-Date).ToString("o"); version = $version; modelo = $Model; so = [Environment]::OSVersion.VersionString

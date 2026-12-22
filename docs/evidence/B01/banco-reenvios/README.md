@@ -30,14 +30,15 @@ Criterio por escenario (B-CR-015 y B-CR-016):
 
 - exactamente una petición de inferencia (`POST /v1/messages`). `count_tokens` y otras rutas se registran en la columna `Auxiliares` y no cuentan;
 - ninguna salida del equipo;
-- la terminación esperada: `ok` termina solo con código 0 y un evento `result` con `is_error=false` y «OK»; los escenarios de error terminan solos con un evento `result` con `is_error=true`; `stall` lo termina el timeout duro. Un CLI colgado falla aunque haya enviado una sola vez, porque podría reenviar después de que el banco lo mata.
+- la terminación esperada: `ok` termina solo con código 0 y un evento `result` con `is_error=false` y «OK»; los escenarios de error terminan solos con un evento `result` con `is_error=true`; `stall` lo termina el timeout duro. `is_error` es obligatorio y booleano: si falta, el escenario falla. Un CLI colgado falla aunque haya enviado una sola vez, porque podría reenviar después de que el banco lo mata.
 
 Veredicto:
 
 - **PASA:** todos los escenarios cumplen, el control positivo (`CLAUDE_CODE_MAX_RETRIES=2`) termina solo con más de una petición y el timeout es el del adaptador (300 s). Tarda unos seis minutos.
 - **FALLA:** algún escenario no cumple. La versión es NO_GO para el adaptador.
-- **INCONCLUSO:** el control positivo no muestra reenvíos o no termina solo.
+- **INCONCLUSO:** el control positivo no muestra reenvíos, no termina solo o intenta salir por el proxy.
 - **PASA_TIMEOUT_REDUCIDO:** cumple, pero con `-TimeoutSeconds` menor que 300. Sirve para pruebas rápidas; no habilita.
+- **PASA_TIMEOUT_AMPLIADO:** cumple, pero con `-TimeoutSeconds` mayor que 300, que no es el contrato del adaptador; no habilita.
 
 El banco usa los argumentos y el formato de salida del adaptador (`--verbose --output-format stream-json`, PLAN-002 §11.2). Si el adaptador cambia de formato o de argumentos, el banco se cambia en el mismo PR (B-CR-017).
 

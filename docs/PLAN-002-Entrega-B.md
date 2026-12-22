@@ -2,7 +2,7 @@
 
 **Estado: BORRADOR para revisión del propietario.** Este documento no autoriza implementación, gasto, cambios en Azure ni cambios a SPEC-001 v0.2. La línea base sigue siendo [[SPEC-001-v0.2]]. Continúa [[PLAN-001-Entrega-A]].
 
-Fecha del análisis: 21 de diciembre de 2026, sobre `main` `37d3184`. Revisado el 22 de diciembre de 2026 con la contrarrevisión de Codex y Claude sobre `1f2360f` (hallazgos B-CR-001 a B-CR-014) y con la segunda revisión de Codex sobre el PR #16 (B-CR-015 a B-CR-020). Los cambios de esa revisión se marcan con su identificador.
+Fecha del análisis: 21 de diciembre de 2026, sobre `main` `37d3184`. Revisado el 22 de diciembre de 2026 con la contrarrevisión de Codex y Claude sobre `1f2360f` (hallazgos B-CR-001 a B-CR-014) con la segunda revisión de Codex sobre el PR #16 (B-CR-015 a B-CR-020) y con la tercera (B-CR-021 a B-CR-026). Los cambios de esa revisión se marcan con su identificador.
 
 ## 1. Resumen ejecutivo
 
@@ -362,7 +362,7 @@ public sealed record ProviderUsage(long? InputTokens, long? OutputTokens, decima
   - la terminación esperada: la respuesta válida termina sola con código 0 y `is_error=false`; los errores terminan solos con un evento `result` y `is_error=true`; solo el stream detenido lo termina el timeout. Un CLI colgado falla aunque haya enviado una sola vez, porque podría reenviar después (B-CR-015);
   - un control positivo con `CLAUDE_CODE_MAX_RETRIES=2` que termina solo y muestra más de una petición.
 
-  Si falla, esa versión es NO_GO para el adaptador (Q9). Si el control no muestra reenvíos, el resultado no es concluyente y tampoco habilita. Con un timeout menor que el del adaptador el resultado no habilita. Cambiar la versión o el modelo fijados exige repetir el banco.
+  Si falla, esa versión es NO_GO para el adaptador (Q9). Si el control no muestra reenvíos, el resultado no es concluyente y tampoco habilita. Solo el timeout del adaptador (300 s) habilita: uno menor o mayor no (B-CR-026). El campo `is_error` del evento `result` es obligatorio (B-CR-024) y el control positivo tampoco puede intentar salidas al proxy (B-CR-025). Cambiar la versión o el modelo fijados exige repetir el banco.
 - **Defensa adicional, no habilitante.** El adaptador lee `stream-json` y cualquier evento `system/api_retry` clasifica el intento como `OUTCOME_UNKNOWN`, aunque el resultado final sea un éxito. En ese caso la respuesta se guarda en el intento y queda disponible «aceptar la respuesta recibida» (§11.3). Esta detección **no** sustituye al banco: en el CLI 2.1.355, los reenvíos sin streaming y por `refusal` no emiten ese evento.
 - **Timeout duro.** Al vencer se mata el árbol de procesos. En Windows se usa un Job Object con `KILL_ON_JOB_CLOSE` para que una caída del Worker no deje procesos huérfanos. Es indispensable: en el banco, un stream detenido después de un 200 no termina por sí solo.
 - **Sin suspensión durante un envío** (B-CR-010). Mientras hay un proceso del CLI en curso, el Worker pide a Windows no suspender el equipo (`SetThreadExecutionState` con `ES_SYSTEM_REQUIRED`) y lo libera al terminar.
@@ -572,7 +572,7 @@ B00, B01 y B02 pueden empezar en paralelo: B00 y B01 no requieren código y B02 
 
 1. **PR-0 de cierre de A, solo documentación:** evaluación de casos y actualización de la evidencia de A07 (C4, C6). Opcional: versionar la fuente de los BLK (C3).
 2. **PR-1:** este PLAN-002 más ADR-001 (B01).
-3. **PR-1b:** cambios de la contrarrevisión de Codex y Claude (B-CR-001 a B-CR-020), el banco de reenvíos y el material de B00.
+3. **PR-1b:** cambios de la contrarrevisión de Codex y Claude (B-CR-001 a B-CR-026), el banco de reenvíos y el material de B00.
 4. **Un PR por tarea, de B02 a B06 y BH**, con la plantilla actual: TDD, CI del último commit, revisión independiente y autorización del propietario.
 5. Ningún PR mezcla la interfaz con el contrato.
 6. Los MINOR que no afecten alcance, seguridad ni integridad se registran como deuda en el PR y no fuerzan otra ronda.
