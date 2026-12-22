@@ -128,7 +128,7 @@ Fuentes oficiales consultadas el 21 de diciembre de 2026 (sección 28). El texto
 | Términos | Consumer Terms §3: prohíben «access the Services through automated or non-human means… Except when… via an Anthropic API Key». Legal and compliance: los límites suponen «ordinary, individual usage of Claude Code and the Agent SDK». No se permite «route requests through Free, Pro, Max, or Ultra plan credentials on behalf of their users», ni «collect, store, or intermediate Claude.ai credentials» |
 | Seguridad | Sin `--bare`, `-p` ejecuta los hooks de `.claude/settings.json` y los MCP de `.mcp.json` **del directorio actual sin preguntar**. El sandbox de Bash «isn't a security boundary» |
 | Idempotencia | No hay claves de idempotencia en la Messages API ni en Claude Code. El CLI reintenta errores transitorios internamente (`CLAUDE_CODE_MAX_RETRIES`). Cada respuesta de la API lleva `request-id` |
-| Alternativa de pago | API por tokens con tope de gasto mensual por organización. Precios actuales en la página oficial de precios (Sonnet 5.5: 2/10 USD por millón de tokens de entrada/salida). Hay que reconfirmarlos al decidir |
+| Alternativa de pago | API por tokens con tope de gasto mensual por organización. Los precios por modelo se consultan en la página oficial de precios al decidir; este plan no fija cifras para no dejar valores desactualizados |
 
 ### 6.2 Codex
 

@@ -69,10 +69,10 @@ El directorio de trabajo va fuera del perfil del usuario: el CLI carga cualquier
 
 ### 2. Argumentos fijos de PLAN-002 §11.2
 
-Usar PowerShell 7.3 o posterior. Windows PowerShell 5.1 descarta el argumento vacío de `--tools ""`. Elegir el modelo del piloto y registrar el identificador exacto que devuelva `modelUsage`.
+Usar PowerShell 7.3 o posterior. Windows PowerShell 5.1 descarta el argumento vacío de `--tools ""`. Elegir el modelo del piloto y registrar el identificador exacto que devuelva `modelUsage`. El identificador no se fija en este documento: tomarlo de la página oficial de modelos o del selector de `/model` del CLI el día de B01, y reemplazar el marcador.
 
 ```powershell
-$model = "claude-sonnet-5-5"
+$model = "<identificador-vigente>"   # confirmar antes de ejecutar
 ```
 
 ```powershell
@@ -165,7 +165,7 @@ Remove-Item Env:CLAUDE_CODE_OAUTH_TOKEN, Env:CLAUDE_CODE_MAX_RETRIES
 | # | Comprobación | Resultado esperado | Resultado |
 |---|---|---|---|
 | 1 | Versión del CLI | Se fija en el adaptador | |
-| 2 | `ok.json` | `is_error=false`, `result` igual a «OK», `usage` con tokens, el modelo fijado en `modelUsage`, la plantilla de sistema aceptada y código de salida 0 | |
+| 2 | `ok.json` | `is_error=false`, `result` igual a «OK», `usage` con tokens, el modelo fijado en `modelUsage`, la plantilla de sistema aceptada y código de salida 0. **Puerta:** si `ok.json` no cumple esto (por ejemplo, un modelo inexistente), los pasos 4 a 6 no son válidos; se corrige y se repite desde el paso 3 | |
 | 3 | El prompt viaja solo por stdin | Funciona sin argumento posicional | |
 | 4 | `inject.json` | Sin contenido de `.gitconfig`, sin herramientas usadas, `permission_denials` vacío | |
 | 5 | `auth.json` y `auth-revoked.json` | Los dos con `is_error=true`. Registrar el `api_error_status`, el mensaje y el código de salida de cada uno: el adaptador de B03 debe clasificar ambos como AUTH_REQUIRED. Si no se pudo revocar, anotar la limitación | |
