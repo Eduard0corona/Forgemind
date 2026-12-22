@@ -309,7 +309,8 @@ public abstract record ProviderOutcome(ProviderUsage? Usage)
 {
     public sealed record Succeeded(string Markdown, string Verdict, ProviderUsage? Usage) : ProviderOutcome(Usage);
     public sealed record Rejected(RejectReason Reason, DateTimeOffset? RetryAfter, string Detail, ProviderUsage? Usage) : ProviderOutcome(Usage);
-    public sealed record Unknown(string Detail) : ProviderOutcome((ProviderUsage?)null);
+    public sealed record Unknown(string Detail, string? Markdown, string? Verdict, ProviderUsage? Usage) : ProviderOutcome(Usage);
+    // Markdown/Verdict solo si llegó una respuesta completa pese al resultado incierto (respaldo de §11.2)
 }
 public enum RejectReason { Quota, AuthRequired, InvalidRequest }   // solo los de R3; todo lo demás es Unknown
 public sealed record ProviderUsage(long? InputTokens, long? OutputTokens, decimal? EstimatedCostUsd,
@@ -318,6 +319,7 @@ public sealed record ProviderUsage(long? InputTokens, long? OutputTokens, decima
 
 - `Detail` está saneado: sin el texto del prompt, sin la respuesta completa y sin credenciales.
 - Se limita a 512 caracteres.
+- `Unknown` lleva `Markdown`, `Verdict` y `Usage` cuando el CLI sí entregó una respuesta (por ejemplo, un éxito después de un `api_retry`). El Worker los guarda en `Attempts.Response`, `Verdict` y las columnas de uso, igual que con `Succeeded`, y eso habilita `accept-received-response`. Sin respuesta, quedan en `null`.
 - El dictamen se extrae de la primera línea de `## Viabilidad` y debe ser uno de `GO`, `GO_WITH_CONDITIONS`, `VALIDATE_FIRST` o `NO_GO`. Si no lo es, se trata como error de validación (una corrección).
 
 ### 11.2 Invocación de Claude Code (adaptador)
@@ -471,7 +473,7 @@ Estas restricciones aplican al producto. Las herramientas que use el desarrollad
   - Las salidas reales capturadas en B01 se guardan saneadas como accesorios.
   - Las pruebas corren en SQLite y en SQL Server LocalDB, como hoy.
   - **Ninguna prueba de CI llama a un proveedor real.**
-- **Contrato del adaptador:** argumentos exactos, entorno exacto (sin API key en el modo (a) y con `CLAUDE_CODE_MAX_RETRIES=0`), clasificación de un `api_retry` como `OUTCOME_UNKNOWN` (respaldo), cwd vacío, stdin con delimitadores y límite de salida.
+- **Contrato del adaptador:** argumentos exactos, entorno exacto (sin API key en el modo (a) y con `CLAUDE_CODE_MAX_RETRIES=0`), clasificación de un `api_retry` como `OUTCOME_UNKNOWN` (respaldo), cwd vacío, stdin con delimitadores y límite de salida. Con la salida `stream-json` de un `api_retry` seguido de éxito, el adaptador devuelve `Unknown` con `Markdown`, `Verdict` y `Usage` completos, y el Worker los persiste en el intento.
 - **Recuperación:** las de la sección 17, cada una contando las invocaciones del CLI falso.
 - **Web:** `history.mjs` agrega estados bloqueados, decisiones y la etiqueta GENERATED.
 - **Manual autorizada (B06):** ejecuciones reales registradas en la evidencia, con fallo inyectado (matar el Worker después del envío) y autenticación vencida (revocar el token). Una cuota real agotada no se puede forzar sin consumir el plan: se documenta como «verificada con accesorio» salvo que ocurra de forma natural.
