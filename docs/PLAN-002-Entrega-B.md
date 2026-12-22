@@ -393,7 +393,7 @@ Estas restricciones aplican al producto. Las herramientas que use el desarrollad
 | Turnos por envío | 1 | `--max-turns 1` |
 | Tiempo por envío | 5 min de timeout duro. La concesión dura el timeout más 2 min | Adaptador y Worker |
 | Entrada y salida | Entrada ≤ 32 KB. Salida ≤ 128 KB | API (entrada) y adaptador (salida) |
-| Ejecuciones reales simultáneas | 1 en todo el sistema, no por Worker | En la base, al reclamar: una ejecución de un proveedor real no se reclama si ya hay otra de ese proveedor en RUNNING con un intento DISPATCHED vigente. La comprobación va en la misma sentencia condicional del reclamo, así que dos Workers no pueden ganar a la vez |
+| Ejecuciones reales simultáneas | 1 en todo el sistema, no por Worker | En la base, al reclamar: una ejecución de un proveedor real no se reclama si ya hay otra de ese proveedor en RUNNING o VALIDATING con concesión vigente, tenga o no un intento DISPATCHED. La comprobación va en la misma sentencia condicional del reclamo. Además, se repite dentro de la transacción que marca DISPATCHED: si hay otro intento DISPATCHED abierto de ese proveedor, no se despacha y la ejecución vuelve a QUEUED sin consumo |
 
 - **Medido o estimado:**
   - Los tokens de `usage` se guardan como `MEASURED_BY_PROVIDER`.
@@ -433,7 +433,7 @@ Estas restricciones aplican al producto. Las herramientas que use el desarrollad
 | Timeout | Se mata el árbol de procesos y queda OUTCOME_UNKNOWN | CLI falso que no termina |
 | Respuesta tardía de un titular vencido | Se descarta por el token (ya existe) | Ampliar `ExpiredWorkerCannotOverwriteNewResponse` |
 | Dos Workers | Un único DISPATCHED. El presupuesto no se excede | Carrera con dos runners y `ProviderBudgets` con límite 1 |
-| Una sola ejecución real en el sistema (CND-5) | Con dos ejecuciones distintas en cola y dos Workers, solo una pasa a DISPATCHED. La otra espera en QUEUED hasta que la primera termine | Dos runners en carrera con un CLI falso en espera. Una invocación mientras la primera sigue abierta |
+| Una sola ejecución real en el sistema (CND-5) | Con dos ejecuciones distintas en cola y dos Workers, solo una pasa a DISPATCHED. La otra espera en QUEUED hasta que la primera termine | Dos runners en carrera con un CLI falso en espera. Una invocación mientras la primera sigue abierta. Variante con el primer runner detenido entre el reclamo y DISPATCHED: el segundo no reclama, y si se fuerza su reclamo, la transacción DISPATCHED lo rechaza con cero invocaciones |
 | Un solo usuario (CND-5) | Un propietario distinto del configurado recibe 400 al pedir el proveedor real. `Mock` le sigue funcionando | Dos usuarios en `LocalUsers` y el proveedor real habilitado para uno |
 | La cuota no consume la corrección | El rechazo de cuota no cuenta. Después de reanudar, el envío inválido tiene derecho a su corrección. La segunda estructura inválida termina en FAILED por validación, como en A | CLI falso: cuota, éxito inválido, éxito inválido. Tres invocaciones. Motivo de FAILED igual al error de validación. `allowedDecisions[]` vacío |
 | Repetición acotada | `retry-accepting-duplicate` se admite una sola vez por ejecución. Si el envío repetido vuelve a quedar incierto, solo quedan «cancelar» o importar el resultado con A07 | CLI falso: éxito inválido, corrección con caída, decisión `retry-accepting-duplicate` y otra caída. Tres invocaciones, BLOCKED/OUTCOME_UNKNOWN y `allowedDecisions[]` igual a `[cancel]`. Una segunda decisión de repetir devuelve 400 |
