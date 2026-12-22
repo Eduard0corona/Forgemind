@@ -164,14 +164,17 @@ $psi = [System.Diagnostics.ProcessStartInfo]::new((Get-Command claude).Source)
 $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.UseShellExecute = $false
 $psi.WorkingDirectory = (Get-Location).Path
 $psi.Environment.Clear()
-foreach ($n in "PATH","SystemRoot","windir","USERPROFILE","TEMP","TMP","LOCALAPPDATA","APPDATA","ComSpec","PATHEXT","CLAUDE_CONFIG_DIR","CLAUDE_CODE_OAUTH_TOKEN") { $psi.Environment[$n] = [Environment]::GetEnvironmentVariable($n) }
+$claudeDir = Split-Path (Get-Command claude).Source
+$minPath = @($claudeDir, (Split-Path (Get-Command node -ErrorAction SilentlyContinue).Source -ErrorAction SilentlyContinue), "$env:SystemRoot\System32", $env:SystemRoot) | Where-Object { $_ } | Select-Object -Unique
+$psi.Environment["PATH"] = $minPath -join ";"
+foreach ($n in "SystemRoot","windir","USERPROFILE","TEMP","TMP","LOCALAPPDATA","APPDATA","ComSpec","PATHEXT","CLAUDE_CONFIG_DIR","CLAUDE_CODE_OAUTH_TOKEN") { $psi.Environment[$n] = [Environment]::GetEnvironmentVariable($n) }
 $psi.Environment["CLAUDE_CODE_MAX_RETRIES"] = "0"
 $p = [System.Diagnostics.Process]::Start($psi)
 $p.StandardInput.Write("Responde solo con la palabra OK."); $p.StandardInput.Close()
 $p.StandardOutput.ReadToEnd() | Set-Content env-exact.json; $p.WaitForExit(); "exit=$($p.ExitCode)"
 ```
 
-Si falla, quitar variables de la lista una por una no es necesario: agregar la que falte según el error y registrar la lista final, que pasa a ser la de PLAN-002 §11.2. Si `claude` resulta ser un script `.cmd` o `.ps1`, lanzar el ejecutable de Node que indique `Get-Command`, con el script como primer argumento.
+El `PATH` no se copia de la sesión: se arma con la misma lista mínima que usará el adaptador (carpeta de `claude`, carpeta de `node` si el CLI la necesita, `System32` y `SystemRoot`). Si falla, agregar solo la variable o la carpeta que indique el error y repetir. La lista final de variables y de carpetas del `PATH` pasa a ser la de PLAN-002 §11.2. Si `claude` resulta ser un script `.cmd` o `.ps1`, lanzar el ejecutable de Node que indique `Get-Command`, con el script como primer argumento.
 
 ### 7. Limpieza
 
@@ -191,7 +194,7 @@ Remove-Item Env:CLAUDE_CODE_OAUTH_TOKEN, Env:CLAUDE_CODE_MAX_RETRIES
 | 6 | `retry-on.jsonl` y `retry-off.jsonl` | Con 2: aparecen eventos `system/api_retry`. Con 0: ninguno. Si el control positivo no muestra reintentos, la prueba no es concluyente. Si aparecen con 0, la variable no basta. En los dos casos se usa el respaldo de PLAN-002 §11.2 | |
 | 7 | Hooks y MCP | No se ejecutó ninguno: `CLAUDE_CONFIG_DIR` nuevo y directorio vacío | |
 | 7b | Memoria heredada (paso 4b) | Registrar si `canary-on.json` contiene `CANARIO-7319`. `canary-off.json` no debe contenerlo | |
-| 7c | Entorno exacto (paso 6b) | `env-exact.json` con `is_error=false` y «OK». Registrar la lista final de variables | |
+| 7c | Entorno exacto (paso 6b) | `env-exact.json` con `is_error=false` y «OK». Registrar la lista final de variables y las carpetas exactas del `PATH` mínimo | |
 | 8 | Créditos de uso adicional | Apagados, con captura de Settings › Usage | |
 | 9 | Cuota | Solo si ocurre de forma natural: guardar el JSON del error. Si no ocurre, se cubre con un accesorio en B03 | |
 
