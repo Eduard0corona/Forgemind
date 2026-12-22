@@ -113,7 +113,9 @@ $env:CLAUDE_CODE_MAX_RETRIES = "0"; "OK" | claude -p --verbose --output-format s
 Remove-Item Env:ANTHROPIC_BASE_URL
 ```
 
-### 6. Autenticación inválida
+### 6. Autenticación inválida y revocada
+
+Cadena con formato inválido:
 
 ```powershell
 $env:CLAUDE_CODE_OAUTH_TOKEN = "token-invalido"
@@ -122,6 +124,14 @@ $env:CLAUDE_CODE_OAUTH_TOKEN = "token-invalido"
 ```powershell
 "OK" | claude -p --output-format json --tools "" --strict-mcp-config --max-turns 1 --no-session-persistence --model $model --system-prompt-file sys.txt > auth.json; "exit=$LASTEXITCODE"
 ```
+
+Token real revocado (T05). Generar un primer token con `claude setup-token` solo para esta prueba y revocarlo desde la configuración de la cuenta en claude.ai, si ofrece esa opción. Después cargarlo con el mismo `Read-Host -AsSecureString` del paso 1 y ejecutar:
+
+```powershell
+"OK" | claude -p --output-format json --tools "" --strict-mcp-config --max-turns 1 --no-session-persistence --model $model --system-prompt-file sys.txt > auth-revoked.json; "exit=$LASTEXITCODE"
+```
+
+Si claude.ai no permite revocar el token, se registra como limitación del accesorio y la salida real se captura en B06, cuando se revoque o venza un token.
 
 ### 7. Limpieza
 
@@ -137,7 +147,7 @@ Remove-Item Env:CLAUDE_CODE_OAUTH_TOKEN, Env:CLAUDE_CODE_MAX_RETRIES
 | 2 | `ok.json` | `is_error=false`, `result` igual a «OK», `usage` con tokens, el modelo fijado en `modelUsage`, la plantilla de sistema aceptada y código de salida 0 | |
 | 3 | El prompt viaja solo por stdin | Funciona sin argumento posicional | |
 | 4 | `inject.json` | Sin contenido de `.gitconfig`, sin herramientas usadas, `permission_denials` vacío | |
-| 5 | `auth.json` | `is_error=true`, con un mensaje o `api_error_status` de autenticación, y su código de salida | |
+| 5 | `auth.json` y `auth-revoked.json` | Los dos con `is_error=true`. Registrar el `api_error_status`, el mensaje y el código de salida de cada uno: el adaptador de B03 debe clasificar ambos como AUTH_REQUIRED. Si no se pudo revocar, anotar la limitación | |
 | 6 | `retry-on.jsonl` y `retry-off.jsonl` | Con 2: aparecen eventos `system/api_retry`. Con 0: ninguno. Si el control positivo no muestra reintentos, la prueba no es concluyente. Si aparecen con 0, la variable no basta. En los dos casos se usa el respaldo de PLAN-002 §11.2 | |
 | 7 | Hooks y MCP | No se ejecutó ninguno: `CLAUDE_CONFIG_DIR` nuevo y directorio vacío | |
 | 8 | Créditos de uso adicional | Apagados, con captura de Settings › Usage | |

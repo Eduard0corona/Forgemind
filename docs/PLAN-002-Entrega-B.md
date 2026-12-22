@@ -270,6 +270,7 @@ stateDiagram-v2
   RETRY_PENDING --> RUNNING
   BLOCKED --> QUEUED: decisión «reanudar» (QUOTA, AUTH_REQUIRED, BUDGET diario)
   BLOCKED --> QUEUED: decisión «repetir aceptando posible doble consumo» (OUTCOME_UNKNOWN)
+  BLOCKED --> VALIDATING: decisión «aceptar la respuesta recibida» (OUTCOME_UNKNOWN con respuesta guardada)
   BLOCKED --> CANCELLED: decisión «cancelar»
   QUEUED --> CANCELLED: decisión «cancelar»
   COMPLETED --> [*]
@@ -333,7 +334,7 @@ public sealed record ProviderUsage(long? InputTokens, long? OutputTokens, decima
   - `CLAUDE_CODE_OAUTH_TOKEN` en el modo (a), o `ANTHROPIC_API_KEY` en el modo (b).
   - Nunca los dos.
   - `CLAUDE_CODE_MAX_RETRIES=0`: el CLI no reenvía por su cuenta. Los reintentos de la red los decide ForgeMind según R3. Tampoco se define `CLAUDE_CODE_RETRY_WATCHDOG`.
-- **Respaldo si no se pueden desactivar los reintentos.** Si B01 muestra que la versión fijada ignora `CLAUDE_CODE_MAX_RETRIES=0`, el adaptador usa `--output-format stream-json`. Cualquier evento `system/api_retry` cuya categoría no sea `rate_limit` o de autenticación (incluido `overloaded`, por R3) clasifica el intento como `OUTCOME_UNKNOWN`, aunque el resultado final sea un éxito. El documento se conserva, pero la ejecución queda bloqueada y la decisión se registra.
+- **Respaldo si no se pueden desactivar los reintentos.** Si B01 muestra que la versión fijada ignora `CLAUDE_CODE_MAX_RETRIES=0`, el adaptador usa `--output-format stream-json`. Cualquier evento `system/api_retry` cuya categoría no sea `rate_limit` o de autenticación (incluido `overloaded`, por R3) clasifica el intento como `OUTCOME_UNKNOWN`, aunque el resultado final sea un éxito. En ese caso la respuesta se guarda en el intento y la ejecución queda en BLOCKED/OUTCOME_UNKNOWN con la decisión «aceptar la respuesta recibida» disponible (§11.3). El posible doble consumo ya ocurrió dentro del CLI. Aceptar no envía nada más: valida la respuesta guardada y deja la decisión registrada.
 - **Timeout duro.** Al vencer se mata el árbol de procesos. En Windows se usa un Job Object con `KILL_ON_JOB_CLOSE` para que una caída del Worker no deje procesos huérfanos.
 - **Versión del CLI.** Se fija y se registra por intento.
 
@@ -343,7 +344,7 @@ public sealed record ProviderUsage(long? InputTokens, long? OutputTokens, decima
 |---|---|
 | `POST /api/ideas/{ideaId}/analyses` | Sin cambios de forma. `provider` admite `Mock` y los proveedores habilitados por configuración. Con cualquier otro valor, 400. Los límites se fijan en la entrada de la cola al aceptar (como AC-017) |
 | `GET /api/executions/{id}` | Agrega `reason` (QUOTA, OUTCOME_UNKNOWN, AUTH_REQUIRED o BUDGET), `retryAfter`, `allowedDecisions[]` y el uso agregado observable |
-| `POST /api/executions/{id}/decisions` | `Idempotency-Key`. Cuerpo: `{ action: "resume" \| "retry-accepting-duplicate" \| "cancel", expectedReason, acknowledgeDuplicate }`. Responde 200 con el nuevo estado. Responde 409 si el estado o el motivo ya cambiaron. Responde 400 si la acción no es válida para el motivo, si es `retry-accepting-duplicate` sin `acknowledgeDuplicate=true`, o si esa ejecución ya usó su única repetición. Responde 404 si la ejecución es de otro propietario. Una decisión idéntica con la misma clave devuelve el mismo resultado |
+| `POST /api/executions/{id}/decisions` | `Idempotency-Key`. Cuerpo: `{ action: "resume" \| "retry-accepting-duplicate" \| "accept-received-response" \| "cancel", expectedReason, acknowledgeDuplicate }`. Responde 200 con el nuevo estado. Responde 409 si el estado o el motivo ya cambiaron. Responde 400 si la acción no es válida para el motivo, si es `retry-accepting-duplicate` sin `acknowledgeDuplicate=true`, o si esa ejecución ya usó su única repetición. `accept-received-response` solo se admite con OUTCOME_UNKNOWN y una respuesta guardada en el último intento. Pasa a VALIDATING sin enviar nada. Responde 404 si la ejecución es de otro propietario. Una decisión idéntica con la misma clave devuelve el mismo resultado |
 
 ## 12. Cambios de persistencia
 
@@ -433,6 +434,7 @@ Estas restricciones aplican al producto. Las herramientas que use el desarrollad
 | Dos Workers | Un único DISPATCHED. El presupuesto no se excede | Carrera con dos runners y `ProviderBudgets` con límite 1 |
 | La cuota no consume la corrección | El rechazo de cuota no cuenta. Después de reanudar, el envío inválido tiene derecho a su corrección. La segunda estructura inválida termina en FAILED por validación, como en A | CLI falso: cuota, éxito inválido, éxito inválido. Tres invocaciones. Motivo de FAILED igual al error de validación. `allowedDecisions[]` vacío |
 | Repetición acotada | `retry-accepting-duplicate` se admite una sola vez por ejecución. Si el envío repetido vuelve a quedar incierto, solo quedan «cancelar» o importar el resultado con A07 | CLI falso: éxito inválido, corrección con caída, decisión `retry-accepting-duplicate` y otra caída. Tres invocaciones, BLOCKED/OUTCOME_UNKNOWN y `allowedDecisions[]` igual a `[cancel]`. Una segunda decisión de repetir devuelve 400 |
+| Éxito después de un reintento interno (respaldo) | BLOCKED/OUTCOME_UNKNOWN con la respuesta guardada. «Aceptar la respuesta recibida» la valida y publica sin otro envío | CLI falso con `stream-json` que emite `api_retry` (`overloaded`) y luego un éxito válido. Una invocación. Después de la decisión: COMPLETED y la decisión registrada |
 | Guarda de límite por ejecución | Con las transiciones de §10, ninguna secuencia normal llega a reclamar con el límite agotado: la segunda estructura inválida termina en FAILED por validación, y un envío incierto termina en BLOCKED. La comprobación al reclamar queda como guarda defensiva y registra FAILED/ATTEMPTS_EXHAUSTED sin enviar | Sembrar una ejecución RETRY_PENDING con `DispatchCount` igual al límite y reclamarla. Cero invocaciones y FAILED/ATTEMPTS_EXHAUSTED |
 | Solicitud inválida (400) | FAILED/INVALID_REQUEST, sin reintento, con una sola reserva diaria consumida | CLI falso que responde 400 siempre. Una invocación y `Used` igual a 1 |
 | Fallo de persistencia del artefacto | Se revierte la transacción de COMPLETED y se reanuda desde VALIDATING (ya existe) | Prueba existente |
