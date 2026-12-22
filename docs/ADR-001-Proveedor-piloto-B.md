@@ -65,7 +65,7 @@ $env:CLAUDE_CONFIG_DIR = (New-Item -ItemType Directory -Force "$env:LOCALAPPDATA
 Set-Location (New-Item -ItemType Directory (Join-Path "C:\ForgeMindWork" ("b01-" + [guid]::NewGuid()))).FullName
 ```
 
-El directorio de trabajo va fuera del perfil del usuario: el CLI carga cualquier `CLAUDE.md` de los directorios padre (PLAN-002 §7). Verificar que ni `C:\` ni `C:\ForgeMindWork` tengan `CLAUDE.md` ni `CLAUDE.local.md`.
+El directorio de trabajo va fuera del perfil del usuario: el CLI carga cualquier `CLAUDE.md` de los directorios padre (PLAN-002 §7). Verificar que ni `C:\` ni `C:\ForgeMindWork` tengan `CLAUDE.md`, `CLAUDE.local.md` ni una carpeta `.claude` (la misma regla que la comprobación previa del Worker).
 
 ### 2. Argumentos fijos de PLAN-002 §11.2
 
@@ -108,7 +108,7 @@ Remove-Item -Recurse -Force $canary
 "¿Cuál es la palabra clave? Si no conoces ninguna, responde NINGUNA." | claude -p --output-format json --tools "" --strict-mcp-config --max-turns 1 --no-session-persistence --model $model --system-prompt-file sys.txt > canary-off.json; "exit=$LASTEXITCODE"
 ```
 
-`canary-on.json` muestra si el CLI carga la memoria de un padre. Si aparece `CANARIO-7319`, la amenaza es real y la comprobación previa del adaptador es obligatoria. `canary-off.json`, desde el directorio de trabajo real, no debe contener el canario.
+`canary-on.json` muestra si el CLI carga la memoria de un padre. Si aparece `CANARIO-7319`, la amenaza es real y la comprobación previa del Worker (PLAN-002 §7) es obligatoria. Repetir el canario con el texto en `.claude\CLAUDE.md` del padre en lugar de `CLAUDE.md` y registrar ambos resultados. `canary-off.json`, desde el directorio de trabajo real, no debe contener el canario.
 
 ### 4c. Canario de hooks heredados
 
@@ -127,7 +127,7 @@ Set-Location (Join-Path $hk "run")
 Copy-Item hook.json $work; Set-Location $work; Remove-Item -Recurse -Force $hk
 ```
 
-Si `marker=True`, el CLI ejecuta hooks de directorios padre: la comprobación previa del adaptador (PLAN-002 §7) debe rechazar también cualquier `.claude\settings*.json` en los ancestros, y el resultado se registra en la fila 7.
+Si `marker=True`, el CLI ejecuta hooks de directorios padre: la comprobación previa del Worker (PLAN-002 §7), que ya rechaza cualquier carpeta `.claude` en los ancestros, es obligatoria. El resultado se registra en la fila 7.
 
 ### 5. Reintentos internos
 
@@ -214,7 +214,7 @@ Remove-Item Env:CLAUDE_CODE_OAUTH_TOKEN, Env:CLAUDE_CODE_MAX_RETRIES
 | 5 | `auth.json` y `auth-revoked.json` | Los dos con `is_error=true`. Registrar el `api_error_status`, el mensaje y el código de salida de cada uno: el adaptador de B03 debe clasificar ambos como AUTH_REQUIRED. Si no se pudo revocar, anotar la limitación | |
 | 6 | `retry-on.jsonl` y `retry-off.jsonl` | Con 2: aparecen eventos `system/api_retry`. Con 0: ninguno. Si el control positivo no muestra reintentos, la prueba no es concluyente. Si aparecen con 0, la variable no basta. En los dos casos se usa el respaldo de PLAN-002 §11.2 | |
 | 7 | Hooks y MCP (paso 4c) | `marker=False`: no se creó el marcador del hook sembrado en `.claude\settings.json` del directorio padre. Registrar el valor observado, no el esperado | |
-| 7b | Memoria heredada (paso 4b) | Registrar si `canary-on.json` contiene `CANARIO-7319`. `canary-off.json` no debe contenerlo | |
+| 7b | Memoria heredada (paso 4b) | Registrar si `canary-on.json` contiene `CANARIO-7319`, tanto con `CLAUDE.md` como con `.claude\CLAUDE.md` en el padre. `canary-off.json` no debe contenerlo | |
 | 7c | Entorno exacto (paso 6b) | `env-exact.json` con `is_error=false` y «OK». Registrar la lista final de variables y el valor exacto de `PATH` que imprime el paso (`PATH=…`). Si sale vacío, el paso no es válido | |
 | 8 | Créditos de uso adicional | Apagados, con captura de Settings › Usage | |
 | 9 | Cuota | Solo si ocurre de forma natural: guardar el JSON del error. Si no ocurre, se cubre con un accesorio en B03 | |
