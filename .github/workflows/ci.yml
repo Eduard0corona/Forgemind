@@ -40,6 +40,7 @@ jobs:
         # que la instancia responde, se recrea si no, y se falla rápido si tampoco así arranca.
         run: |
           $ErrorActionPreference = 'Continue'
+          if (-not (Get-Command sqlcmd -ErrorAction SilentlyContinue)) { Write-Error 'sqlcmd no está en el PATH: no se puede comprobar LocalDB.'; exit 1 }
           for ($i = 1; $i -le 3; $i++) {
             sqllocaldb start MSSQLLocalDB
             sqlcmd -S '(localdb)\MSSQLLocalDB' -E -b -l 60 -Q 'SET NOCOUNT ON; SELECT 1' | Out-Null
