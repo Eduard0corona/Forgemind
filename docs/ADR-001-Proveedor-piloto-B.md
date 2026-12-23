@@ -1,6 +1,6 @@
 # ADR-001 · Proveedor y modo de facturación del piloto B
 
-- **Estado:** ACEPTADA por el propietario el 21 de diciembre de 2026 (Q1 de [[PLAN-002-Entrega-B]]). La verificación técnica de B01 sigue **PENDIENTE**.
+- **Estado:** ACEPTADA por el propietario el 21 de diciembre de 2026 (Q1 de [[PLAN-002-Entrega-B]]). La verificación técnica de B01 dio **GO_WITH_CONDITIONS** el 23 de diciembre de 2026 (ver «Resultado de B01»).
 - **Contexto:** PLAN-002 §6 y §8.
 - **Revisión:** 22 de diciembre de 2026, con la contrarrevisión de Codex y Claude (B-CR-001 a B-CR-014) y la segunda revisión de Codex (B-CR-015 a B-CR-020). Cambia las citas, agrega condiciones y sustituye el procedimiento de B01. La decisión no cambia.
 
@@ -34,7 +34,7 @@ El CLI identifica el uso no interactivo ante el proveedor. ForgeMind no altera n
 2. **Cada análisis lo lanza Eduardo a mano.** Sin ejecución nocturna ni programada.
 3. **Créditos de uso adicional y recarga automática apagados en claude.ai** (Settings › Usage). Se verifica en B01 con una captura.
 4. **El proceso del CLI nunca recibe `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `apiKeyHelper`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY`, `ANTHROPIC_BASE_URL` ni variables de proxy.** Sin cambio automático a la API. El equipo no tiene configuración administrada de Claude Code (B-CR-004).
-5. **Cero herramientas, cero MCP, un turno**, directorio de trabajo vacío, `CLAUDE_CONFIG_DIR` dedicado y las variables de supresión de reenvíos y de aislamiento de PLAN-002 §11.2. `CLAUDE_CODE_MAX_RETRIES=0` **no basta**: en el CLI 2.1.355 hay dos reenvíos internos que no controla (B-CR-001).
+5. **Cero herramientas, cero MCP, un turno**, directorio de trabajo vacío, `CLAUDE_CONFIG_DIR` dedicado y las variables de supresión de reenvíos y de aislamiento de PLAN-002 §11.2. `CLAUDE_CODE_MAX_RETRIES=0` **no basta**: en el CLI 2.1.355 hay dos reenvíos internos que no controla (B-CR-001). El 401 hace exactamente dos peticiones, ambas rechazadas sin generar; se acepta como excepción y se clasifica como AUTH_REQUIRED (PLAN-002 §11.2, H-B01b-2).
 6. **Antes de cualquier envío real desde ForgeMind, B02 tiene que estar fusionado** (OUTCOME_UNKNOWN sin reenvío automático y concesión por proveedor), **y se cumple la puerta de habilitación** de PLAN-002 CND-6, que se activa en el PR BH, después de fusionar la interfaz de decisiones (B05). El laboratorio manual de este documento es independiente de esa regla.
 7. **El token vive solo en el almacén de credenciales del sistema operativo** de la PC: cifrado con DPAPI para el usuario que ejecuta el Worker (paso 6). Nunca en el repositorio, `appsettings`, la base de datos, los logs ni una variable de entorno de la sesión.
 8. **Versión fijada en una instalación dedicada del CLI** para el Worker, sin autoactualización, que pasó el [banco de reenvíos](evidence/B01/banco-reenvios/README.md). Cambiar de versión o de modelo exige repetir el banco (B-CR-007).
@@ -43,7 +43,7 @@ El CLI identifica el uso no interactivo ante el proveedor. ForgeMind no altera n
 11. **En B, solo datos sintéticos o ideas personales no confidenciales.** La opción de uso de datos para entrenamiento de la cuenta se revisa y se registra en B01 (B-CR-012).
 12. **Revisar los términos de nuevo** antes de cualquier ejecución desatendida, de acceso de terceros o con datos laborales.
 
-## Verificación B01 (pendiente, la ejecuta Eduardo)
+## Verificación B01 (GO_WITH_CONDITIONS el 23 de diciembre de 2026; la ejecuta Eduardo)
 
 Tiene dos partes:
 
@@ -250,6 +250,8 @@ $acl = Get-Acl $dir; $acl.SetAccessRuleProtection($true, $false)
 $acl.Access | ForEach-Object { $acl.RemoveAccessRule($_) | Out-Null }
 $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.WindowsIdentity]::GetCurrent().Name, "FullControl", "ContainerInherit,ObjectInherit", "None", "Allow"))
 Set-Acl $dir $acl
+# La carpeta debe quedar protegida antes de guardar nada en ella (H-B01b-3).
+if (-not (Get-Acl $dir).AreAccessRulesProtected) { throw "La carpeta $dir no quedó protegida: no se guarda el token. Repite este paso." }
 $tokenFile = Join-Path $dir "claude-token.dpapi"
 $token | ConvertFrom-SecureString | Set-Content -NoNewline $tokenFile
 # Comprobación sin mostrar el valor: se puede descifrar y tiene la misma longitud.
@@ -257,7 +259,7 @@ $token | ConvertFrom-SecureString | Set-Content -NoNewline $tokenFile
 Remove-Variable token, revoked -ErrorAction SilentlyContinue
 ```
 
-Registrar la ruta y `guardado=True`, nunca el contenido del archivo. Registrar también la **fecha de emisión** y la **fecha de caducidad** del token (PLAN-002 §14, modo a: dura un año y la interfaz avisa antes de que venza): la que muestre `claude setup-token` o la configuración de la cuenta en claude.ai; si ninguna la muestra, la de emisión más un año, marcada como estimada. El archivo solo sirve en ese equipo y con ese usuario; copiarlo a otro lado no lo descifra. Si el token se reemplaza, se sobrescribe este archivo, se revoca el anterior y se actualizan las dos fechas. Si `guardado=False`, no se continúa: se revoca el token y se repite el paso 1.
+Registrar la ruta y `guardado=True`, nunca el contenido del archivo. Registrar también la **fecha de emisión** y la **fecha de caducidad** del token (PLAN-002 §14, modo a: dura un año y la interfaz avisa antes de que venza): la que muestre `claude setup-token` o la configuración de la cuenta en claude.ai; si ninguna la muestra, la de emisión más un año, marcada como estimada. El archivo solo sirve en ese equipo y con ese usuario; copiarlo a otro lado no lo descifra. Si el token se reemplaza, se sobrescribe este archivo, se revoca el anterior y se actualizan las dos fechas. Si `guardado=False`, no se continúa: se revoca el token y se repite el paso 1. Si la carpeta no quedó protegida, el paso se detiene antes de escribir el token: en B01b, la primera aplicación de permisos dejó la carpeta heredando los de `AppData\Local` sin que se encontrara la causa, y al repetirla quedó protegida (H-B01b-3).
 
 ## Qué registrar
 
@@ -278,4 +280,11 @@ Registrar la ruta y `guardado=True`, nunca el contenido del archivo. Registrar t
 | 9 | Cuota | Solo si ocurre de forma natural: guardar el JSON del error. Si no ocurre, se cubre con un accesorio en B03 | No ocurrió: límite semanal `allowed`, `isUsingOverage=false`, `overageStatus=rejected`. Se cubre en B03 |
 | 10 | Token guardado (paso 6) | Ruta del archivo, `guardado=True`, fecha de emisión y fecha de caducidad (indicar si es estimada); nunca su contenido | `%LOCALAPPDATA%\ForgeMind\claude-token.dpapi`, `guardado=True`. Emisión **estimada** 22-ago-2026 (token existente, generado tres o cuatro meses antes; se toma el extremo más antiguo) y caducidad **estimada** 22-ago-2027. Permisos de la carpeta corregidos el 22-dic-2026 (H-B01b-3) |
 
-**Resultado de B01:** GO / GO_WITH_CONDITIONS / NO_GO. Pendiente de la decisión del propietario: todas las filas están registradas. Hallazgos de B01b en [su evidencia](evidence/B01/b01b-2.1.355-windows/).
+**Resultado de B01: GO_WITH_CONDITIONS**, decidido por el propietario el 23 de diciembre de 2026, con el CLI 2.1.355 y `claude-sonnet-5-6` en Windows. Todas las filas cumplen: B01a (banco PASA, también con el escenario `e401`) y B01b (éxito, inyección, memoria y hooks heredados bloqueados, entorno exacto, token guardado con DPAPI). Hallazgos y desviaciones en [la evidencia de B01b](evidence/B01/b01b-2.1.355-windows/). Condiciones:
+
+1. **Versión y modelo fijos:** CLI 2.1.355 con `claude-sonnet-5-6` (condición 8). Cambiar cualquiera de los dos exige repetir el banco.
+2. **Excepción del 401** (condición 5 y PLAN-002 §11.2): exactamente dos peticiones, clasificadas como AUTH_REQUIRED; el banco lo verifica con `e401`.
+3. **Datos** (condición 11, CND-7): la opción de uso de datos para entrenamiento está activada, así que en B solo se envían datos sintéticos o ideas personales no confidenciales. Apagarla es decisión del propietario.
+4. **Paso 6 endurecido:** se detiene si la carpeta del token no quedó protegida (H-B01b-3).
+
+Esto no habilita envíos reales desde ForgeMind: siguen haciendo falta B02 y la puerta de CND-6 (condición 6).
