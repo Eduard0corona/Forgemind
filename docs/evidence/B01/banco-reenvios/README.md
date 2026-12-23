@@ -20,6 +20,7 @@ pwsh -File Invoke-BancoReenvios.ps1 -Claude G:\ForgeMindWork\cli\<versión>\node
 |---|---|
 | `ok` | Respuesta válida |
 | `reset` | Lee la solicitud y corta la conexión |
+| `e401` | Responde 401 `authentication_error` |
 | `e429`, `e500`, `e529` | Responde ese código |
 | `midstream` | 200 y corta el stream a mitad |
 | `overload_stream` | 200 y un evento `overloaded_error` dentro del stream |
@@ -28,7 +29,7 @@ pwsh -File Invoke-BancoReenvios.ps1 -Claude G:\ForgeMindWork\cli\<versión>\node
 
 Criterio por escenario (B-CR-015 y B-CR-016):
 
-- exactamente una petición de inferencia (`POST /v1/messages`). `count_tokens` y otras rutas se registran en la columna `Auxiliares` y no cuentan;
+- exactamente una petición de inferencia (`POST /v1/messages`), salvo `e401`: exactamente dos (excepción del 401 de PLAN-002 §11.2, H-B01b-2). `count_tokens` y otras rutas se registran en la columna `Auxiliares` y no cuentan;
 - ninguna salida del equipo;
 - la terminación esperada: `ok` termina solo con código 0 y un evento `result` con `is_error=false` y «OK»; los escenarios de error terminan solos con un evento `result` con `is_error=true`; `stall` lo termina el timeout duro. `is_error` es obligatorio y booleano: si falta, el escenario falla. Un CLI colgado falla aunque haya enviado una sola vez, porque podría reenviar después de que el banco lo mata.
 
@@ -61,7 +62,11 @@ Windows 10.0.26300, CLI 2.1.355 instalado con npm en una carpeta propia, modelo 
 | Salidas al proxy, en todos los escenarios | 0 | 0 |
 | Veredicto | **PASA** | **FALLA** |
 
-Coincide con el resultado de Linux. Los JSON se reescribieron con sangría desde los `resumen.json` originales, sin cambiar valores; no contienen rutas, usuario ni credenciales.
+Coincide con el resultado de Linux.
+
+El 23 de diciembre de 2026 se agregó el escenario `e401` (H-B01b-2) y se repitió el banco con la configuración del adaptador: **PASA**, con `e401` en 2 peticiones (dos `api_retry`, `is_error=true`, 0 salidas) y el resto de los escenarios y los controles igual que en la tabla. Resumen: [`adaptador-e401.json`](resultados-2.1.355-windows/adaptador-e401.json). La prueba negativa no se repitió: el 401 no depende de las dos variables que omite.
+
+Los JSON se reescribieron con sangría desde los `resumen.json` originales, sin cambiar valores; no contienen rutas, usuario ni credenciales.
 
 ## Resultado de referencia en Linux
 
