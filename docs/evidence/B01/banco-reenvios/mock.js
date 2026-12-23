@@ -30,6 +30,7 @@ http.createServer((req, res) => {
     }
     switch (scenario) {
       case 'reset': return req.socket.destroy();                       // solicitud recibida, conexión cortada
+      case 'e401': res.writeHead(401, { 'content-type': 'application/json' }); return res.end(errorBody('authentication_error', 'Invalid bearer token'));
       case 'e429': res.writeHead(429, { 'content-type': 'application/json', 'retry-after': '1' }); return res.end(errorBody('rate_limit_error', 'banco'));
       case 'e500': res.writeHead(500, { 'content-type': 'application/json' }); return res.end(errorBody('api_error', 'banco'));
       case 'e529': res.writeHead(529, { 'content-type': 'application/json' }); return res.end(errorBody('overloaded_error', 'banco'));
