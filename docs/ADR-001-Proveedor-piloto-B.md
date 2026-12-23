@@ -252,13 +252,17 @@ $acl = [Security.AccessControl.DirectorySecurity]::new()
 $acl.SetAccessRuleProtection($true, $false)
 $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.WindowsIdentity]::GetCurrent().Name, "FullControl", "ContainerInherit,ObjectInherit", "None", "Allow"))
 [IO.FileSystemAclExtensions]::SetAccessControl([IO.DirectoryInfo]::new($dir), $acl)
-# La carpeta debe quedar protegida antes de guardar nada en ella (H-B01b-3).
-if (-not (Get-Acl $dir).AreAccessRulesProtected) { throw "La carpeta $dir no quedó protegida: no se guarda el token. Repite este paso." }
+# La carpeta debe quedar protegida antes de guardar nada en ella (H-B01b-3). La escritura va dentro
+# del else para que no ocurra aunque el bloque se pegue línea por línea en la consola.
 $tokenFile = Join-Path $dir "claude-token.dpapi"
-$token | ConvertFrom-SecureString | Set-Content -NoNewline $tokenFile
-# Comprobación sin mostrar el valor: se puede descifrar y tiene la misma longitud.
-"guardado=" + ((Get-Content $tokenFile | ConvertTo-SecureString).Length -eq $token.Length)
-Remove-Variable token, revoked -ErrorAction SilentlyContinue
+if (-not (Get-Acl $dir).AreAccessRulesProtected) {
+    Write-Error "La carpeta $dir no quedó protegida: no se guarda el token. Repite este paso."
+} else {
+    $token | ConvertFrom-SecureString | Set-Content -NoNewline $tokenFile
+    # Comprobación sin mostrar el valor: se puede descifrar y tiene la misma longitud.
+    "guardado=" + ((Get-Content $tokenFile | ConvertTo-SecureString).Length -eq $token.Length)
+    Remove-Variable token, revoked -ErrorAction SilentlyContinue
+}
 ```
 
 Registrar la ruta y `guardado=True`, nunca el contenido del archivo. Registrar también la **fecha de emisión** y la **fecha de caducidad** del token (PLAN-002 §14, modo a: dura un año y la interfaz avisa antes de que venza): la que muestre `claude setup-token` o la configuración de la cuenta en claude.ai; si ninguna la muestra, la de emisión más un año, marcada como estimada. El archivo solo sirve en ese equipo y con ese usuario; copiarlo a otro lado no lo descifra. Si el token se reemplaza, se sobrescribe este archivo, se revoca el anterior y se actualizan las dos fechas. Si `guardado=False`, no se continúa: se revoca el token y se repite el paso 1. Si la carpeta no quedó protegida, el paso se detiene antes de escribir el token: en B01b, la primera aplicación de permisos dejó la carpeta heredando los de `AppData\Local` sin que se encontrara la causa, y al repetirla quedó protegida (H-B01b-3).
