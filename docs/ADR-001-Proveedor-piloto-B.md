@@ -246,10 +246,12 @@ Primero se guarda el token definitivo y después se borra de la sesión. Se guar
 ```powershell
 $dir = Join-Path $env:LOCALAPPDATA "ForgeMind"
 New-Item -ItemType Directory -Force $dir | Out-Null
-$acl = Get-Acl $dir; $acl.SetAccessRuleProtection($true, $false)
-$acl.Access | ForEach-Object { $acl.RemoveAccessRule($_) | Out-Null }
+# Descriptor nuevo con solo la DACL: Get-Acl + Set-Acl intenta escribir también la SACL y falla
+# con SeSecurityPrivilege si la carpeta ya estaba protegida (H-B01b-4).
+$acl = [Security.AccessControl.DirectorySecurity]::new()
+$acl.SetAccessRuleProtection($true, $false)
 $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.WindowsIdentity]::GetCurrent().Name, "FullControl", "ContainerInherit,ObjectInherit", "None", "Allow"))
-Set-Acl $dir $acl
+[IO.FileSystemAclExtensions]::SetAccessControl([IO.DirectoryInfo]::new($dir), $acl)
 # La carpeta debe quedar protegida antes de guardar nada en ella (H-B01b-3).
 if (-not (Get-Acl $dir).AreAccessRulesProtected) { throw "La carpeta $dir no quedó protegida: no se guarda el token. Repite este paso." }
 $tokenFile = Join-Path $dir "claude-token.dpapi"
