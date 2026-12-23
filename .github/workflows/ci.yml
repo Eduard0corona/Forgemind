@@ -35,7 +35,23 @@ jobs:
           dotnet-version: 10.0.x
       - name: Start SQL Server LocalDB
         if: matrix.localdb == '1'
-        run: sqllocaldb start MSSQLLocalDB
+        # A veces el runner devuelve «Cannot create an automatic instance» y sqllocaldb sale sin error;
+        # entonces cada prueba espera el timeout de conexión y el job agota sus 10 minutos. Se comprueba
+        # que la instancia responde, se recrea si no, y se falla rápido si tampoco así arranca.
+        run: |
+          $ErrorActionPreference = 'Continue'
+          for ($i = 1; $i -le 3; $i++) {
+            sqllocaldb start MSSQLLocalDB
+            sqlcmd -S '(localdb)\MSSQLLocalDB' -E -b -l 60 -Q 'SET NOCOUNT ON; SELECT 1' | Out-Null
+            if ($LASTEXITCODE -eq 0) { sqllocaldb info MSSQLLocalDB; exit 0 }
+            Write-Warning "LocalDB no respondió en el intento $i; se recrea la instancia."
+            sqllocaldb stop MSSQLLocalDB -k
+            sqllocaldb delete MSSQLLocalDB
+            sqllocaldb create MSSQLLocalDB
+            Start-Sleep -Seconds 5
+          }
+          Write-Error 'LocalDB no arrancó después de 3 intentos.'
+          exit 1
       - run: dotnet restore ForgeMind.slnx
       - run: dotnet build ForgeMind.slnx -c Release --no-restore
       - run: dotnet test ForgeMind.slnx -c Release --no-build --logger "console;verbosity=normal"
