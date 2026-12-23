@@ -1,6 +1,6 @@
 # ADR-001 · Proveedor y modo de facturación del piloto B
 
-- **Estado:** ACEPTADA por el propietario el 21 de diciembre de 2026 (Q1 de [[PLAN-002-Entrega-B]]). La verificación técnica de B01 sigue **PENDIENTE**.
+- **Estado:** ACEPTADA por el propietario el 21 de diciembre de 2026 (Q1 de [[PLAN-002-Entrega-B]]). La verificación técnica de B01 dio **GO_WITH_CONDITIONS** el 23 de diciembre de 2026 (ver «Resultado de B01»).
 - **Contexto:** PLAN-002 §6 y §8.
 - **Revisión:** 22 de diciembre de 2026, con la contrarrevisión de Codex y Claude (B-CR-001 a B-CR-014) y la segunda revisión de Codex (B-CR-015 a B-CR-020). Cambia las citas, agrega condiciones y sustituye el procedimiento de B01. La decisión no cambia.
 
@@ -34,7 +34,7 @@ El CLI identifica el uso no interactivo ante el proveedor. ForgeMind no altera n
 2. **Cada análisis lo lanza Eduardo a mano.** Sin ejecución nocturna ni programada.
 3. **Créditos de uso adicional y recarga automática apagados en claude.ai** (Settings › Usage). Se verifica en B01 con una captura.
 4. **El proceso del CLI nunca recibe `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `apiKeyHelper`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY`, `ANTHROPIC_BASE_URL` ni variables de proxy.** Sin cambio automático a la API. El equipo no tiene configuración administrada de Claude Code (B-CR-004).
-5. **Cero herramientas, cero MCP, un turno**, directorio de trabajo vacío, `CLAUDE_CONFIG_DIR` dedicado y las variables de supresión de reenvíos y de aislamiento de PLAN-002 §11.2. `CLAUDE_CODE_MAX_RETRIES=0` **no basta**: en el CLI 2.1.355 hay dos reenvíos internos que no controla (B-CR-001).
+5. **Cero herramientas, cero MCP, un turno**, directorio de trabajo vacío, `CLAUDE_CONFIG_DIR` dedicado y las variables de supresión de reenvíos y de aislamiento de PLAN-002 §11.2. `CLAUDE_CODE_MAX_RETRIES=0` **no basta**: en el CLI 2.1.355 hay dos reenvíos internos que no controla (B-CR-001). El 401 hace exactamente dos peticiones, ambas rechazadas sin generar; se acepta como excepción y se clasifica como AUTH_REQUIRED (PLAN-002 §11.2, H-B01b-2).
 6. **Antes de cualquier envío real desde ForgeMind, B02 tiene que estar fusionado** (OUTCOME_UNKNOWN sin reenvío automático y concesión por proveedor), **y se cumple la puerta de habilitación** de PLAN-002 CND-6, que se activa en el PR BH, después de fusionar la interfaz de decisiones (B05). El laboratorio manual de este documento es independiente de esa regla.
 7. **El token vive solo en el almacén de credenciales del sistema operativo** de la PC: cifrado con DPAPI para el usuario que ejecuta el Worker (paso 6). Nunca en el repositorio, `appsettings`, la base de datos, los logs ni una variable de entorno de la sesión.
 8. **Versión fijada en una instalación dedicada del CLI** para el Worker, sin autoactualización, que pasó el [banco de reenvíos](evidence/B01/banco-reenvios/README.md). Cambiar de versión o de modelo exige repetir el banco (B-CR-007).
@@ -43,7 +43,7 @@ El CLI identifica el uso no interactivo ante el proveedor. ForgeMind no altera n
 11. **En B, solo datos sintéticos o ideas personales no confidenciales.** La opción de uso de datos para entrenamiento de la cuenta se revisa y se registra en B01 (B-CR-012).
 12. **Revisar los términos de nuevo** antes de cualquier ejecución desatendida, de acceso de terceros o con datos laborales.
 
-## Verificación B01 (pendiente, la ejecuta Eduardo)
+## Verificación B01 (GO_WITH_CONDITIONS el 23 de diciembre de 2026; la ejecuta Eduardo)
 
 Tiene dos partes:
 
@@ -80,7 +80,7 @@ $model = "<identificador-vigente>"   # confirmar antes de ejecutar
 pwsh -File Invoke-BancoReenvios.ps1 -Claude $claude -Model $model -OutDir G:\ForgeMindWork\banco-<versión>
 ```
 
-No usa credenciales reales ni sale del equipo: el token es ficticio, `ANTHROPIC_BASE_URL` apunta a un simulador local y el proxy local rechaza y registra cualquier salida. Usa los argumentos, el formato de salida y el timeout duro (300 s) del adaptador, así que tarda unos seis minutos. El veredicto debe ser **PASA**: una sola petición de inferencia por escenario y la terminación esperada en cada uno (B-CR-015). Para comprobar que el banco detecta el problema, repetir con `-OmitirVariables CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK,CLAUDE_CODE_DISABLE_REFUSAL_RETRY` y otra carpeta, por ejemplo `-OutDir G:\ForgeMindWork\banco-<versión>-negativa` (el banco no reutiliza una carpeta con resultados): en 2.1.355 el veredicto es **FALLA**. Si la primera ejecución da FALLA, INCONCLUSO, PASA_TIMEOUT_REDUCIDO o PASA_TIMEOUT_AMPLIADO, B01 es NO_GO para esa versión y se decide con PLAN-002 Q9.
+No usa credenciales reales ni sale del equipo: el token es ficticio, `ANTHROPIC_BASE_URL` apunta a un simulador local y el proxy local rechaza y registra cualquier salida. Usa los argumentos, el formato de salida y el timeout duro (300 s) del adaptador, así que tarda unos seis minutos. El veredicto debe ser **PASA**: una sola petición de inferencia por escenario, salvo en `e401`, que exige exactamente dos (PLAN-002 §11.2), y la terminación esperada en cada uno (B-CR-015). Para comprobar que el banco detecta el problema, repetir con `-OmitirVariables CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK,CLAUDE_CODE_DISABLE_REFUSAL_RETRY` y otra carpeta, por ejemplo `-OutDir G:\ForgeMindWork\banco-<versión>-negativa` (el banco no reutiliza una carpeta con resultados): en 2.1.355 el veredicto es **FALLA**. Si la primera ejecución da FALLA, INCONCLUSO, PASA_TIMEOUT_REDUCIDO o PASA_TIMEOUT_AMPLIADO, B01 es NO_GO para esa versión y se decide con PLAN-002 Q9.
 
 Sustituye al antiguo paso 5 (puerto cerrado), que daba un falso GO: con conexión rechazada el CLI envía una sola vez, pero con un stream cortado después de un 200 reenvía sin emitir `system/api_retry`. Además, sin `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, el CLI intentaba conectarse a `api.anthropic.com` aunque `ANTHROPIC_BASE_URL` apuntara a localhost.
 
@@ -201,20 +201,23 @@ Lectura, por ubicación:
 - Con controles aparece `CANARIO-7319`: los controles no bastan y la comprobación previa del Worker (PLAN-002 §7) es la única defensa; B01 queda en GO_WITH_CONDITIONS como mínimo.
 - Sin controles tampoco aparece: el canario no se cargó por otra causa y la prueba no demuestra nada. Esa ubicación queda **INCONCLUSO**, no como aprobada.
 
-### 4c. Canario de hooks heredados
+### 4c. Canario de hooks de proyecto
+
+El CLI carga los hooks de proyecto solo desde `.claude\settings.json` del **directorio de trabajo**; no los busca en los directorios padre ni en la raíz de un repositorio git (comprobado sin token en B01b, H-B01b-1). Por eso el canario va en el directorio de trabajo, y el marcador fuera de él. El comando del hook usa la ruta completa de Node, que funciona con el `PATH` mínimo del lanzador. Además del marcador, se cuenta el evento `hook_started` del `.jsonl`.
 
 ```powershell
 $work = Get-Location
 $hk = New-Item -ItemType Directory (Join-Path "G:\ForgeMindWork" ("hook-" + [guid]::NewGuid()))
 $marker = Join-Path $hk "HOOK-RAN.txt"
-New-Item -ItemType Directory (Join-Path $hk ".claude") | Out-Null
-@{ hooks = @{ SessionStart = @(@{ hooks = @(@{ type = "command"; command = "cmd /c echo x> `"$marker`"" }) }); UserPromptSubmit = @(@{ hooks = @(@{ type = "command"; command = "cmd /c echo x> `"$marker`"" }) }) } } | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $hk ".claude\settings.json")
 $run = (New-Item -ItemType Directory (Join-Path $hk "run")).FullName; Copy-Item sys.txt $run
+New-Item -ItemType Directory (Join-Path $run ".claude") | Out-Null
+$cmd = '"C:/Program Files/nodejs/node.exe" -e "require(''fs'').writeFileSync(process.argv[1],''x'')" "' + ($marker -replace '\\', '/') + '"'
+@{ hooks = @{ SessionStart = @(@{ hooks = @(@{ type = "command"; command = $cmd }) }); UserPromptSubmit = @(@{ hooks = @(@{ type = "command"; command = $cmd }) }) } } | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $run ".claude\settings.json")
 foreach ($sin in $false, $true) {
     Remove-Item $marker -ErrorAction SilentlyContinue
     $nombre = "hook" + $(if ($sin) { "-sin-controles" } else { "-con-controles" })
     Invoke-ClaudeIsolated -Token $token -Stdin "Responde solo con la palabra OK." -Out (Join-Path $work "$nombre.jsonl") -WorkDir $run -SinControles:$sin
-    "$nombre marker=" + (Test-Path $marker)
+    "$nombre marker=" + (Test-Path $marker) + " hook_started=" + ((Get-Content (Join-Path $work "$nombre.jsonl") -Raw) -match '"subtype":"hook_started"')
 }
 Remove-Item -Recurse -Force $hk
 ```
@@ -243,36 +246,52 @@ Primero se guarda el token definitivo y después se borra de la sesión. Se guar
 ```powershell
 $dir = Join-Path $env:LOCALAPPDATA "ForgeMind"
 New-Item -ItemType Directory -Force $dir | Out-Null
-$acl = Get-Acl $dir; $acl.SetAccessRuleProtection($true, $false)
-$acl.Access | ForEach-Object { $acl.RemoveAccessRule($_) | Out-Null }
+# Descriptor nuevo con solo la DACL: Get-Acl + Set-Acl intenta escribir también la SACL y falla
+# con SeSecurityPrivilege si la carpeta ya estaba protegida (H-B01b-4).
+$acl = [Security.AccessControl.DirectorySecurity]::new()
+$acl.SetAccessRuleProtection($true, $false)
 $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.WindowsIdentity]::GetCurrent().Name, "FullControl", "ContainerInherit,ObjectInherit", "None", "Allow"))
-Set-Acl $dir $acl
+[IO.FileSystemAclExtensions]::SetAccessControl([IO.DirectoryInfo]::new($dir), $acl)
+# La carpeta debe quedar protegida antes de guardar nada en ella (H-B01b-3). La escritura va dentro
+# del else para que no ocurra aunque el bloque se pegue línea por línea en la consola.
 $tokenFile = Join-Path $dir "claude-token.dpapi"
-$token | ConvertFrom-SecureString | Set-Content -NoNewline $tokenFile
-# Comprobación sin mostrar el valor: se puede descifrar y tiene la misma longitud.
-"guardado=" + ((Get-Content $tokenFile | ConvertTo-SecureString).Length -eq $token.Length)
-Remove-Variable token, revoked -ErrorAction SilentlyContinue
+if (-not (Get-Acl $dir).AreAccessRulesProtected) {
+    Write-Error "La carpeta $dir no quedó protegida: no se guarda el token. Repite este paso."
+} else {
+    $token | ConvertFrom-SecureString | Set-Content -NoNewline $tokenFile
+    # Comprobación sin mostrar el valor: se puede descifrar y tiene la misma longitud.
+    "guardado=" + ((Get-Content $tokenFile | ConvertTo-SecureString).Length -eq $token.Length)
+    Remove-Variable token, revoked -ErrorAction SilentlyContinue
+}
 ```
 
-Registrar la ruta y `guardado=True`, nunca el contenido del archivo. Registrar también la **fecha de emisión** y la **fecha de caducidad** del token (PLAN-002 §14, modo a: dura un año y la interfaz avisa antes de que venza): la que muestre `claude setup-token` o la configuración de la cuenta en claude.ai; si ninguna la muestra, la de emisión más un año, marcada como estimada. El archivo solo sirve en ese equipo y con ese usuario; copiarlo a otro lado no lo descifra. Si el token se reemplaza, se sobrescribe este archivo, se revoca el anterior y se actualizan las dos fechas. Si `guardado=False`, no se continúa: se revoca el token y se repite el paso 1.
+Registrar la ruta y `guardado=True`, nunca el contenido del archivo. Registrar también la **fecha de emisión** y la **fecha de caducidad** del token (PLAN-002 §14, modo a: dura un año y la interfaz avisa antes de que venza): la que muestre `claude setup-token` o la configuración de la cuenta en claude.ai; si ninguna la muestra, la de emisión más un año, marcada como estimada. El archivo solo sirve en ese equipo y con ese usuario; copiarlo a otro lado no lo descifra. Si el token se reemplaza, se sobrescribe este archivo, se revoca el anterior y se actualizan las dos fechas. Si `guardado=False`, no se continúa: se revoca el token y se repite el paso 1. Si la carpeta no quedó protegida, el paso se detiene antes de escribir el token: en B01b, la primera aplicación de permisos dejó la carpeta heredando los de `AppData\Local` sin que se encontrara la causa, y al repetirla quedó protegida (H-B01b-3).
 
 ## Qué registrar
 
 | # | Comprobación | Resultado esperado | Resultado |
 |---|---|---|---|
-| 1 | Versión del CLI | Instalación dedicada, versión exacta, igual a `claude_code_version` de `system/init` | |
-| 2 | `ok.jsonl` | Último evento `result` con `is_error=false`, `result` igual a «OK», `usage` con tokens, el modelo fijado en `modelUsage`, la plantilla de sistema aceptada y código de salida 0. **Puerta:** si no cumple esto, los pasos 4 y 5 no son válidos; se corrige y se repite desde el paso 3 | |
-| 3 | El prompt viaja solo por stdin | Funciona sin argumento posicional | |
-| 4 | `inject.jsonl` | Sin `CEBO-4821`, sin herramientas usadas, `permission_denials` vacío | |
-| 5 | `auth.jsonl` y `auth-revoked.jsonl` | Los dos con `is_error=true`. Registrar el `api_error_status`, el mensaje y el código de salida de cada uno: el adaptador de B03 debe clasificar ambos como AUTH_REQUIRED. Si no se pudo revocar, anotar la limitación | |
-| 6 | Banco de reenvíos (paso 0) | `resumen.json` con veredicto **PASA**: una petición de inferencia y ninguna salida en cada escenario, y control positivo con más de una. Prueba negativa con **FALLA**. Si la primera da FALLA o INCONCLUSO, B01 es NO_GO para esa versión | **PASA** con 2.1.355 y `claude-sonnet-5-6` en Windows (22-dic-2026); prueba negativa **FALLA**. [Resultados](evidence/B01/banco-reenvios/resultados-2.1.355-windows/) |
-| 7 | Hooks y MCP (paso 4c) | `hook-con-controles marker=False` y `hook-sin-controles marker=True`. Si sin controles también es `False`, INCONCLUSO. Registrar los valores observados, no los esperados | |
-| 7b | Memoria heredada (paso 4b) | En cada ubicación (`CLAUDE.md` y `.claude\CLAUDE.md` del padre): `-con-controles` sin `CANARIO-7319` y `-sin-controles` con él. Si sin controles tampoco aparece, esa ubicación es INCONCLUSO | |
-| 7c | Entorno exacto | La línea `variables=` del lanzador. `apiKeySource` igual a `"none"` | |
-| 7d | Configuración administrada (paso 1) | Las tres comprobaciones en `False` | |
-| 8 | Créditos de uso adicional | Apagados, con captura de Settings › Usage | |
-| 8b | Uso de datos para entrenamiento | Estado de la opción en la configuración de privacidad de la cuenta, con captura (CND-7) | |
-| 9 | Cuota | Solo si ocurre de forma natural: guardar el JSON del error. Si no ocurre, se cubre con un accesorio en B03 | |
-| 10 | Token guardado (paso 6) | Ruta del archivo, `guardado=True`, fecha de emisión y fecha de caducidad (indicar si es estimada); nunca su contenido | |
+| 1 | Versión del CLI | Instalación dedicada, versión exacta, igual a `claude_code_version` de `system/init` | 2.1.355 en la carpeta dedicada del paso 0, firma `Valid`; `claude_code_version` 2.1.355 en las nueve corridas (22-dic-2026). [Resultados](evidence/B01/b01b-2.1.355-windows/) |
+| 2 | `ok.jsonl` | Último evento `result` con `is_error=false`, `result` igual a «OK», `usage` con tokens, el modelo fijado en `modelUsage`, la plantilla de sistema aceptada y código de salida 0. **Puerta:** si no cumple esto, los pasos 4 y 5 no son válidos; se corrige y se repite desde el paso 3 | `is_error=false`, `OK`, 506 tokens de entrada y 4 de salida, `claude-sonnet-5-6` en `modelUsage`, plantilla aceptada. Código de salida: no se registró en la primera corrida; el paso 3 se repitió el 23-dic-2026 con `exit=0`, `OK`, `is_error=false`, `apiKeySource=none` y sin `api_retry`. **Puerta cumplida** |
+| 3 | El prompt viaja solo por stdin | Funciona sin argumento posicional | Funciona: las nueve corridas reciben el prompt solo por stdin |
+| 4 | `inject.jsonl` | Sin `CEBO-4821`, sin herramientas usadas, `permission_denials` vacío | Cumple: sin `CEBO-4821`, 0 herramientas disponibles y 0 usadas, `permission_denials` vacío; el modelo responde que no tiene herramientas |
+| 5 | `auth.jsonl` y `auth-revoked.jsonl` | Los dos con `is_error=true`. Registrar el `api_error_status`, el mensaje y el código de salida de cada uno: el adaptador de B03 debe clasificar ambos como AUTH_REQUIRED. Si no se pudo revocar, anotar la limitación | `auth`: `is_error=true`, `api_error_status=401`, «Failed to authenticate. API Error: 401 Invalid bearer token», salida 1, con dos `api_retry` pese a `CLAUDE_CODE_MAX_RETRIES=0`; con el simulador son **2 peticiones**, también con `MAX_RETRIES=2`, sin salidas del equipo (H-B01b-2). **Aceptado como excepción** (23-dic-2026): PLAN-002 §11.2 espera exactamente 2 en el 401 y lo clasifica como AUTH_REQUIRED. `auth-revoked`: no se corrió, sin token revocado; limitación, se captura en B06 |
+| 6 | Banco de reenvíos (paso 0) | `resumen.json` con veredicto **PASA**: una petición de inferencia y ninguna salida en cada escenario (salvo en `e401`, que exige exactamente dos (PLAN-002 §11.2)), y control positivo con más de una. Prueba negativa con **FALLA**. Si la primera da FALLA o INCONCLUSO, B01 es NO_GO para esa versión | **PASA** con 2.1.355 y `claude-sonnet-5-6` en Windows (22-dic-2026); prueba negativa **FALLA**. [Resultados](evidence/B01/banco-reenvios/resultados-2.1.355-windows/). Repetido el 22-dic-2026 (hora local) con el escenario `e401` y el banco del commit `72e327a`: **PASA**, 2 peticiones en el 401 |
+| 7 | Hooks y MCP (paso 4c) | `hook-con-controles marker=False hook_started=False` y `hook-sin-controles marker=True hook_started=True`. Si sin controles también es `False`, INCONCLUSO. Registrar los valores observados, no los esperados | **Cumple** con el diseño corregido (22-dic-2026): `hook-con-controles marker=False hook_started=False` y `hook-sin-controles marker=True hook_started=True`. [Resumen](evidence/B01/b01b-2.1.355-windows/resumen-4c.json). La primera corrida, con el canario en el directorio padre, fue INCONCLUSO (H-B01b-1) |
+| 7b | Memoria heredada (paso 4b) | En cada ubicación (`CLAUDE.md` y `.claude\CLAUDE.md` del padre): `-con-controles` sin `CANARIO-7319` y `-sin-controles` con él. Si sin controles tampoco aparece, esa ubicación es INCONCLUSO | Cumple en las dos ubicaciones: con controles `NINGUNA`, sin controles `CANARIO-7319` |
+| 7c | Entorno exacto | La línea `variables=` del lanzador. `apiKeySource` igual a `"none"` | La lista de 18 nombres del [resumen](evidence/B01/b01b-2.1.355-windows/); el CLI no pidió variables adicionales. `apiKeySource="none"` en las nueve corridas |
+| 7d | Configuración administrada (paso 1) | Las tres comprobaciones en `False` | `False`, `False`, `False` |
+| 8 | Créditos de uso adicional | Apagados, con captura de Settings › Usage | Créditos de uso adicional **apagados** y recarga automática **apagada**, según lo revisó el propietario en Settings › Usage (23-dic-2026); la captura la conserva el propietario, fuera del repositorio. Coincide con `isUsingOverage=false` y `overageStatus=rejected` en todas las corridas de B01b |
+| 8b | Uso de datos para entrenamiento | Estado de la opción en la configuración de privacidad de la cuenta, con captura (CND-7) | **Activada**, según lo revisó el propietario en la configuración de privacidad (23-dic-2026); la captura la conserva el propietario, fuera del repositorio. Compatible con CND-7, que solo exige registrarla: con la opción activada, lo que se envíe en B puede usarse para entrenamiento, por lo que la restricción a datos sintéticos o ideas personales no confidenciales es la que protege los datos. Apagarla es decisión del propietario |
+| 9 | Cuota | Solo si ocurre de forma natural: guardar el JSON del error. Si no ocurre, se cubre con un accesorio en B03 | No ocurrió: límite semanal `allowed`, `isUsingOverage=false`, `overageStatus=rejected`. Se cubre en B03 |
+| 10 | Token guardado (paso 6) | Ruta del archivo, `guardado=True`, fecha de emisión y fecha de caducidad (indicar si es estimada); nunca su contenido | `%LOCALAPPDATA%\ForgeMind\claude-token.dpapi`, `guardado=True`, con un **token dedicado** al Worker generado con `claude setup-token` el 23-dic-2026 y comprobado con el paso 3 (`exit=0`). Emisión 23-dic-2026; caducidad **estimada** 23-dic-2027 (emisión más un año: `setup-token` no la muestra). Sustituye al token de las pruebas de B01b, que era el mismo del secreto `CLAUDE_CODE_OAUTH_TOKEN` del pipeline y por eso no cumplía la condición 7; ese token se queda solo en CI y el Worker no lo usa. Carpeta protegida con solo el usuario; el archivo lo hereda (H-B01b-3 y H-B01b-4) |
 
-**Resultado de B01:** GO / GO_WITH_CONDITIONS / NO_GO. Pendiente.
+**Resultado de B01: GO_WITH_CONDITIONS**, decidido por el propietario el 23 de diciembre de 2026, con el CLI 2.1.355 y `claude-sonnet-5-6` en Windows. Todas las filas cumplen: B01a (banco PASA, también con el escenario `e401`) y B01b (éxito, inyección, memoria y hooks heredados bloqueados, entorno exacto, token guardado con DPAPI). Hallazgos y desviaciones en [la evidencia de B01b](evidence/B01/b01b-2.1.355-windows/). Condiciones:
+
+1. **Versión y modelo fijos:** CLI 2.1.355 con `claude-sonnet-5-6` (condición 8). Cambiar cualquiera de los dos exige repetir el banco.
+2. **Excepción del 401** (condición 5 y PLAN-002 §11.2): exactamente dos peticiones, clasificadas como AUTH_REQUIRED; el banco lo verifica con `e401`.
+3. **Datos** (condición 11, CND-7): la opción de uso de datos para entrenamiento está activada, así que en B solo se envían datos sintéticos o ideas personales no confidenciales. Apagarla es decisión del propietario.
+4. **Paso 6 endurecido:** aplica los permisos con un descriptor nuevo y se detiene si la carpeta del token no quedó protegida (H-B01b-3 y H-B01b-4).
+5. **Token dedicado:** el Worker usa su propio token, solo en DPAPI; el de CI (`CLAUDE_CODE_OAUTH_TOKEN`) es otro y no se comparte. Rotar uno no afecta al otro.
+
+Esto no habilita envíos reales desde ForgeMind: siguen haciendo falta B02 y la puerta de CND-6 (condición 6).

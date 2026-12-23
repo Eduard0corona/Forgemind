@@ -10,7 +10,9 @@
   - HTTPS_PROXY y HTTP_PROXY apuntan a un proxy local que registra y rechaza cualquier salida.
 
   Criterio de la puerta, por escenario y con la configuración del adaptador:
-  - exactamente 1 petición de inferencia (POST /v1/messages; count_tokens y otras rutas se cuentan aparte);
+  - exactamente 1 petición de inferencia (POST /v1/messages; count_tokens y otras rutas se cuentan aparte),
+    salvo `e401`: exactamente 2. El CLI 2.1.355 repite una vez el 401 aunque CLAUDE_CODE_MAX_RETRIES=0, y las dos
+    se rechazan sin generar (H-B01b-2, PLAN-002 §11.2). Si una versión hace otro número, el escenario falla;
   - 0 intentos de salida del equipo;
   - la terminación esperada: `ok` termina solo con código 0 y un evento `result` con is_error=false y "OK";
     los escenarios de error terminan solos con un evento `result` con is_error=true; `stall` lo termina el timeout duro.
@@ -170,11 +172,13 @@ function Invoke-Escenario([string] $scenario, [hashtable] $override, [string] $l
 }
 
 $version = (& $claudePath --version) -join " "
-$escenarios = "ok", "reset", "e429", "e500", "e529", "midstream", "overload_stream", "refusal", "stall"
+$escenarios = "ok", "reset", "e401", "e429", "e500", "e529", "midstream", "overload_stream", "refusal", "stall"
+# Peticiones de inferencia esperadas por escenario. Solo el 401 tiene excepción (H-B01b-2).
+$esperadas = @{ e401 = 2 }
 $resultados = foreach ($s in $escenarios) { Invoke-Escenario $s @{} $s }
 $control = foreach ($s in "reset", "midstream") { Invoke-Escenario $s @{ CLAUDE_CODE_MAX_RETRIES = "2" } "$s-control-r2" }
 
-$adapterOk = -not ($resultados | Where-Object { $_.Peticiones -ne 1 -or $_.Salidas -ne 0 -or $_.Terminacion -ne "OK" })
+$adapterOk = -not ($resultados | Where-Object { $_.Peticiones -ne $(if ($esperadas.ContainsKey($_.Caso)) { $esperadas[$_.Caso] } else { 1 }) -or $_.Salidas -ne 0 -or $_.Terminacion -ne "OK" })
 $controlOk = -not ($control | Where-Object { $_.Peticiones -le 1 -or $_.Salidas -ne 0 -or $_.Terminacion -ne "OK" })
 $veredicto = if (-not $adapterOk) { "FALLA" } elseif (-not $controlOk) { "INCONCLUSO" }
     elseif ($TimeoutSeconds -lt $AdapterTimeoutSeconds) { "PASA_TIMEOUT_REDUCIDO" }
