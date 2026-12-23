@@ -64,7 +64,7 @@ Windows 10.0.26300, CLI 2.1.355 instalado con npm en una carpeta propia, modelo 
 
 Coincide con el resultado de Linux.
 
-El 23 de diciembre de 2026 se agregó el escenario `e401` (H-B01b-2) y se repitió el banco con la configuración del adaptador: **PASA**, con `e401` en 2 peticiones (dos `api_retry`, `is_error=true`, 0 salidas) y el resto de los escenarios y los controles igual que en la tabla. Resumen: [`adaptador-e401.json`](resultados-2.1.355-windows/adaptador-e401.json). La prueba negativa no se repitió: el 401 no depende de las dos variables que omite.
+El 22 de diciembre de 2026 a las 17:35, hora local (23 de diciembre en UTC), se agregó el escenario `e401` (H-B01b-2) y se repitió el banco con la configuración del adaptador. Se usaron `mock.js` e `Invoke-BancoReenvios.ps1` del commit `72e327a`, descargados en la PC con `gh api` y verificados por SHA-256 (`0765b561…` y `b4146193…`). Resultado: **PASA**, con `e401` en 2 peticiones (dos `api_retry`, `is_error=true`, 0 salidas) y el resto de los escenarios y los controles igual que en la tabla. Resumen: [`adaptador-e401.json`](resultados-2.1.355-windows/adaptador-e401.json). La prueba negativa no se repitió: el 401 no depende de las dos variables que omite.
 
 Los JSON se reescribieron con sangría desde los `resumen.json` originales, sin cambiar valores; no contienen rutas, usuario ni credenciales.
 
