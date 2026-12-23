@@ -1,6 +1,6 @@
 # Banco de reenvíos de Claude Code CLI
 
-Puerta por versión del CLI de PLAN-002 §11.2 y ADR-001, paso 0. Comprueba que, con el entorno exacto del adaptador, el CLI envía **exactamente una** petición de inferencia en cada escenario de fallo. No usa credenciales reales ni sale del equipo: el token es ficticio, `ANTHROPIC_BASE_URL` apunta a `mock.js` y el proxy local rechaza y registra cualquier salida.
+Puerta por versión del CLI de PLAN-002 §11.2 y ADR-001, paso 0. Comprueba que, con el entorno exacto del adaptador, el CLI envía **exactamente una** petición de inferencia en cada escenario de fallo, salvo en `e401`, que exige exactamente dos (PLAN-002 §11.2, H-B01b-2). No usa credenciales reales ni sale del equipo: el token es ficticio, `ANTHROPIC_BASE_URL` apunta a `mock.js` y el proxy local rechaza y registra cualquier salida.
 
 ## Uso
 
