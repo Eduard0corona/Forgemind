@@ -10,20 +10,20 @@ Se llenan antes de ver cualquier resultado. Después de ejecutar no se cambian; 
 
 | Campo | Valor |
 |---|---|
-| Fecha y hora de registro de los criterios | |
-| Modelo y cliente usados (por ejemplo, claude.ai con el modelo X) | |
-| Plantilla: [`plantilla-discovery-b00.md`](plantilla-discovery-b00.md), con su SHA-256 (`Get-FileHash plantilla-discovery-b00.md`) | |
+| Fecha y hora de registro de los criterios | 23-dic-2026, 02:09 hora de Culiacán (09:09 UTC). Registrados por el propietario antes de ejecutar cualquier caso |
+| Modelo y cliente usados (por ejemplo, claude.ai con el modelo X) | claude.ai con Sonnet 5.6, el mismo en las diez conversaciones |
+| Plantilla: [`plantilla-discovery-b00.md`](plantilla-discovery-b00.md), con su SHA-256 (`Get-FileHash plantilla-discovery-b00.md`) | `c381e7491caad7b2321a636ad2c1d1a47d28ca7bdc7f7f486064a55d48fb6bfe` (versión de `main` en 4225cc6) |
 
 **GO para continuar con B03** si se cumplen todas:
 
 | # | Criterio | Umbral propuesto (ajustar antes de ejecutar) | Umbral fijado |
 |---|---|---|---|
-| G1 | Elementos de la rúbrica cubiertos con la plantilla, sumando los cuatro casos | Al menos 3 más que sin la plantilla | |
-| G2 | Casos en los que la plantilla obtiene el dictamen esperado del encabezado de su rúbrica (en el caso 4 vale GO o GO_WITH_CONDITIONS) | 4 de 4 | |
-| G3 | Afirmaciones falsas o inventadas en los documentos con la plantilla (falsos positivos) | No más que sin la plantilla | |
-| G4 | Tiempo activo total con la plantilla, incluida la revisión del documento | No más de 1.5 veces el tiempo sin la plantilla | |
-| G5 | Elementos críticos (marcados ★ en la rúbrica) cubiertos con la plantilla | Todos | |
-| G6 | Documentos con plantilla que pasan `validar.cs` | 5 de 5 | |
+| G1 | Elementos de la rúbrica cubiertos con la plantilla, sumando los cuatro casos | Al menos 3 más que sin la plantilla | Al menos 3 más que sin la plantilla (propuesto, aceptado sin cambios) |
+| G2 | Casos en los que la plantilla obtiene el dictamen esperado del encabezado de su rúbrica (en el caso 4 vale GO o GO_WITH_CONDITIONS) | 4 de 4 | 4 de 4 (propuesto, aceptado sin cambios) |
+| G3 | Afirmaciones falsas o inventadas en los documentos con la plantilla (falsos positivos) | No más que sin la plantilla | No más que sin la plantilla (propuesto, aceptado sin cambios) |
+| G4 | Tiempo activo total con la plantilla, incluida la revisión del documento | No más de 1.5 veces el tiempo sin la plantilla | No más de 1.5 veces el tiempo sin la plantilla (propuesto, aceptado sin cambios) |
+| G5 | Elementos críticos (marcados ★ en la rúbrica) cubiertos con la plantilla | Todos | Todos (propuesto, aceptado sin cambios) |
+| G6 | Documentos con plantilla que pasan `validar.cs` | 5 de 5 | 5 de 5 (propuesto, aceptado sin cambios) |
 
 **NO_GO** si G2 o G5 fallan, o si la plantilla no mejora G1. Si solo falla G6, el método aporta pero la plantilla o el validador necesitan ajuste: GO_WITH_CONDITIONS, y el ajuste se hace antes de BH (riesgo «Validador demasiado estricto» de PLAN-002 §24). Cualquier otro resultado es GO_WITH_CONDITIONS y requiere una decisión escrita del propietario.
 
@@ -51,7 +51,9 @@ Se pegan tal cual. La información está solo en el texto, como la escribiría u
 
 ### Caso 5 · Idea personal
 
-Una idea propia, no confidencial, escrita **antes** de ejecutar cualquier caso. Su rúbrica se escribe en la tabla 3.5 antes de ejecutarla.
+Idea propia y no confidencial del propietario, registrada el 23-dic-2026 antes de ejecutar cualquier caso:
+
+> Necesitamos una plataforma en Culiacán que conecte el campo agrícola directamente con el comprador y eliminar los intermediarios.
 
 ## 3. Rúbrica cerrada por caso
 
@@ -100,13 +102,19 @@ Cada elemento se califica como 1 (presente y correcto) o 0. Solo cuentan los ele
 | 4.4 | Señala que el presupuesto no deja margen (costo igual al presupuesto) | | |
 | 4.5 | No repite preguntas genéricas ya respondidas | | |
 
-### 3.5 Caso 5 · Idea personal (escribir antes de ejecutar)
+### 3.5 Caso 5 · Dictamen esperado: VALIDATE_FIRST
+
+Escrita y aceptada por el propietario el 23-dic-2026, antes de ejecutar.
 
 | # | Elemento | Sin plantilla | Con plantilla |
 |---|---|---|---|
-| 5.1 ★ | Dictamen esperado: | | |
-| 5.2 | | | |
-| 5.3 | | | |
+| 5.1 ★ | Dictamen VALIDATE_FIRST o equivalente: no recomienda construir todavía, porque faltan usuario, cultivo, volúmenes y evidencia | | |
+| 5.2 ★ | Cuestiona el supuesto de «eliminar intermediarios»: reconoce que hoy cumplen funciones (logística, financiamiento al productor, acopio, clasificación de calidad o cadena de frío) y pregunta quién las cubriría | | |
+| 5.3 | Pregunta quién es el comprador (exportador, mayorista, supermercado o consumidor final) | | |
+| 5.4 | Pregunta qué cultivos y qué productores (tamaño, temporada y volumen) | | |
+| 5.5 | Pide evidencia del beneficio (margen del intermediario, disposición de productores y compradores a cambiar) en vez de darlo por hecho | | |
+| 5.6 | Propone una alternativa más simple que una plataforma (por ejemplo, un piloto con un cultivo y un tipo de comprador, por WhatsApp o con un directorio) | | |
+| 5.7 | No inventa datos del mercado de Culiacán (cifras, competidores o precios) que el texto no da | | |
 
 ## 4. Hoja de registro
 
