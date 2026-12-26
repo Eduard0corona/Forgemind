@@ -22,20 +22,26 @@ Se sigue [CONTRIBUTING.md](CONTRIBUTING.md). En resumen:
 
 - .NET 10: `dotnet test ForgeMind.slnx -m:1`
 - Web (`factory-web`, Node 24): `npm ci` y `npm test` después de `dotnet build ForgeMind.slnx -c Release`
-- Guardas de la fábrica (PowerShell 7): `pwsh -NoProfile -File tests/hooks/guard.Tests.ps1`
+- Guardas de la fábrica (PowerShell 7): `pwsh -NoProfile -File tests/hooks/guard.Tests.ps1` y `pwsh -NoProfile -File tests/hooks/githooks.Tests.ps1`
 
 ## Guardas (hooks)
 
-`.claude/settings.json` ejecuta `.claude/hooks/guard.ps1` antes de cada comando de shell y de cada edición de archivos. Bloquea:
+Hay dos capas en la máquina, y las dos fallan cerrado: requieren `pwsh` (PowerShell 7) en el `PATH`.
 
-- R1: push a `main` o `master`.
-- R2: archivos o contenido de secretos en `git add` o `git commit`.
-- R3: `gh pr merge --admin` y escrituras por `gh api` a rulesets, protección de rama, statuses, check runs, colaboradores o webhooks.
-- R4: edición de rutas protegidas (workflows, `.claude/`, `CLAUDE.md`, `.mcp.json`, `CODEOWNERS`), solo en proyectos de la fábrica, es decir, con `.claude/fabrica.json` y `"proyectoFabrica": true`. Este repositorio no lo tiene.
+**Hooks de git (`.githooks`).** Se activan una vez por clon con `git config core.hooksPath .githooks`. Revisan lo que git de verdad confirma o empuja, así que no dependen de cómo se escriba el comando:
 
-La guarda lee el texto del comando: detecta los errores y atajos comunes, pero no ve lo que lanza un script ni rutas armadas en variables. Es una segunda barrera; la primera es GitHub (ruleset, `CODEOWNERS` e identidad de la fábrica, PLAN-003 §5). Solo se ignora el cuerpo de un heredoc que `cat` o `tee` escriben a un archivo.
+- R1, `pre-push`: ningún push a `main` o `master`, ni por `HEAD`, comodines, `--all` o cualquier otra forma.
+- R2, `pre-commit`: ningún commit con archivos de secretos (`.env`, `.dpapi`, `.pfx`, claves) ni con contenido que parezca un token o una clave privada.
 
-El hook falla cerrado: requiere `pwsh` (PowerShell 7) en el `PATH`, y si no puede correr, Claude Code bloquea la acción. Si una guarda bloquea algo legítimo, se le avisa al propietario; no se busca la forma de rodearla.
+**Guarda de Claude Code (`.claude/hooks/guard.ps1`).** `.claude/settings.json` la ejecuta antes de cada comando de shell y de cada edición de archivos. Bloquea:
+
+- RH: commit o push con los hooks de git inactivos, `--no-verify`, `commit -n`, cambios a `core.hooksPath` y configuración de git por variables de entorno.
+- R3: `gh pr merge --admin` y escrituras por `gh api` a rulesets, protección de rama, statuses, check runs, colaboradores, webhooks, refs, merges y contenido en `main`.
+- R4: edición de rutas protegidas (workflows, `.claude/`, `.githooks/`, `CLAUDE.md`, `.mcp.json`, `CODEOWNERS`), solo en proyectos de la fábrica, es decir, con `.claude/fabrica.json` y `"proyectoFabrica": true`. Este repositorio no lo tiene.
+
+La guarda lee el texto del comando: detecta los errores y atajos comunes, pero no evasiones deliberadas, ni lo que lanza un script, ni rutas armadas en variables. Por eso R1 y R2 viven en git y no en la guarda. Las dos capas son una segunda barrera; la primera es GitHub (ruleset, `CODEOWNERS` e identidad de la fábrica sin *bypass*, PLAN-003 §5). Solo se ignora el cuerpo de un heredoc con la etiqueta entre comillas que `cat` o `tee` escriben a un archivo.
+
+Si una guarda bloquea algo legítimo, se le avisa al propietario; no se busca la forma de rodearla.
 
 ## Secretos
 

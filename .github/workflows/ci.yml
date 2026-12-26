@@ -96,3 +96,6 @@ jobs:
       # Pruebas de .claude/hooks/guard.ps1 (PLAN-003, F0): cada regla con casos que bloquean y que permiten.
       - run: pwsh -NoProfile -NonInteractive -File tests/hooks/guard.Tests.ps1
         shell: pwsh
+      # Pruebas de .githooks (R1 y R2): commits y pushes reales contra los hooks de git.
+      - run: pwsh -NoProfile -NonInteractive -File tests/hooks/githooks.Tests.ps1
+        shell: pwsh
