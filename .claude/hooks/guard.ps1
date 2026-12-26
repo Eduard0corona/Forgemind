@@ -55,7 +55,7 @@ function Test-SecretName([string] $path) {
 # Prefijo de un comando git, con opciones globales como -C <ruta>, -c k=v o --no-pager.
 # Admite valores entre comillas (rutas con espacios, -c k="a b") y opciones cortas como -P.
 $GitOptValue = '(?:"[^"]*"|''[^'']*''|[^\s"'']*(?:"[^"]*"|''[^'']*'')?[^\s"'']*)'
-$GitPrefix = '\bgit\b(?<opts>(?:\s+(?:-[cC]\s+' + $GitOptValue + '|--[\w-]+(?:=' + $GitOptValue + ')?|-[A-Za-z]))*)\s+'
+$GitPrefix = '\bgit\b(?<opts>(?:\s+(?:-[cC]\s+' + $GitOptValue + '|--(?:git-dir|work-tree|namespace)\s+' + $GitOptValue + '|--[\w-]+(?:=' + $GitOptValue + ')?|-[A-Za-z]))*)\s+'
 
 function Get-GitDir([string] $opts, [string] $dir) {
     if ($opts -cmatch ('-C\s+(' + $GitOptValue + ')')) {
