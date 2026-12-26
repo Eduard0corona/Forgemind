@@ -156,4 +156,4 @@ dotnet run docs/evidence/B00/validar.cs -- caso1-con.md caso2-con.md caso3-con.m
 
 Desviaciones respecto del procedimiento:
 
-**Dictamen de B00:** GO / GO_WITH_CONDITIONS / NO_GO. Pendiente.
+**Dictamen de B00:** no se ejecutó. El 26 de diciembre de 2026 el propietario pausó la entrega B y reorientó el proyecto ([PLAN-003](../../PLAN-003-Fabrica-con-agentes.md)). Los criterios de la sección 1 quedan registrados y fechados por si B00 se retoma; si se retoma, se usan tal cual o se registran unos nuevos con su propia fecha.
