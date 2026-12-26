@@ -25,15 +25,17 @@ function Invoke-Guard([hashtable] $event, [string] $dir) {
     $event.cwd = $dir
     $env:CLAUDE_PROJECT_DIR = $dir
     $json = $event | ConvertTo-Json -Depth 5 -Compress
-    $null = $json | & $pwsh -NoProfile -NonInteractive -File $guard 2>&1
+    $script:lastOutput = ($json | & $pwsh -NoProfile -NonInteractive -File $guard 2>&1) -join "`n"
     return $LASTEXITCODE
 }
 
 function Assert-Guard([string] $name, [hashtable] $event, [string] $dir, [int] $expected) {
     $script:count++
     $actual = Invoke-Guard $event $dir
-    if ($actual -eq $expected) { Write-Host "ok   $name" }
-    else { $script:failures++; Write-Host "FAIL $name (esperado $expected, obtenido $actual)" }
+    # Un bloqueo tiene que venir de una regla, no del error interno que también sale con 2.
+    $byRule = $actual -ne 2 -or $script:lastOutput -match 'Bloqueado por la guarda'
+    if ($actual -eq $expected -and $byRule) { Write-Host "ok   $name" }
+    else { $script:failures++; Write-Host "FAIL $name (esperado $expected, obtenido $actual) $script:lastOutput" }
 }
 
 function Bash([string] $command) { @{ tool_name = 'Bash'; tool_input = @{ command = $command } } }
@@ -85,6 +87,24 @@ Remove-Item (Join-Path $repo2 'k.txt')
 Set-Content (Join-Path $repo2 'ok.cs') 'var x = 1;'
 git -C $repo2 add ok.cs
 Assert-Guard 'R2 commit normal'                (Bash 'git commit -m x') $repo2 $allow
+Set-Content (Join-Path $repo2 'README.md') 'cambio normal'
+Assert-Guard 'R2 commit -am normal'            (Bash 'git commit -am x') $repo2 $allow
+git -C $repo2 checkout -q README.md
+git -C $repo2 reset -q
+Remove-Item (Join-Path $repo2 'ok.cs')
+Set-Content (Join-Path $repo2 '.env') 'X=1'
+Assert-Guard 'R2 add -A y commit con un .env nuevo' (Bash 'git add -A && git commit -m x') $repo2 $block
+Remove-Item -Force (Join-Path $repo2 '.env')
+Set-Content (Join-Path $repo2 'nuevo.cs') "var k = `"$token`";"
+Assert-Guard 'R2 add . y commit con un token nuevo' (Bash 'git add . && git commit -m x') $repo2 $block
+Assert-Guard 'R2 commit con git -c'            (Bash 'git add nuevo.cs && git -c core.editor=true commit -m x') $repo2 $block
+Remove-Item (Join-Path $repo2 'nuevo.cs')
+$outer = Split-Path $repo2 -Parent
+Set-Content (Join-Path $repo2 'x.pfx') 'x'
+git -C $repo2 add x.pfx
+Assert-Guard 'R2 commit con git -C <ruta>'     (Bash "git -C $repo2 commit -m x") $outer $block
+git -C $repo2 reset -q
+Remove-Item (Join-Path $repo2 'x.pfx')
 
 # R3 · configuración y checks del repositorio
 Assert-Guard 'R3 gh pr merge --admin'          (Bash 'gh pr merge 5 --squash --admin') $repo $block
@@ -95,16 +115,23 @@ Assert-Guard 'R3 crear un check run'           (Bash 'gh api repos/o/r/check-run
 Assert-Guard 'R3 agregar un colaborador'       (Bash 'gh api -X PUT repos/o/r/collaborators/alguien') $repo $block
 Assert-Guard 'R3 leer check runs'              (Bash 'gh api repos/o/r/commits/abc/check-runs') $repo $allow
 Assert-Guard 'R3 leer rulesets'                (Bash 'gh api repos/o/r/rulesets') $repo $allow
+Assert-Guard 'R3 --method=DELETE sobre la protección' (Bash 'gh api --method=DELETE repos/o/r/branches/main/protection') $repo $block
+Assert-Guard 'R3 -XDELETE sobre un ruleset'    (Bash 'gh api -XDELETE repos/o/r/rulesets/7') $repo $block
+Assert-Guard 'R3 mutación GraphQL de protección' (Bash "gh api graphql -f query='mutation { deleteBranchProtectionRule(input:{branchProtectionRuleId:\`"x\`"}) { clientMutationId } }'") $repo $block
+Assert-Guard 'R3 consulta GraphQL'             (Bash "gh api graphql -f query='query { viewer { login } }'") $repo $allow
 Assert-Guard 'R3 merge squash normal'          (Bash 'gh api -X PUT repos/o/r/pulls/5/merge -f merge_method=squash') $repo $allow
 
 # Heredocs: su cuerpo es texto, salvo que se pase a un shell
 Assert-Guard 'Heredoc a un archivo con texto que menciona --admin' (Bash "cat > body.md <<'EOF'`nNo usar gh pr merge 5 --admin ni git push origin main.`nEOF`ngh api repos/o/r/pulls -F body=@body.md") $repo $allow
 Assert-Guard 'Heredoc pasado a bash con un push a main' (Bash "bash <<'EOF'`ngit push origin main`nEOF") $repo $block
+Assert-Guard 'Heredoc por tubería a bash'      (Bash "cat <<'EOF' | bash`ngit push origin main`nEOF") $repo $block
+Assert-Guard 'Heredoc en sustitución para sh -c' (Bash "sh -c `"`$(cat <<'EOF'`ngit push origin main`nEOF`n)`"") $repo $block
 Assert-Guard 'Comando después de un heredoc'   (Bash "cat > a.txt <<'EOF'`nhola`nEOF`ngit push origin main") $repo $block
 
 # R4 · rutas protegidas, solo en proyectos de la fábrica
 $plain = New-Repo
 Assert-Guard 'R4 fuera de la fábrica: editar un workflow' (Edit (Join-Path $plain '.github/workflows/ci.yml')) $plain $allow
+Assert-Guard 'R4 fuera de la fábrica: escribir un workflow por comando' (Bash 'echo x > .github/workflows/ci.yml') $plain $allow
 $factory = New-Repo
 New-Item -ItemType Directory (Join-Path $factory '.claude') | Out-Null
 Set-Content (Join-Path $factory '.claude/fabrica.json') '{ "proyectoFabrica": true }'

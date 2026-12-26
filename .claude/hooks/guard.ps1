@@ -22,8 +22,8 @@ function Get-Refspecs([string] $args_) {
 }
 
 function Test-PushToMain([string] $command, [string] $dir) {
-    foreach ($m in [regex]::Matches($command, '\bgit\b(?:\s+-C\s+\S+)?[^;&|\n]*?\bpush\b([^;&|\n]*)')) {
-        $args_ = $m.Groups[1].Value.Trim()
+    foreach ($m in [regex]::Matches($command, $GitPrefix + 'push\b(?<rest>[^;&|\n]*)')) {
+        $args_ = $m.Groups['rest'].Value.Trim()
         if ($args_ -match '(^|\s)--(all|mirror)(\s|$)') { return 'push con --all o --mirror' }
         $refspecs = Get-Refspecs $args_
         foreach ($r in $refspecs) {
@@ -31,7 +31,7 @@ function Test-PushToMain([string] $command, [string] $dir) {
             if ($target -match '^(refs/heads/)?(main|master)$') { return "push a $target" }
         }
         if ($refspecs.Count -eq 0) {
-            $branch = (& git -C $dir rev-parse --abbrev-ref HEAD 2>$null)
+            $branch = (& git -C (Get-GitDir $m.Groups['opts'].Value $dir) rev-parse --abbrev-ref HEAD 2>$null)
             if ($branch -in @('main', 'master')) { return "push sin refspec desde la rama $branch" }
         }
     }
@@ -52,24 +52,50 @@ function Test-SecretName([string] $path) {
     return ($path -replace '\\', '/') -match $SecretNamePattern
 }
 
+# Prefijo de un comando git, con opciones globales como -C <ruta>, -c k=v o --no-pager.
+$GitPrefix = '\bgit\b(?<opts>(?:\s+(?:-[cC]\s+\S+|--[\w-]+(?:=\S+)?))*)\s+'
+
+function Get-GitDir([string] $opts, [string] $dir) {
+    if ($opts -cmatch '-C\s+(\S+)') {
+        $p = $Matches[1].Trim('"', "'")
+        if ([IO.Path]::IsPathRooted($p)) { return $p }
+        return (Join-Path $dir $p)
+    }
+    return $dir
+}
+
 function Test-Secrets([string] $command, [string] $dir) {
-    foreach ($m in [regex]::Matches($command, '\bgit\b(?:\s+-C\s+\S+)?\s+add\b([^;&|\n]*)')) {
-        foreach ($p in @($m.Groups[1].Value -split '\s+' | Where-Object { $_ -and -not $_.StartsWith('-') })) {
+    foreach ($m in [regex]::Matches($command, $GitPrefix + 'add\b(?<rest>[^;&|\n]*)')) {
+        foreach ($p in @($m.Groups['rest'].Value -split '\s+' | Where-Object { $_ -and -not $_.StartsWith('-') })) {
             if (Test-SecretName $p.Trim('"', "'")) { return "git add de un archivo de secretos: $p" }
         }
     }
-    foreach ($m in [regex]::Matches($command, '\bgit\b(?:\s+-C\s+\S+)?\s+commit\b([^;&|\n]*)')) {
-        $all = $m.Groups[1].Value -match '(^|\s)(--all|-[a-zA-Z]*a[a-zA-Z]*)(\s|$)'
-        $names = @(& git -C $dir diff --cached --name-only 2>$null)
-        $diff = (& git -C $dir diff --cached -U0 2>$null) -join "`n"
-        if ($all) {
-            $names += @(& git -C $dir diff --name-only 2>$null)
-            $diff += "`n" + ((& git -C $dir diff -U0 2>$null) -join "`n")
+    # Si el mismo comando hace git add, el índice todavía no refleja lo que se va a preparar: se revisa
+    # también lo modificado y lo no rastreado (sin ignorados).
+    $hasAdd = $command -match ($GitPrefix + 'add\b')
+    foreach ($m in [regex]::Matches($command, $GitPrefix + 'commit\b(?<rest>[^;&|\n]*)')) {
+        $d = Get-GitDir $m.Groups['opts'].Value $dir
+        $all = $m.Groups['rest'].Value -cmatch '(^|\s)(--all|-[a-zA-Z]*a[a-zA-Z]*)(\s|$)'
+        $names = @(& git -C $d diff --cached --name-only 2>$null)
+        $diff = (& git -C $d diff --cached -U0 2>$null) -join "`n"
+        if ($all -or $hasAdd) {
+            $names += @(& git -C $d diff --name-only 2>$null)
+            $diff += "`n" + ((& git -C $d diff -U0 2>$null) -join "`n")
+        }
+        if ($hasAdd) {
+            foreach ($u in @(& git -C $d ls-files --others --exclude-standard 2>$null)) {
+                if (-not $u) { continue }
+                $names += $u
+                $file = Join-Path $d $u
+                if ((Test-Path -LiteralPath $file -PathType Leaf) -and (Get-Item -LiteralPath $file -Force).Length -le 1MB) {
+                    $diff += "`n" + ((Get-Content -LiteralPath $file -Force -ErrorAction SilentlyContinue | ForEach-Object { "+$_" }) -join "`n")
+                }
+            }
         }
         foreach ($n in $names) { if ($n -and (Test-SecretName $n)) { return "commit con un archivo de secretos: $n" } }
         $added = ($diff -split "`n" | Where-Object { $_.StartsWith('+') -and -not $_.StartsWith('+++') }) -join "`n"
         foreach ($p in $SecretContentPatterns) {
-            if ($added -match $p) { return 'commit con contenido que parece un secreto (token o clave privada)' }
+            if ($added -cmatch $p) { return 'commit con contenido que parece un secreto (token o clave privada)' }
         }
     }
     return $null
@@ -77,10 +103,14 @@ function Test-Secrets([string] $command, [string] $dir) {
 
 function Test-RepoSettings([string] $command) {
     if ($command -match '\bgh\s+pr\s+merge\b[^;&|\n]*--admin') { return 'gh pr merge --admin' }
+    if ($command -match '\bgh\s+api\s+graphql\b' -and $command -match '\bmutation\b' -and
+        $command -match 'BranchProtectionRule|Ruleset|CheckRun|CheckSuite|Collaborator|Bypass') {
+        return 'mutación de GraphQL sobre la configuración o los checks del repositorio'
+    }
     foreach ($m in [regex]::Matches($command, '\bgh\s+api\b([^;&|\n]*)')) {
         $a = $m.Groups[1].Value
         $sensitive = $a -match '/rulesets|/branches/\S+/protection|/statuses/|/check-runs|/check-suites|/collaborators|/hooks\b'
-        $write = $a -match '(-X|--method)\s*(POST|PUT|PATCH|DELETE)' -or $a -match '(^|\s)(-f|-F|--field|--raw-field|--input)(\s|=)'
+        $write = $a -match '(-X|--method)(\s*|=)(POST|PUT|PATCH|DELETE)\b' -or $a -match '(^|\s)(-f|-F|--field|--raw-field|--input)(\s|=)'
         if ($sensitive -and $write) { return 'escritura por gh api a la configuración o a los checks del repositorio' }
     }
     return $null
@@ -104,13 +134,15 @@ function Get-RelativePath([string] $path, [string] $dir) {
 }
 
 function Remove-HeredocBodies([string] $command) {
-    # El cuerpo de un heredoc es texto (por ejemplo, el cuerpo de un PR), salvo que se pase a un shell.
+    # El cuerpo de un heredoc es texto solo cuando cat o tee lo escriben a un archivo y nada más en esa
+    # línea lo consume (sin tubería, sustitución de comandos ni shell). En cualquier otro caso se revisa.
     $pattern = '(?ms)^(?<head>[^\n]*<<-?\s*[''"]?(?<tag>\w+)[''"]?[^\n]*)\n.*?^\s*\k<tag>\s*$'
     return [regex]::Replace($command, $pattern, {
         param($m)
         $head = $m.Groups['head'].Value
-        if ($head -match '\b(bash|sh|zsh|pwsh|powershell)\b\s*(-[a-zA-Z]+\s*)*<<') { return $m.Value }
-        return $head
+        $plainWrite = $head -match '^\s*(cat\b[^|;&`$()]*>|tee\b)[^|;&`$()]*$'
+        if ($plainWrite) { return $head }
+        return $m.Value
     })
 }
 
