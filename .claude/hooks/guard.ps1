@@ -103,6 +103,17 @@ function Get-RelativePath([string] $path, [string] $dir) {
     return $p
 }
 
+function Remove-HeredocBodies([string] $command) {
+    # El cuerpo de un heredoc es texto (por ejemplo, el cuerpo de un PR), salvo que se pase a un shell.
+    $pattern = '(?ms)^(?<head>[^\n]*<<-?\s*[''"]?(?<tag>\w+)[''"]?[^\n]*)\n.*?^\s*\k<tag>\s*$'
+    return [regex]::Replace($command, $pattern, {
+        param($m)
+        $head = $m.Groups['head'].Value
+        if ($head -match '\b(bash|sh|zsh|pwsh|powershell)\b\s*(-[a-zA-Z]+\s*)*<<') { return $m.Value }
+        return $head
+    })
+}
+
 try {
     $event = [Console]::In.ReadToEnd() | ConvertFrom-Json
     $dir = if ($env:CLAUDE_PROJECT_DIR) { $env:CLAUDE_PROJECT_DIR } elseif ($event.cwd) { $event.cwd } else { (Get-Location).Path }
@@ -110,7 +121,7 @@ try {
     $reason = $null
 
     if ($tool -eq 'Bash' -or $tool -eq 'PowerShell') {
-        $command = [string]$event.tool_input.command
+        $command = Remove-HeredocBodies ([string]$event.tool_input.command)
         $reason = Test-PushToMain $command $dir
         if (-not $reason) { $reason = Test-Secrets $command $dir }
         if (-not $reason) { $reason = Test-RepoSettings $command }

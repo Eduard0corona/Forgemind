@@ -97,6 +97,11 @@ Assert-Guard 'R3 leer check runs'              (Bash 'gh api repos/o/r/commits/a
 Assert-Guard 'R3 leer rulesets'                (Bash 'gh api repos/o/r/rulesets') $repo $allow
 Assert-Guard 'R3 merge squash normal'          (Bash 'gh api -X PUT repos/o/r/pulls/5/merge -f merge_method=squash') $repo $allow
 
+# Heredocs: su cuerpo es texto, salvo que se pase a un shell
+Assert-Guard 'Heredoc a un archivo con texto que menciona --admin' (Bash "cat > body.md <<'EOF'`nNo usar gh pr merge 5 --admin ni git push origin main.`nEOF`ngh api repos/o/r/pulls -F body=@body.md") $repo $allow
+Assert-Guard 'Heredoc pasado a bash con un push a main' (Bash "bash <<'EOF'`ngit push origin main`nEOF") $repo $block
+Assert-Guard 'Comando después de un heredoc'   (Bash "cat > a.txt <<'EOF'`nhola`nEOF`ngit push origin main") $repo $block
+
 # R4 · rutas protegidas, solo en proyectos de la fábrica
 $plain = New-Repo
 Assert-Guard 'R4 fuera de la fábrica: editar un workflow' (Edit (Join-Path $plain '.github/workflows/ci.yml')) $plain $allow
