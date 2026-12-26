@@ -16,7 +16,7 @@ $ErrorActionPreference = 'Stop'
 
 function Get-Refspecs([string] $args_) {
     # Tokens que no son opciones; el primero es el remoto.
-    $tokens = @($args_ -split '\s+' | ForEach-Object { $_.Trim('"', "'") } | Where-Object { $_ -and -not $_.StartsWith('-') })
+    $tokens = @($args_ -split '\s+' | ForEach-Object { $_.Trim('"', "'", ')', '`') } | Where-Object { $_ -and -not $_.StartsWith('-') })
     if ($tokens.Count -le 1) { return @() }
     return $tokens[1..($tokens.Count - 1)]
 }
@@ -53,10 +53,12 @@ function Test-SecretName([string] $path) {
 }
 
 # Prefijo de un comando git, con opciones globales como -C <ruta>, -c k=v o --no-pager.
-$GitPrefix = '\bgit\b(?<opts>(?:\s+(?:-[cC]\s+\S+|--[\w-]+(?:=\S+)?))*)\s+'
+# Admite valores entre comillas (rutas con espacios, -c k="a b") y opciones cortas como -P.
+$GitOptValue = '(?:"[^"]*"|''[^'']*''|[^\s"'']*(?:"[^"]*"|''[^'']*'')?[^\s"'']*)'
+$GitPrefix = '\bgit\b(?<opts>(?:\s+(?:-[cC]\s+' + $GitOptValue + '|--[\w-]+(?:=' + $GitOptValue + ')?|-[A-Za-z]))*)\s+'
 
 function Get-GitDir([string] $opts, [string] $dir) {
-    if ($opts -cmatch '-C\s+(\S+)') {
+    if ($opts -cmatch ('-C\s+(' + $GitOptValue + ')')) {
         $p = $Matches[1].Trim('"', "'")
         if ([IO.Path]::IsPathRooted($p)) { return $p }
         return (Join-Path $dir $p)
@@ -75,13 +77,11 @@ function Test-Secrets([string] $command, [string] $dir) {
     $hasAdd = $command -match ($GitPrefix + 'add\b')
     foreach ($m in [regex]::Matches($command, $GitPrefix + 'commit\b(?<rest>[^;&|\n]*)')) {
         $d = Get-GitDir $m.Groups['opts'].Value $dir
-        $all = $m.Groups['rest'].Value -cmatch '(^|\s)(--all|-[a-zA-Z]*a[a-zA-Z]*)(\s|$)'
-        $names = @(& git -C $d diff --cached --name-only 2>$null)
-        $diff = (& git -C $d diff --cached -U0 2>$null) -join "`n"
-        if ($all -or $hasAdd) {
-            $names += @(& git -C $d diff --name-only 2>$null)
-            $diff += "`n" + ((& git -C $d diff -U0 2>$null) -join "`n")
-        }
+        # --git-dir y --work-tree apuntan a otro repositorio que la guarda no resuelve: se bloquea.
+        if ($m.Groups['opts'].Value -match '--(git-dir|work-tree)\b') { return 'commit con --git-dir o --work-tree, que la guarda no revisa' }
+        # Se revisa siempre lo modificado y rastreado: commit -a o commit con rutas confirma el árbol de trabajo.
+        $names = @(& git -C $d diff --cached --name-only 2>$null) + @(& git -C $d diff --name-only 2>$null)
+        $diff = ((& git -C $d diff --cached -U0 2>$null) -join "`n") + "`n" + ((& git -C $d diff -U0 2>$null) -join "`n")
         if ($hasAdd) {
             foreach ($u in @(& git -C $d ls-files --others --exclude-standard 2>$null)) {
                 if (-not $u) { continue }
@@ -143,9 +143,10 @@ function Get-RelativePath([string] $path, [string] $dir) {
 function Remove-HeredocBodies([string] $command) {
     # El cuerpo de un heredoc es texto solo cuando cat o tee lo escriben a un archivo y nada más en esa
     # línea lo consume (sin tubería, sustitución de comandos ni shell). En cualquier otro caso se revisa.
-    # La etiqueta admite cualquier carácter que bash admite sin comillas; el cierre tiene que ser la etiqueta
-    # exacta (con tabuladores al inicio para <<-). Si no coincide, el cuerpo no se quita y se revisa de más.
-    $pattern = '(?ms)^(?<head>[^\n]*<<-?\s*[''"]?(?<tag>[^\s''"<>|;&()]+)[''"]?[^\n]*)\n.*?^\t*\k<tag>$'
+    # El cierre tiene que ser la etiqueta exacta (con tabuladores al inicio para <<-). Si no coincide, el
+    # cuerpo no se quita y se revisa de más.
+    # Solo con la etiqueta entre comillas: sin comillas, bash expande $(...) y `...` dentro del cuerpo.
+    $pattern = '(?ms)^(?<head>[^\n]*<<-?\s*(?<q>[''"])(?<tag>[^\s''"<>|;&()\\]+)\k<q>[^\n]*)\n.*?^\t*\k<tag>$'
     return [regex]::Replace($command, $pattern, {
         param($m)
         $head = $m.Groups['head'].Value

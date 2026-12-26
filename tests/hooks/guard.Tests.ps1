@@ -107,11 +107,26 @@ Remove-Item (Join-Path $repo2 'ok.cs')
 Set-Content (Join-Path $repo2 '.env') 'X=1'
 Assert-Guard 'R2 add -A y commit con un .env nuevo' (Bash 'git add -A && git commit -m x') $repo2 $block
 Remove-Item -Force (Join-Path $repo2 '.env')
+$outer = Split-Path $repo2 -Parent
 Set-Content (Join-Path $repo2 'nuevo.cs') "var k = `"$token`";"
 Assert-Guard 'R2 add . y commit con un token nuevo' (Bash 'git add . && git commit -m x') $repo2 $block
-Assert-Guard 'R2 commit con git -c'            (Bash 'git add nuevo.cs && git -c core.editor=true commit -m x') $repo2 $block
+git -C $repo2 add nuevo.cs
+Assert-Guard 'R2 commit con git -c'            (Bash 'git -c core.editor=true commit -m x') $repo2 $block
+Assert-Guard 'R2 commit con git -c entre comillas' (Bash 'git -c user.name="A B" commit -m x') $repo2 $block
+Assert-Guard 'R2 commit con git -P'            (Bash 'git -P commit -m x') $repo2 $block
+Assert-Guard 'R2 commit con --git-dir'         (Bash 'git --git-dir /otro/.git commit -m x') $repo $block
+git -C $repo2 reset -q
 Remove-Item (Join-Path $repo2 'nuevo.cs')
-$outer = Split-Path $repo2 -Parent
+Set-Content (Join-Path $repo2 'README.md') $token
+Assert-Guard 'R2 commit con ruta sin git add'  (Bash 'git commit -m x README.md') $repo2 $block
+git -C $repo2 checkout -q README.md
+$spaced = Join-Path $outer ('con espacio ' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory $spaced | Out-Null
+git -C $spaced init -q
+Set-Content (Join-Path $spaced 'z.pfx') 'x'
+git -C $spaced add z.pfx
+Assert-Guard 'R2 commit con git -C y espacios' (Bash "git -C `"$spaced`" commit -m x") $outer $block
+Remove-Item -Recurse -Force $spaced
 Set-Content (Join-Path $repo2 'x.pfx') 'x'
 git -C $repo2 add x.pfx
 Assert-Guard 'R2 commit con git -C <ruta>'     (Bash "git -C $repo2 commit -m x") $outer $block
@@ -171,6 +186,8 @@ Assert-Guard 'Heredoc por tubería a bash'      (Bash "cat <<'EOF' | bash`ngit p
 Assert-Guard 'Heredoc en sustitución para sh -c' (Bash "sh -c `"`$(cat <<'EOF'`ngit push origin main`nEOF`n)`"") $repo $block
 Assert-Guard 'Heredoc con etiqueta con guion'  (Bash "cat > a.txt <<'EOF-X'`nEOF`ngit push origin main`nEOF-X") $repo $allow
 Assert-Guard 'Heredoc con guion: lo que sigue se revisa' (Bash "cat > a.txt <<'EOF-X'`nhola`nEOF-X`ngit push origin main") $repo $block
+Assert-Guard 'Heredoc sin comillas: el cuerpo se revisa' (Bash "cat > f <<EOF`n`$(git push origin main)`nEOF") $repo $block
+Assert-Guard 'Heredoc con barra en la etiqueta' (Bash "cat > f <<'EOF'\X`nEOF`ngit push origin main`nEOFX") $repo $block
 Assert-Guard 'Comando después de un heredoc'   (Bash "cat > a.txt <<'EOF'`nhola`nEOF`ngit push origin main") $repo $block
 
 # R4 · rutas protegidas, solo en proyectos de la fábrica
