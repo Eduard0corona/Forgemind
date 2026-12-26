@@ -14,7 +14,7 @@ La entrega B (PLAN-002) no lleva ahí. Su Worker invoca Claude Code **sin herram
 
 **Decisión del propietario (26-dic-2026):**
 
-1. Se **pausan** B00 y B02 a B07 de PLAN-002. B01 queda como evidencia válida del comportamiento del CLI 2.1.355 en Windows. Los criterios de B00 ya registrados (PR #21) se conservan por si se retoma.
+1. Se **pausan** B00, B02 a B07 y BH de PLAN-002; BH es la tarea que habilitaba el proveedor real, y no se habilita. B01 queda como evidencia válida del comportamiento del CLI 2.1.355 en Windows. Los criterios de B00 ya registrados (PR #21) se conservan por si se retoma.
 2. La fábrica se construye **sobre Claude Code**, con skills, subagentes, hooks y GitHub como estado. No se escribe un orquestador propio mientras Claude Code cubra la fase.
 3. Lo construido en la entrega A (la API, el Worker, la web, la plantilla de discovery, el validador y el formato de criterios) se conserva en `main` y se reutiliza donde sirva (§6).
 
@@ -48,7 +48,8 @@ La entrega B (PLAN-002) no lleva ahí. Su Worker invoca Claude Code **sin herram
 ```
 Idea ──► /discovery ──► spec (docs/specs/) ──► [Puerta 1] ──► /plan ──► plan (docs/plans/)
      ──► [Puerta 2] ──► /tasking ──► issues ──► /implementar (por issue, en worktree)
-     ──► PR borrador ──► CI + claude-code-review ──► /corregir-ci hasta verde
+     ──► PR borrador ──► CI ──► /corregir-ci hasta verde ──► listo para revisión
+     ──► claude-code-review ──► /corregir-ci hasta sin hallazgos bloqueantes
      ──► [Puerta 3: merge] ──► main ──► /deploy ──► [Puerta 4: producción] ──► verificación
 ```
 
@@ -87,7 +88,7 @@ Las puertas 1 y 2 pueden relajarse para proyectos pequeños una vez que la fábr
 | `docs/evidence/B00/validar.cs` y `MarkdownValidator` | Validación estructural de la spec antes de la puerta 1 |
 | Formato de criterios `AC-001 Dado … Cuando … Entonces …` | Formato obligatorio de criterios en specs y tareas |
 | `.github/pull_request_template.md` | Plantilla de PR de `/implementar` |
-| `claude-code-review.yml` | Revisión automática de la fase 5, sin cambios |
+| `claude-code-review.yml` | Base de la revisión automática de la fase 5, **con dos cambios**: (1) hoy no revisa borradores y deja el check en rojo a propósito, así que `/implementar` abre el PR en borrador, espera la CI en verde y entonces lo marca como listo; eso no es una puerta humana, porque el merge (puerta 3) sigue siendo del propietario; (2) su matriz de áreas y su prompt son de ForgeMind (rutas `src/ForgeMind.*`, SPEC-001, PLAN-001), así que se parametriza por proyecto: áreas y documentos de reglas en un archivo de configuración del repositorio. Se hace en F3 |
 | PLAN-001 y PLAN-002 | Ejemplos de la estructura que debe producir `/plan` |
 | API, Worker y web de A | Se quedan congeladas en `main`. Si más adelante hace falta un tablero de la fábrica, la web de A es candidata; no forma parte de este plan |
 
@@ -125,7 +126,7 @@ Cada incremento es un PR con evidencia y termina en algo usable.
 | **F0** | Base: `CLAUDE.md` con convenciones, estructura `.claude/`, hooks de guarda | Los hooks bloquean push a `main` y secretos; prueba con casos negativos | Hooks probados |
 | **F1** | `/discovery`: idea → preguntas → spec validada | Una spec de una idea real, con preguntas respondidas por el propietario y `validar.cs` en OK | Spec aprobada |
 | **F2** | `/plan` y `/tasking`: spec → plan → issues | Plan revisado e issues creados con criterios y dependencias | Plan aprobado |
-| **F3** | `/implementar`: issue → worktree → TDD → PR borrador → corregir CI | Un issue real llega a PR en verde sin edición manual de código | Merge por el propietario |
+| **F3** | `/implementar`: issue → worktree → TDD → PR borrador → corregir CI → listo para revisión → corregir hallazgos. Incluye parametrizar `claude-code-review.yml` por proyecto (§6) | Un issue real llega a PR en verde sin edición manual de código | Merge por el propietario |
 | **F4** | `/corregir-bug`: issue de bug o CI roja → prueba que reproduce → arreglo | Un bug real corregido con su prueba de regresión | Merge |
 | **F5** | `/deploy`: workflow con environment protegido y verificación posterior | Despliegue a un entorno de prueba con aprobación | Aprobación del environment |
 | **F6** | `/fabrica`: encadena F1 a F5 y paraleliza tareas con worktrees o workflows | Una idea pequeña llega a un entorno de prueba con solo las puertas humanas | Decisión de facturación (Q2) |

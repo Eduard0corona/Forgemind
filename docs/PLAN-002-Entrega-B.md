@@ -1,6 +1,6 @@
 # Software Factory · Plan técnico de la entrega B
 
-**Estado: EN PAUSA desde el 26 de diciembre de 2026** por decisión del propietario: el proyecto se reorienta a una fábrica con agentes sobre Claude Code ([[PLAN-003-Fabrica-con-agentes]]). B01 queda como evidencia válida; B00 y B02 a B07 no se ejecutan. Antes: **BORRADOR para revisión del propietario.** Este documento no autoriza implementación, gasto, cambios en Azure ni cambios a SPEC-001 v0.2. La línea base sigue siendo [[SPEC-001-v0.2]]. Continúa [[PLAN-001-Entrega-A]].
+**Estado: EN PAUSA desde el 26 de diciembre de 2026** por decisión del propietario: el proyecto se reorienta a una fábrica con agentes sobre Claude Code ([[PLAN-003-Fabrica-con-agentes]]). B01 queda como evidencia válida; B00, B02 a B07 y BH no se ejecutan; BH, que habilita el proveedor real, queda expresamente en pausa. Antes: **BORRADOR para revisión del propietario.** Este documento no autoriza implementación, gasto, cambios en Azure ni cambios a SPEC-001 v0.2. La línea base sigue siendo [[SPEC-001-v0.2]]. Continúa [[PLAN-001-Entrega-A]].
 
 Fecha del análisis: 21 de diciembre de 2026, sobre `main` `37d3184`. Revisado el 22 de diciembre de 2026 con la contrarrevisión de Codex y Claude sobre `1f2360f` (hallazgos B-CR-001 a B-CR-014) con la segunda revisión de Codex sobre el PR #16 (B-CR-015 a B-CR-020) y con la tercera (B-CR-021 a B-CR-026). Los cambios de esa revisión se marcan con su identificador.
 
