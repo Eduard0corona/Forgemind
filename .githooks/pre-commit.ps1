@@ -21,7 +21,8 @@ function Block([string] $reason) {
 }
 
 try {
-    $names = @(& git diff --cached --name-only --diff-filter=ACMRT)
+    # -z evita que git ponga entre comillas las rutas con caracteres no ASCII (core.quotePath).
+    $names = @(((& git diff --cached --name-only -z --diff-filter=ACMRT) -join '') -split "`0")
     if ($LASTEXITCODE -ne 0) { throw 'git diff --cached falló' }
     foreach ($n in $names) {
         if ($n -and (($n -replace '\\', '/') -match $SecretNamePattern)) { Block "commit con un archivo de secretos: $n" }

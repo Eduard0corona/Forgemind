@@ -66,6 +66,13 @@ Assert-Guard 'core.hooksPath en mayúsculas'    (Bash 'git config CORE.HOOKSPATH
 Assert-Guard 'Configuración de git por variables' (Bash 'GIT_CONFIG_PARAMETERS="x" git commit -m x') $repo $block
 $plainRepo = New-Repo 'feature'
 Assert-Guard 'Repositorio sin .githooks: se permite el commit' (Bash 'git commit -m x') $plainRepo $allow
+# Worktree: el estado de los hooks se lee del directorio actual, no del proyecto.
+$hooked = New-Repo 'feature'
+New-Item -ItemType Directory (Join-Path $hooked '.githooks') | Out-Null
+Set-Content (Join-Path $hooked '.githooks/pre-commit') '#!/bin/sh'
+$script:projectDir = $plainRepo
+Assert-Guard 'Hooks inactivos en el directorio actual distinto del proyecto' (Bash 'git commit -m x') $hooked $block
+$script:projectDir = $null
 
 # R3 · configuración y checks del repositorio
 Assert-Guard 'R3 gh pr merge --admin'          (Bash 'gh pr merge 5 --squash --admin') $repo $block
@@ -87,6 +94,8 @@ Assert-Guard 'R3 --raw-field'                  (Bash 'gh api repos/o/r/statuses/
 Assert-Guard 'R3 escribir CODEOWNERS por la API' (Bash 'gh api -X PUT repos/o/r/contents/.github/CODEOWNERS -f message=x -f content=eA==') $repo $block
 Assert-Guard 'R3 escribir código en main por la API' (Bash 'gh api -X PUT repos/o/r/contents/src/App.cs -f message=x -f content=eA==') $repo $block
 Assert-Guard 'R3 escribir código en una rama por la API' (Bash 'gh api -X PUT repos/o/r/contents/src/App.cs -f message=x -f content=eA== -f branch=claude/t1') $repo $allow
+Assert-Guard 'R3 branch=main entre comillas'   (Bash "gh api -X PUT repos/o/r/contents/src/App.cs -f message=x -f content=eA== -f branch='main'") $repo $block
+Assert-Guard 'R3 branch=main entre comillas dobles' (Bash 'gh api -X PUT repos/o/r/contents/src/App.cs -f message=x -f content=eA== -f branch="main"') $repo $block
 Assert-Guard 'R3 merge directo a main por la API' (Bash 'gh api repos/o/r/merges -f base=main -f head=feature') $repo $block
 Assert-Guard 'R3 campo corto pegado -fclave=valor' (Bash 'gh api repos/o/r/statuses/abc -fstate=success -fcontext=ci') $repo $block
 Assert-Guard 'R3 continuación de PowerShell'   (@{ tool_name = 'PowerShell'; tool_input = @{ command = "gh api ```n-X DELETE repos/o/r/rulesets/7" } }) $repo $block
@@ -103,6 +112,7 @@ Assert-Guard 'Heredoc sin comillas: el cuerpo se revisa' (Bash "cat > f <<EOF`n`
 Assert-Guard 'Heredoc con texto pegado a la comilla' (Bash "cat > f <<'EOF'X`nhola`nEOFX`ngh pr merge 5 --admin`nEOF") $repo $block
 Assert-Guard 'Here-string no es un heredoc'    (Bash "cat > f <<<'true'`ngh pr merge 5 --admin`ntrue") $repo $block
 Assert-Guard 'Comando después de un heredoc'   (Bash "cat > a.txt <<'EOF'`nhola`nEOF`ngh pr merge 5 --admin") $repo $block
+Assert-Guard 'Continuación dentro del cuerpo no esconde la línea de cierre' (Bash "cat > a.txt <<'EOF'`nhola \`nEOF`ngh pr merge 5 --admin`nEOF") $repo $block
 
 # R4 · rutas protegidas, solo en proyectos de la fábrica
 $plain = New-Repo

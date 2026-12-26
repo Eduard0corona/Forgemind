@@ -42,7 +42,7 @@ function Test-RepoSettings([string] $command) {
     foreach ($m in [regex]::Matches($command, '\bgh\s+api\b([^;&|\n]*)')) {
         $a = $m.Groups[1].Value
         # /git/refs y /merges mueven una rama (como main) sin PR; /contents/ escribe en main si no lleva otra rama.
-        $toBranch = $a -match '(-f|-F|--field|--raw-field)(\s+|=)?branch=(?!(main|master)(\s|$))\S'
+        $toBranch = $a -match '(-f|-F|--field|--raw-field)(\s+|=)?branch=[''"]?(?!(main|master)[''"]?(\s|$))[^\s''"]'
         $sensitive = $a -match '/rulesets|/branches/\S+/protection|/statuses/|/check-runs|/check-suites|/collaborators|/hooks\b|/git/refs|/merges\b|/contents/(\.github/|\.claude/|\.githooks/|CLAUDE\.md|\.mcp\.json|(docs/)?CODEOWNERS)' -or
             ($a -match '/contents/' -and -not $toBranch)
         $write = $a -match '(-X|--method)(\s*|=)(POST|PUT|PATCH|DELETE)\b' -or $a -match '(^|\s)(-[fF]|--field|--raw-field|--input)(\s|=|\S)'
@@ -100,9 +100,9 @@ try {
 
     if ($tool -eq 'Bash' -or $tool -eq 'PowerShell') {
         # Une las continuaciones de línea antes de analizar (\ en bash, acento grave en PowerShell).
-        $raw = ([string]$event.tool_input.command) -replace '\\\r?\n', ' '
-        if ($tool -eq 'PowerShell') { $raw = $raw -replace '`\r?\n', ' ' }
-        $command = Remove-HeredocBodies $raw
+        # Primero se quitan los heredocs: una continuación dentro del cuerpo no debe comerse la línea de cierre.
+        $command = (Remove-HeredocBodies ([string]$event.tool_input.command)) -replace '\\\r?\n', ' '
+        if ($tool -eq 'PowerShell') { $command = $command -replace '`\r?\n', ' ' }
         $reason = Test-GitHooks $command $dir
         if (-not $reason) { $reason = Test-RepoSettings $command }
         if (-not $reason -and (Test-FactoryProject $dir) -and $command -match $ProtectedInCommandPattern -and $command -match $WriteIndicator) {

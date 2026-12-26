@@ -35,7 +35,8 @@ function Assert-Git([string] $name, [string] $repo, [string[]] $gitArgs, [bool] 
     $out = (& git -C $repo @gitArgs 2>&1) -join "`n"
     $ok = $LASTEXITCODE -eq 0
     # Un rechazo tiene que venir del hook, no de otro error de git.
-    $byHook = $ok -or $out -match 'Bloqueado por el hook'
+    # Ni el error interno del hook ni la falta de pwsh cuentan como un rechazo por regla.
+    $byHook = $ok -or ($out -match 'Bloqueado por el hook \S+ \(PLAN-003' -and $out -notmatch 'error interno')
     if ($ok -eq $expectOk -and $byHook) { Write-Host "ok   $name" }
     else { $script:failures++; Write-Host "FAIL $name (esperado $(if ($expectOk) {'aceptado'} else {'rechazado'})) $out" }
 }
@@ -61,6 +62,14 @@ git -C $r reset -q; Remove-Item -Force (Join-Path $r '.env')
 Set-Content (Join-Path $r '.env.example') 'X='
 git -C $r add -f .env.example
 Assert-Git 'pre-commit permite .env.example' $r @('commit', '-q', '-m', 'x') $true
+
+# Rutas con caracteres no ASCII: git las pone entre comillas salvo con -z o core.quotePath=false.
+$sub = Join-Path $r 'producción'
+New-Item -ItemType Directory $sub | Out-Null
+Set-Content (Join-Path $sub 'app.pfx') 'x'
+git -C $r add -f 'producción/app.pfx'
+Assert-Git 'pre-commit rechaza un secreto en una ruta no ASCII' $r @('commit', '-q', '-m', 'x') $false
+git -C $r reset -q; Remove-Item -Recurse -Force $sub
 
 Set-Content (Join-Path $r 'README.md') $token
 Assert-Git 'pre-commit rechaza commit -a con un token sin preparar' $r @('commit', '-q', '-a', '-m', 'x') $false
