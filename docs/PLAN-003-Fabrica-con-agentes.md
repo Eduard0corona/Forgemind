@@ -25,8 +25,8 @@ La entrega B (PLAN-002) no lleva ahí. Su Worker invoca Claude Code **sin herram
 | # | Fase | Entrada | Salida |
 |---|---|---|---|
 | 1 | Discovery | Idea en texto | Preguntas y, con las respuestas, una spec con criterios de aceptación |
-| 2 | Plan | Spec aprobada | Plan técnico con decisiones, riesgos y alternativas |
-| 3 | Tasking | Plan aprobado | Tareas pequeñas como issues de GitHub, con dependencias y criterios |
+| 2 | Plan | Spec validada | Plan técnico con decisiones, riesgos y alternativas |
+| 3 | Tasking | Plan completo | Tareas pequeñas como issues de GitHub, con dependencias y criterios |
 | 4 | Implementación | Una tarea | Rama, pruebas primero (TDD), código y PR en borrador |
 | 5 | Revisión y corrección | PR | Revisión automática y correcciones hasta CI en verde y sin hallazgos bloqueantes |
 | 6 | Bug fixing | Issue de bug o CI roja en `main` | Prueba que reproduce, corrección y PR |
@@ -60,7 +60,7 @@ Idea ──► /discovery (pregunta al propietario) ──► spec (docs/specs/)
 | Hooks | Guardas: no push a `main`, no secretos en commits, no deploy sin aprobación, no cambios a rutas protegidas sin el propietario | `.claude/settings.json` |
 | Orquestación | Una skill `/fabrica` que encadena fases; para muchas tareas en paralelo, workflows o subagentes en worktrees | `.claude/skills/fabrica/` |
 | CI | La que ya existe (build, pruebas, React y `claude-code-review`) | `.github/workflows/` |
-| Deploy | GitHub Actions con un *environment* protegido que exige aprobación | `.github/workflows/` |
+| Deploy | Skill `/deploy` que despliega en la PC del propietario (por ejemplo, Docker Compose) solo después de su aprobación explícita | `.claude/skills/deploy/` |
 
 Claude Code ya ofrece lo necesario para la orquestación:
 - **Subagentes en segundo plano**, que corren en paralelo.
@@ -82,9 +82,9 @@ No hace falta construir un orquestador.
 
 **Condiciones de merge automático.** Todas tienen que cumplirse; las comprueba GitHub (protección de rama o *ruleset* con *auto-merge*), no un prompt:
 1. CI completa en verde para el último commit.
-2. `claude-code-review` con 0 BLOCKER y 0 MAJOR para ese mismo commit.
+2. `claude-code-review` con 0 BLOCKER y 0 MAJOR para ese mismo commit, y con todo el diff revisado. **Hoy el check no lo garantiza:** solo falla con BLOCKER o con la revisión incompleta, y deja en verde un PR que cambia el propio workflow (área `not-run`). §6 agrega ese cambio; hasta entonces no hay merge automático.
 3. Ningún hilo de revisión sin resolver.
-4. El PR no toca rutas protegidas: `.github/workflows/`, `.claude/settings.json`, `.claude/hooks/` ni la configuración de la revisión. Un PR que las toca necesita merge del propietario, porque con ellas la fábrica podría desactivar sus propias guardas.
+4. El PR no toca rutas protegidas: `.github/workflows/`, `.claude/settings.json`, `.claude/hooks/` ni la configuración de la revisión. Un PR que las toca necesita merge del propietario, porque con ellas la fábrica podría desactivar sus propias guardas. **Mecanismo:** un archivo `CODEOWNERS` asigna esas rutas al propietario y un *ruleset* de `main` exige la revisión de *code owners*. Así, un PR que toca esas rutas necesita la aprobación del propietario y los demás no. Se confirma en F3 que el ruleset se comporta así con cero aprobaciones generales.
 
 **Alcance.** El merge automático aplica a los proyectos que construye la fábrica, empezando por el piloto. Los cambios a la fábrica misma (este repositorio, sus skills y hooks) siguen con merge del propietario, como hasta ahora.
 
@@ -96,10 +96,10 @@ No hace falta construir un orquestador.
 | Pieza existente | Uso en la fábrica |
 |---|---|
 | `docs/evidence/B00/plantilla-discovery-b00.md` | Base de la skill `/discovery`: once secciones, dictamen, hechos contra supuestos, no inventar datos |
-| `docs/evidence/B00/validar.cs` y `MarkdownValidator` | Validación estructural de la spec antes de la puerta 1 |
+| `docs/evidence/B00/validar.cs` y `MarkdownValidator` | Validación estructural de la spec antes de pasar al plan |
 | Formato de criterios `AC-001 Dado … Cuando … Entonces …` | Formato obligatorio de criterios en specs y tareas |
 | `.github/pull_request_template.md` | Plantilla de PR de `/implementar` |
-| `claude-code-review.yml` | Base de la revisión automática de la fase 5, **con dos cambios**: (1) hoy no revisa borradores y deja el check en rojo a propósito, así que `/implementar` abre el PR en borrador, espera la CI en verde y entonces lo marca como listo; eso no es una puerta humana, porque el merge (puerta 3) sigue siendo del propietario; (2) su matriz de áreas y su prompt son de ForgeMind (rutas `src/ForgeMind.*`, SPEC-001, PLAN-001), así que se parametriza por proyecto: áreas y documentos de reglas en un archivo de configuración del repositorio. Se hace en F3 |
+| `claude-code-review.yml` | Base de la revisión automática de la fase 5, **con tres cambios**: (1) hoy no revisa borradores y deja el check en rojo a propósito, así que `/implementar` abre el PR en borrador, espera la CI en verde y entonces lo marca como listo; eso no es una puerta humana: el merge lo deciden después las condiciones de merge automático (§5); (2) su matriz de áreas y su prompt son de ForgeMind (rutas `src/ForgeMind.*`, SPEC-001, PLAN-001), así que se parametriza por proyecto: áreas y documentos de reglas en un archivo de configuración del repositorio. (3) el check `claude-review` también falla con MAJOR > 0 y con cualquier área `not-run`, para que la condición 2 de merge automático la compruebe GitHub. Se hace en F3 |
 | PLAN-001 y PLAN-002 | Ejemplos de la estructura que debe producir `/plan` |
 | API, Worker y web de A | Se quedan congeladas en `main`. Si más adelante hace falta un tablero de la fábrica, la web de A es candidata; no forma parte de este plan |
 
@@ -110,7 +110,7 @@ No hace falta construir un orquestador.
 - **Hooks de guarda**:
   - No hay `git push` a `main`.
   - No hay commits con archivos de secretos (`.env`, `*.dpapi`, credenciales).
-  - No se ejecuta `deploy` sin la aprobación del environment.
+  - No se ejecuta `/deploy` sin la aprobación explícita del propietario en la conversación.
   - No se borran ramas ajenas.
 - **Hooks que fallan cerrados:** se configuran con `onFailure: "block"` cuando son una puerta. La documentación advierte que, sin eso, no se debe contar con un hook bloqueado como puerta.
 - **Permisos por fase.** Discovery y plan no necesitan `Bash`. El implementador sí, pero sin red salvo los registros de paquetes. Deploy es local (Q4): corre en la PC del propietario, no necesita credenciales de nube y se lanza solo con su aprobación.
