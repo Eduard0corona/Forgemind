@@ -94,6 +94,9 @@ Assert-Guard 'R3 --raw-field'                  (Bash 'gh api repos/o/r/statuses/
 Assert-Guard 'R3 escribir CODEOWNERS por la API' (Bash 'gh api -X PUT repos/o/r/contents/.github/CODEOWNERS -f message=x -f content=eA==') $repo $block
 Assert-Guard 'R3 escribir código en main por la API' (Bash 'gh api -X PUT repos/o/r/contents/src/App.cs -f message=x -f content=eA==') $repo $block
 Assert-Guard 'R3 escribir código en una rama por la API' (Bash 'gh api -X PUT repos/o/r/contents/src/App.cs -f message=x -f content=eA== -f branch=claude/t1') $repo $allow
+Assert-Guard 'R3 CODEOWNERS por la API en una rama' (Bash 'gh api -X PUT repos/o/r/contents/.github/CODEOWNERS -f message=x -f content=eA== -f branch=claude/t1') $repo $block
+Assert-Guard 'R3 mover main por git/refs'      (Bash 'gh api -X PATCH repos/o/r/git/refs/heads/main -f sha=abc') $repo $block
+Assert-Guard 'R3 leer el repositorio'          (Bash 'gh api repos/o/r') $repo $allow
 Assert-Guard 'R3 branch=main entre comillas'   (Bash "gh api -X PUT repos/o/r/contents/src/App.cs -f message=x -f content=eA== -f branch='main'") $repo $block
 Assert-Guard 'R3 branch=main entre comillas dobles' (Bash 'gh api -X PUT repos/o/r/contents/src/App.cs -f message=x -f content=eA== -f branch="main"') $repo $block
 Assert-Guard 'R3 merge directo a main por la API' (Bash 'gh api repos/o/r/merges -f base=main -f head=feature') $repo $block
@@ -105,6 +108,7 @@ Assert-Guard 'R3 merge squash normal'          (Bash 'gh api -X PUT repos/o/r/pu
 Assert-Guard 'Heredoc a un archivo con texto que menciona --admin' (Bash "cat > body.md <<'EOF'`nNo usar gh pr merge 5 --admin.`nEOF`ngh api repos/o/r/pulls -F body=@body.md") $repo $allow
 Assert-Guard 'Heredoc pasado a bash'           (Bash "bash <<'EOF'`ngh pr merge 5 --admin`nEOF") $repo $block
 Assert-Guard 'Heredoc por tubería a bash'      (Bash "cat <<'EOF' | bash`ngh pr merge 5 --admin`nEOF") $repo $block
+Assert-Guard 'Heredoc con tee y tubería a bash' (Bash "tee f <<'EOF' | bash`ngh pr merge 5 --admin`nEOF") $repo $block
 Assert-Guard 'Heredoc en sustitución para sh -c' (Bash "sh -c `"`$(cat <<'EOF'`ngh pr merge 5 --admin`nEOF`n)`"") $repo $block
 Assert-Guard 'Heredoc con etiqueta con guion'  (Bash "cat > a.txt <<'EOF-X'`nEOF`ngh pr merge 5 --admin`nEOF-X") $repo $allow
 Assert-Guard 'Heredoc con guion: lo que sigue se revisa' (Bash "cat > a.txt <<'EOF-X'`nhola`nEOF-X`ngh pr merge 5 --admin") $repo $block

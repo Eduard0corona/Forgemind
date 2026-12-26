@@ -89,11 +89,11 @@ foreach ($k in $samples.Keys) {
     Assert-Git "pre-commit rechaza $k" $r @('commit', '-q', '-m', 'x') $false
     git -C $r reset -q; Remove-Item (Join-Path $r 'p.txt')
 }
-foreach ($n in @('app.pfx', 'claude-token.dpapi', 'id_rsa', 'credentials.json', 'secrets.json', 'cert.p12', 'site.publishsettings', 'tls.key')) {
+foreach ($n in @('.env.production', 'app.pfx', 'claude-token.dpapi', 'id_rsa', 'credentials.json', 'secrets.json', 'cert.p12', 'site.publishsettings', 'tls.key')) {
     Set-Content (Join-Path $r $n) 'x'
     git -C $r add -f $n
     Assert-Git "pre-commit rechaza el archivo $n" $r @('commit', '-q', '-m', 'x') $false
-    git -C $r reset -q; Remove-Item (Join-Path $r $n)
+    git -C $r reset -q; Remove-Item -Force (Join-Path $r $n)
 }
 
 # pre-commit desde un worktree: el hook ve el índice de ese worktree
