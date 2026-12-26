@@ -81,14 +81,16 @@ No hace falta construir un orquestador.
 | **Producción** | **El propietario** | Aprueba de forma explícita cada despliegue. Es efecto externo e irreversible |
 
 **Condiciones de merge automático.** Todas tienen que cumplirse; las comprueba GitHub (protección de rama o *ruleset* con *auto-merge*), no un prompt:
-1. CI completa en verde para el último commit.
+1. CI completa en verde para el último commit. Los checks requeridos del ruleset fijan su fuente (*expected source*: GitHub Actions), para que un *commit status* o un *check run* con el mismo nombre publicado por otra identidad no cuente; esto aplica también a la condición 2.
 2. `claude-code-review` con 0 BLOCKER y 0 MAJOR para ese mismo commit, y con todo el diff revisado. **Hoy el check no lo garantiza:** solo falla con BLOCKER o con la revisión incompleta, y deja en verde un PR que cambia el propio workflow (área `not-run`). §6 agrega ese cambio; hasta entonces no hay merge automático. Un check omitido cuenta como aprobado en GitHub, y hoy `claude-review` se omite en los PRs de Dependabot y de forks; por eso esos PRs no tienen merge automático: el cambio (4) de §6 hace que el check termine en rojo, no omitido, cuando no hubo revisión real.
 3. Ningún hilo de revisión sin resolver (regla *require conversation resolution* del ruleset). GitHub deja que cualquiera con escritura resuelva un hilo, así que la fábrica solo resuelve hilos abiertos por su propia identidad o por la revisión automática, y solo después de responder qué cambió; un hook lo comprueba (§7). Los hilos del propietario los resuelve él.
-4. El PR no toca rutas protegidas: `.github/workflows/`, `.claude/settings.json`, `.claude/hooks/`, la configuración de la revisión ni el propio `CODEOWNERS` (si no, un primer PR podría quitar sus entradas y un segundo cambiar las guardas sin el propietario). Un PR que las toca necesita merge del propietario, porque con ellas la fábrica podría desactivar sus propias guardas. **Mecanismo:** un archivo `CODEOWNERS` asigna esas rutas al propietario y un *ruleset* de `main` exige la revisión de *code owners*, descarta las aprobaciones al haber un push nuevo (*dismiss stale reviews on push*) y exige que el último push lo apruebe alguien distinto de quien lo empujó (*require approval of the most recent push*); así una aprobación vieja no deja pasar un commit posterior de la fábrica. Así, un PR que toca esas rutas necesita la aprobación del propietario y los demás no. Se confirma en F3 que el ruleset se comporta así con cero aprobaciones generales.
+4. El PR no toca rutas protegidas: `.github/workflows/`, todo `.claude/` (settings, hooks, agents, skills), `CLAUDE.md`, `.mcp.json`, la configuración de la revisión ni el propio `CODEOWNERS`. Todo lo que la revisión automática carga desde la cabeza del PR está protegido, porque con ello un PR podría dirigir a su propio revisor (si no, un primer PR podría quitar sus entradas y un segundo cambiar las guardas sin el propietario). Un PR que las toca necesita merge del propietario, porque con ellas la fábrica podría desactivar sus propias guardas. **Mecanismo:** un archivo `CODEOWNERS` asigna esas rutas al propietario y un *ruleset* de `main` exige la revisión de *code owners*, descarta las aprobaciones al haber un push nuevo (*dismiss stale reviews on push*) y exige que el último push lo apruebe alguien distinto de quien lo empujó (*require approval of the most recent push*); así una aprobación vieja no deja pasar un commit posterior de la fábrica. Así, un PR que toca esas rutas necesita la aprobación del propietario y los demás no. Se confirma en F3 que el ruleset se comporta así con cero aprobaciones generales.
 
 **Alcance.** El merge automático aplica a los proyectos que construye la fábrica, empezando por el piloto. Los cambios a la fábrica misma (este repositorio, sus skills y hooks) siguen con merge del propietario, como hasta ahora.
 
 **Identidad de la fábrica.** Las condiciones solo funcionan si la fábrica actúa en GitHub con una identidad propia, distinta de la del propietario: una GitHub App o una cuenta de máquina, con permisos de escritura sobre el repositorio pero **sin rol de administrador y fuera de la lista de *bypass*** del ruleset. Con las credenciales del propietario, la fábrica podría fusionar con `--admin`, saltarse la revisión de *code owners* o borrar el ruleset. Además, el propietario no puede aprobar su propio PR, así que un PR de rutas protegidas firmado con su identidad solo entraría con *bypass*. Los hooks de §7 niegan además esas acciones como segunda barrera.
+
+**La configuración exacta del ruleset** (reglas, checks requeridos y su fuente, *code owners*, *bypass*) se escribe como archivo versionado en F3 y se prueba con casos negativos antes de activar el merge automático: un PR que toca una ruta protegida, uno con MAJOR, uno con un status falso y uno con un push posterior a la aprobación.
 
 **Riesgo aceptado.** Sin puerta en la spec, la fábrica puede construir algo equivocado con total confianza. Se mitiga con las preguntas de discovery, la trazabilidad spec → plan → tareas → pruebas y la puerta de producción; la decisión se revisa después del piloto.
 
@@ -113,8 +115,9 @@ No hace falta construir un orquestador.
   - No hay `git push` a `main`.
   - No hay commits con archivos de secretos (`.env`, `*.dpapi`, credenciales).
   - No se ejecuta `/deploy` sin la aprobación explícita del propietario en la conversación.
+  - No se publican *commit statuses* ni *check runs* (`gh api` a `statuses/` o `check-runs`).
   - No se usa `gh pr merge --admin`, ni se cambian rulesets, protección de rama, `CODEOWNERS`, colaboradores o permisos del repositorio.
-  - No se editan las rutas protegidas de §5 (condición 4): `.github/workflows/`, `.claude/settings.json`, `.claude/hooks/`, la configuración de la revisión ni `CODEOWNERS`. Un `PreToolUse` sobre `Edit`, `Write` y `Bash` niega esas rutas en los proyectos que construye la fábrica; cuando el propietario pide un cambio ahí, lo hace en una sesión suya sin ese hook, y el PR pasa por su aprobación de *code owner*.
+  - No se editan las rutas protegidas de §5 (condición 4). Un `PreToolUse` sobre `Edit`, `Write` y `Bash` niega esas rutas en los proyectos que construye la fábrica; cuando el propietario pide un cambio ahí, lo hace en una sesión suya sin ese hook, y el PR pasa por su aprobación de *code owner*.
   - No se resuelven hilos de revisión abiertos por otra identidad que la fábrica o la revisión automática.
   - Los hooks corren en la máquina del propietario y son una segunda barrera: la primera es GitHub (ruleset, `CODEOWNERS` e identidad de la fábrica sin *bypass*).
   - No se borran ramas ajenas.
@@ -157,8 +160,8 @@ Cada incremento es un PR con evidencia y termina en algo usable.
 | La fábrica produce código plausible pero equivocado | Preguntas de discovery, TDD obligatorio, criterios `AC-` verificables, trazabilidad, revisión automática, condiciones de merge automático y puerta de producción |
 | La fábrica desactiva sus propias guardas | Rutas protegidas (§5, condición 4) con merge del propietario y hooks que niegan su edición |
 | Los prompts de las skills se ignoran | Las reglas duras van en hooks; las skills definen el criterio de terminado y la CI lo comprueba |
-| Costo descontrolado en modo desatendido | F6 solo con API key y tope de gasto (Q2); hasta entonces, modo interactivo |
-| Términos de la suscripción | Uso interactivo hasta F5; revisar términos antes de F6 o de cualquier uso de terceros |
+| Costo descontrolado en modo desatendido | F6 solo con API key y tope de gasto (Q2); hasta entonces, modo supervisado (§8) |
+| Términos de la suscripción | Modo supervisado hasta F5, como riesgo aceptado porque no está cubierto de forma expresa (§8); revisar términos antes de F6 o de cualquier uso de terceros |
 | Contexto que se agota en tareas largas | Tareas pequeñas (fase 3), subagentes por tarea y estado en GitHub, no en la conversación |
 | Funciones de Claude Code que cambian | Cada skill documenta la versión con la que se probó; el banco de B01 sirve de modelo para comprobaciones por versión |
 
