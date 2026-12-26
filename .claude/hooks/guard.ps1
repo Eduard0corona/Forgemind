@@ -1,0 +1,137 @@
+# Guarda de la fábrica (PLAN-003 §7). Hook PreToolUse de Claude Code.
+# Lee el evento en JSON por stdin. Sale con 2 y un motivo en stderr para bloquear; con 0 para permitir.
+# Falla cerrado: cualquier error interno también sale con 2.
+#
+# Reglas siempre activas:
+#   R1 push a main o master (refspec explícito, --all, --mirror o push sin refspec estando en main)
+#   R2 archivos o contenido de secretos en git add o git commit
+#   R3 gh pr merge --admin; escrituras por gh api a rulesets, protección de rama, statuses, check runs,
+#      colaboradores o webhooks
+# Regla activa solo en proyectos de la fábrica (.claude/fabrica.json con "proyectoFabrica": true):
+#   R4 edición de rutas protegidas (PLAN-003 §5, condición 4)
+#
+# Es una segunda barrera: lee el texto del comando y no ve lo que lanza un script. La primera es GitHub.
+
+$ErrorActionPreference = 'Stop'
+
+function Get-Refspecs([string] $args_) {
+    # Tokens que no son opciones; el primero es el remoto.
+    $tokens = @($args_ -split '\s+' | Where-Object { $_ -and -not $_.StartsWith('-') })
+    if ($tokens.Count -le 1) { return @() }
+    return $tokens[1..($tokens.Count - 1)]
+}
+
+function Test-PushToMain([string] $command, [string] $dir) {
+    foreach ($m in [regex]::Matches($command, '\bgit\b(?:\s+-C\s+\S+)?[^;&|\n]*?\bpush\b([^;&|\n]*)')) {
+        $args_ = $m.Groups[1].Value.Trim()
+        if ($args_ -match '(^|\s)--(all|mirror)(\s|$)') { return 'push con --all o --mirror' }
+        $refspecs = Get-Refspecs $args_
+        foreach ($r in $refspecs) {
+            $target = ($r.TrimStart('+') -split ':')[-1]
+            if ($target -match '^(refs/heads/)?(main|master)$') { return "push a $target" }
+        }
+        if ($refspecs.Count -eq 0) {
+            $branch = (& git -C $dir rev-parse --abbrev-ref HEAD 2>$null)
+            if ($branch -in @('main', 'master')) { return "push sin refspec desde la rama $branch" }
+        }
+    }
+    return $null
+}
+
+$SecretNamePattern = '(^|/)\.env(\.(?!example$|sample$|template$)[^/]+)?$|\.dpapi$|\.pfx$|\.p12$|\.key$|(^|/)id_(rsa|ed25519|ecdsa|dsa)$|(^|/)credentials\.json$|(^|/)secrets?\.json$|\.publishsettings$'
+$SecretContentPatterns = @(
+    'sk-ant-[A-Za-z0-9_\-]{20,}',
+    'gh[pousr]_[A-Za-z0-9]{30,}',
+    'github_pat_[A-Za-z0-9_]{30,}',
+    '-----BEGIN [A-Z ]*PRIVATE KEY-----',
+    'AKIA[0-9A-Z]{16}',
+    'AccountKey=[A-Za-z0-9+/=]{40,}'
+)
+
+function Test-SecretName([string] $path) {
+    return ($path -replace '\\', '/') -match $SecretNamePattern
+}
+
+function Test-Secrets([string] $command, [string] $dir) {
+    foreach ($m in [regex]::Matches($command, '\bgit\b(?:\s+-C\s+\S+)?\s+add\b([^;&|\n]*)')) {
+        foreach ($p in @($m.Groups[1].Value -split '\s+' | Where-Object { $_ -and -not $_.StartsWith('-') })) {
+            if (Test-SecretName $p.Trim('"', "'")) { return "git add de un archivo de secretos: $p" }
+        }
+    }
+    foreach ($m in [regex]::Matches($command, '\bgit\b(?:\s+-C\s+\S+)?\s+commit\b([^;&|\n]*)')) {
+        $all = $m.Groups[1].Value -match '(^|\s)(--all|-[a-zA-Z]*a[a-zA-Z]*)(\s|$)'
+        $names = @(& git -C $dir diff --cached --name-only 2>$null)
+        $diff = (& git -C $dir diff --cached -U0 2>$null) -join "`n"
+        if ($all) {
+            $names += @(& git -C $dir diff --name-only 2>$null)
+            $diff += "`n" + ((& git -C $dir diff -U0 2>$null) -join "`n")
+        }
+        foreach ($n in $names) { if ($n -and (Test-SecretName $n)) { return "commit con un archivo de secretos: $n" } }
+        $added = ($diff -split "`n" | Where-Object { $_.StartsWith('+') -and -not $_.StartsWith('+++') }) -join "`n"
+        foreach ($p in $SecretContentPatterns) {
+            if ($added -match $p) { return 'commit con contenido que parece un secreto (token o clave privada)' }
+        }
+    }
+    return $null
+}
+
+function Test-RepoSettings([string] $command) {
+    if ($command -match '\bgh\s+pr\s+merge\b[^;&|\n]*--admin') { return 'gh pr merge --admin' }
+    foreach ($m in [regex]::Matches($command, '\bgh\s+api\b([^;&|\n]*)')) {
+        $a = $m.Groups[1].Value
+        $sensitive = $a -match '/rulesets|/branches/\S+/protection|/statuses/|/check-runs|/check-suites|/collaborators|/hooks\b'
+        $write = $a -match '(-X|--method)\s*(POST|PUT|PATCH|DELETE)' -or $a -match '(^|\s)(-f|-F|--field|--raw-field|--input)(\s|=)'
+        if ($sensitive -and $write) { return 'escritura por gh api a la configuración o a los checks del repositorio' }
+    }
+    return $null
+}
+
+$ProtectedPathPattern = '(^|/)\.github/workflows/|(^|/)\.claude/|(^|/)CLAUDE\.md$|(^|/)\.mcp\.json$|(^|/)CODEOWNERS$'
+$ProtectedInCommandPattern = '\.github/workflows|\.claude/|\.claude\\|CLAUDE\.md|\.mcp\.json|CODEOWNERS'
+$WriteIndicator = '>|\btee\b|\bsed\b[^;&|\n]*\s-i|\b(mv|cp|rm|truncate|touch|chmod|ln|dd)\b|\bgit\s+(rm|mv|checkout|restore|apply)\b|Set-Content|Add-Content|Out-File|Remove-Item|Move-Item|Copy-Item|New-Item'
+
+function Test-FactoryProject([string] $dir) {
+    $marker = Join-Path $dir '.claude/fabrica.json'
+    if (-not (Test-Path $marker)) { return $false }
+    return [bool]((Get-Content $marker -Raw | ConvertFrom-Json).proyectoFabrica)
+}
+
+function Get-RelativePath([string] $path, [string] $dir) {
+    $p = $path -replace '\\', '/'
+    $d = ($dir -replace '\\', '/').TrimEnd('/')
+    if ($p.StartsWith("$d/", [StringComparison]::OrdinalIgnoreCase)) { return $p.Substring($d.Length + 1) }
+    return $p
+}
+
+try {
+    $event = [Console]::In.ReadToEnd() | ConvertFrom-Json
+    $dir = if ($env:CLAUDE_PROJECT_DIR) { $env:CLAUDE_PROJECT_DIR } elseif ($event.cwd) { $event.cwd } else { (Get-Location).Path }
+    $tool = [string]$event.tool_name
+    $reason = $null
+
+    if ($tool -eq 'Bash' -or $tool -eq 'PowerShell') {
+        $command = [string]$event.tool_input.command
+        $reason = Test-PushToMain $command $dir
+        if (-not $reason) { $reason = Test-Secrets $command $dir }
+        if (-not $reason) { $reason = Test-RepoSettings $command }
+        if (-not $reason -and (Test-FactoryProject $dir) -and $command -match $ProtectedInCommandPattern -and $command -match $WriteIndicator) {
+            $reason = 'comando que escribe en una ruta protegida'
+        }
+    }
+    elseif ($tool -in @('Edit', 'Write', 'MultiEdit', 'NotebookEdit')) {
+        $path = [string]$(if ($event.tool_input.file_path) { $event.tool_input.file_path } else { $event.tool_input.notebook_path })
+        if ((Test-FactoryProject $dir) -and ((Get-RelativePath $path $dir) -match $ProtectedPathPattern)) {
+            $reason = "edición de una ruta protegida: $path"
+        }
+    }
+
+    if ($reason) {
+        [Console]::Error.WriteLine("Bloqueado por la guarda de la fábrica (PLAN-003 §7): $reason. Si es intencional, lo hace el propietario.")
+        exit 2
+    }
+    exit 0
+}
+catch {
+    [Console]::Error.WriteLine("Guarda de la fábrica: error interno, se bloquea por seguridad: $($_.Exception.Message)")
+    exit 2
+}

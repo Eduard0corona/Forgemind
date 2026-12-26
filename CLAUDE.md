@@ -1,0 +1,42 @@
+# ForgeMind · instrucciones para Claude Code
+
+Este repositorio es la base de una software factory con agentes sobre Claude Code. El plan vigente es [PLAN-003](docs/PLAN-003-Fabrica-con-agentes.md). La entrega A (API, Worker y web) está congelada: la CI la sigue probando, pero no se le agregan funciones. La entrega B ([PLAN-002](docs/PLAN-002-Entrega-B.md)) está en pausa.
+
+## Idioma y estilo
+
+- Documentación, commits, PRs y comentarios en español de México.
+- Código y nombres técnicos en inglés cuando ya siguen esa convención en el archivo.
+- Fechas absolutas en los documentos (por ejemplo, 26 de diciembre de 2026), nunca «ayer» o «la semana pasada».
+
+## Flujo de trabajo
+
+Se sigue [CONTRIBUTING.md](CONTRIBUTING.md). En resumen:
+
+1. Una rama por tarea a partir de `main`; nunca se trabaja ni se empuja directo a `main`.
+2. TDD: primero la prueba que falla, luego el código, y se registra en el PR el fallo y el resultado.
+3. El PR se abre en borrador con la plantilla `.github/pull_request_template.md` y se marca como listo cuando la CI está en verde.
+4. La revisión automática (`claude-code-review`) cuenta como revisión independiente cuando corre completa.
+5. En este repositorio **el merge lo hace el propietario**, siempre con su autorización explícita y sobre el commit revisado. No se activa *auto-merge*. El merge automático de PLAN-003 §5 aplica solo a los proyectos que construye la fábrica.
+
+## Comandos
+
+- .NET 10: `dotnet test ForgeMind.slnx -m:1`
+- Web (`factory-web`, Node 24): `npm ci` y `npm test` después de `dotnet build ForgeMind.slnx -c Release`
+- Guardas de la fábrica (PowerShell 7): `pwsh -NoProfile -File tests/hooks/guard.Tests.ps1`
+
+## Guardas (hooks)
+
+`.claude/settings.json` ejecuta `.claude/hooks/guard.ps1` antes de cada comando de shell y de cada edición de archivos. Bloquea:
+
+- R1: push a `main` o `master`.
+- R2: archivos o contenido de secretos en `git add` o `git commit`.
+- R3: `gh pr merge --admin` y escrituras por `gh api` a rulesets, protección de rama, statuses, check runs, colaboradores o webhooks.
+- R4: edición de rutas protegidas (workflows, `.claude/`, `CLAUDE.md`, `.mcp.json`, `CODEOWNERS`), solo en proyectos de la fábrica, es decir, con `.claude/fabrica.json` y `"proyectoFabrica": true`. Este repositorio no lo tiene.
+
+El hook falla cerrado: requiere `pwsh` (PowerShell 7) en el `PATH`, y si no puede correr, Claude Code bloquea la acción. Si una guarda bloquea algo legítimo, se le avisa al propietario; no se busca la forma de rodearla.
+
+## Secretos
+
+- Nunca se escriben, se muestran ni se suben valores de tokens, claves o contraseñas.
+- El token del Worker vive solo en DPAPI en la PC del propietario (ADR-001). Claude no lo lee ni lo descifra.
+- Los pasos con credenciales (`setup-token`, guardar el token) los hace el propietario.

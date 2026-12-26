@@ -1,0 +1,126 @@
+# Pruebas de la guarda de la fábrica (.claude/hooks/guard.ps1).
+# Cada caso envía un evento PreToolUse por stdin y comprueba el código de salida: 2 bloquea, 0 permite.
+# Uso: pwsh -NoProfile -File tests/hooks/guard.Tests.ps1. Sale con 1 si algún caso falla.
+# Los secretos de prueba se arman en tiempo de ejecución para que este archivo no contenga ninguno.
+
+$ErrorActionPreference = 'Stop'
+$guard = Join-Path $PSScriptRoot '../../.claude/hooks/guard.ps1' | Resolve-Path
+$pwsh = (Get-Process -Id $PID).Path
+$failures = 0
+$count = 0
+
+function New-Repo([string] $branch = 'feature') {
+    $dir = Join-Path ([IO.Path]::GetTempPath()) ("guard-" + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory $dir | Out-Null
+    git -C $dir init -q -b $branch
+    git -C $dir config user.email 'test@example.invalid'
+    git -C $dir config user.name 'test'
+    Set-Content (Join-Path $dir 'README.md') 'x'
+    git -C $dir add README.md
+    git -C $dir commit -q -m init
+    return $dir
+}
+
+function Invoke-Guard([hashtable] $event, [string] $dir) {
+    $event.cwd = $dir
+    $env:CLAUDE_PROJECT_DIR = $dir
+    $json = $event | ConvertTo-Json -Depth 5 -Compress
+    $null = $json | & $pwsh -NoProfile -NonInteractive -File $guard 2>&1
+    return $LASTEXITCODE
+}
+
+function Assert-Guard([string] $name, [hashtable] $event, [string] $dir, [int] $expected) {
+    $script:count++
+    $actual = Invoke-Guard $event $dir
+    if ($actual -eq $expected) { Write-Host "ok   $name" }
+    else { $script:failures++; Write-Host "FAIL $name (esperado $expected, obtenido $actual)" }
+}
+
+function Bash([string] $command) { @{ tool_name = 'Bash'; tool_input = @{ command = $command } } }
+function Edit([string] $path) { @{ tool_name = 'Edit'; tool_input = @{ file_path = $path; old_string = 'a'; new_string = 'b' } } }
+
+$block = 2
+$allow = 0
+
+# R1 · push a main
+$repo = New-Repo 'feature'
+Assert-Guard 'R1 push explícito a main'        (Bash 'git push origin main') $repo $block
+Assert-Guard 'R1 push HEAD:main'               (Bash 'git push origin HEAD:main') $repo $block
+Assert-Guard 'R1 push forzado +x:refs/heads/main' (Bash 'git push origin +feature:refs/heads/main') $repo $block
+Assert-Guard 'R1 push a master'                (Bash 'git push -u origin master') $repo $block
+Assert-Guard 'R1 push --all'                   (Bash 'git push --all origin') $repo $block
+Assert-Guard 'R1 push encadenado'              (Bash 'git add . && git commit -m x && git push origin main') $repo $block
+Assert-Guard 'R1 push a una rama de trabajo'   (Bash 'git push -u origin claude/tarea-1') $repo $allow
+Assert-Guard 'R1 push sin refspec fuera de main' (Bash 'git push') $repo $allow
+Assert-Guard 'R1 rama que contiene main en el nombre' (Bash 'git push origin feature/main-menu') $repo $allow
+$onMain = New-Repo 'main'
+Assert-Guard 'R1 push sin refspec estando en main' (Bash 'git push') $onMain $block
+Assert-Guard 'R1 push solo con remoto estando en main' (Bash 'git push origin') $onMain $block
+
+# R2 · secretos
+$token = 'sk' + '-ant-' + ('A' * 40)
+$repo2 = New-Repo
+Assert-Guard 'R2 git add .env'                 (Bash 'git add .env') $repo2 $block
+Assert-Guard 'R2 git add de un .dpapi'         (Bash 'git add secrets/claude-token.dpapi') $repo2 $block
+Assert-Guard 'R2 git add de .env.example'      (Bash 'git add .env.example') $repo2 $allow
+Set-Content (Join-Path $repo2 'app.pfx') 'x'
+git -C $repo2 add app.pfx
+Assert-Guard 'R2 commit con un .pfx preparado' (Bash 'git commit -m x') $repo2 $block
+git -C $repo2 reset -q
+Remove-Item (Join-Path $repo2 'app.pfx')
+Set-Content (Join-Path $repo2 'config.cs') "var k = `"$token`";"
+git -C $repo2 add config.cs
+Assert-Guard 'R2 commit con un token en el contenido' (Bash 'git commit -m x') $repo2 $block
+git -C $repo2 reset -q
+Remove-Item (Join-Path $repo2 'config.cs')
+Set-Content (Join-Path $repo2 'README.md') $token
+Assert-Guard 'R2 commit -am con un token sin preparar' (Bash 'git commit -am x') $repo2 $block
+git -C $repo2 checkout -q README.md
+$key = '-----BEGIN ' + 'RSA PRIVATE KEY-----'
+Set-Content (Join-Path $repo2 'k.txt') $key
+git -C $repo2 add k.txt
+Assert-Guard 'R2 commit con una clave privada' (Bash 'git commit -m x') $repo2 $block
+git -C $repo2 reset -q
+Remove-Item (Join-Path $repo2 'k.txt')
+Set-Content (Join-Path $repo2 'ok.cs') 'var x = 1;'
+git -C $repo2 add ok.cs
+Assert-Guard 'R2 commit normal'                (Bash 'git commit -m x') $repo2 $allow
+
+# R3 · configuración y checks del repositorio
+Assert-Guard 'R3 gh pr merge --admin'          (Bash 'gh pr merge 5 --squash --admin') $repo $block
+Assert-Guard 'R3 borrar un ruleset'            (Bash 'gh api -X DELETE repos/o/r/rulesets/7') $repo $block
+Assert-Guard 'R3 cambiar la protección de rama' (Bash 'gh api -X PUT repos/o/r/branches/main/protection --input p.json') $repo $block
+Assert-Guard 'R3 publicar un commit status'    (Bash 'gh api repos/o/r/statuses/abc -f state=success -f context=claude-review') $repo $block
+Assert-Guard 'R3 crear un check run'           (Bash 'gh api repos/o/r/check-runs -F name=claude-review -F head_sha=abc') $repo $block
+Assert-Guard 'R3 agregar un colaborador'       (Bash 'gh api -X PUT repos/o/r/collaborators/alguien') $repo $block
+Assert-Guard 'R3 leer check runs'              (Bash 'gh api repos/o/r/commits/abc/check-runs') $repo $allow
+Assert-Guard 'R3 leer rulesets'                (Bash 'gh api repos/o/r/rulesets') $repo $allow
+Assert-Guard 'R3 merge squash normal'          (Bash 'gh api -X PUT repos/o/r/pulls/5/merge -f merge_method=squash') $repo $allow
+
+# R4 · rutas protegidas, solo en proyectos de la fábrica
+$plain = New-Repo
+Assert-Guard 'R4 fuera de la fábrica: editar un workflow' (Edit (Join-Path $plain '.github/workflows/ci.yml')) $plain $allow
+$factory = New-Repo
+New-Item -ItemType Directory (Join-Path $factory '.claude') | Out-Null
+Set-Content (Join-Path $factory '.claude/fabrica.json') '{ "proyectoFabrica": true }'
+Assert-Guard 'R4 editar un workflow'           (Edit (Join-Path $factory '.github/workflows/ci.yml')) $factory $block
+Assert-Guard 'R4 editar .claude/settings.json' (Edit (Join-Path $factory '.claude/settings.json')) $factory $block
+Assert-Guard 'R4 editar CLAUDE.md'             (Edit (Join-Path $factory 'CLAUDE.md')) $factory $block
+Assert-Guard 'R4 editar CODEOWNERS'            (Edit (Join-Path $factory '.github/CODEOWNERS')) $factory $block
+Assert-Guard 'R4 escribir .mcp.json'           (@{ tool_name = 'Write'; tool_input = @{ file_path = (Join-Path $factory '.mcp.json'); content = '{}' } }) $factory $block
+Assert-Guard 'R4 editar código'                (Edit (Join-Path $factory 'src/App.cs')) $factory $allow
+Assert-Guard 'R4 redirigir a un workflow'      (Bash 'echo x > .github/workflows/ci.yml') $factory $block
+Assert-Guard 'R4 sed -i sobre CLAUDE.md'       (Bash "sed -i 's/a/b/' CLAUDE.md") $factory $block
+Assert-Guard 'R4 borrar el marcador'           (Bash 'rm .claude/fabrica.json') $factory $block
+Assert-Guard 'R4 leer un workflow'             (Bash 'cat .github/workflows/ci.yml') $factory $allow
+
+# Falla cerrado
+$script:count++
+$env:CLAUDE_PROJECT_DIR = $repo
+$null = 'esto no es json' | & $pwsh -NoProfile -NonInteractive -File $guard 2>&1
+if ($LASTEXITCODE -eq 2) { Write-Host 'ok   Falla cerrado con entrada inválida' }
+else { $failures++; Write-Host "FAIL Falla cerrado con entrada inválida (obtenido $LASTEXITCODE)" }
+
+Write-Host ""
+Write-Host "$($count - $failures) de $count casos correctos"
+if ($failures -gt 0) { exit 1 }
