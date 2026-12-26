@@ -150,7 +150,7 @@ Cada incremento es un PR con evidencia y termina en algo usable.
 |---|---|---|
 | Q1 | ¿Se aprueban las cuatro puertas humanas de §5? | Sí. Relajar 1 y 2 solo después de F6 |
 | Q2 | Para el modo desatendido (F6): ¿API key de Console con tope de gasto, o consultar a Anthropic el uso de la suscripción? | API key con tope; decidir antes de F6, no ahora |
-| Q3 | ¿Cuál es el proyecto piloto de F1 a F5? | Uno pequeño y propio, por ejemplo la idea de la plataforma agrícola de Culiacán del caso 5 de B00, que además ya tiene rúbrica |
+| Q3 | ¿Cuál es el proyecto piloto de F1 a F5? | Uno pequeño y propio, por ejemplo la idea de la plataforma agrícola de Culiacán del caso 5 de B00. Si se elige, ese caso queda contaminado para B00: si B00 se retoma, el caso 5 se reemplaza por otra idea con su propia rúbrica y fecha, en lugar de usarse tal cual |
 | Q4 | ¿Dónde se despliega en F5 (Azure, otro proveedor o solo un entorno local)? | Azure, que ya es la nube prevista en ADR-001, con un entorno de prueba barato |
 | Q5 | ¿Qué pasa con la API, el Worker y la web de A? | Congelados en `main`; se retoman solo si hace falta un tablero |
 
