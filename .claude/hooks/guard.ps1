@@ -16,7 +16,7 @@ $ErrorActionPreference = 'Stop'
 
 function Get-Refspecs([string] $args_) {
     # Tokens que no son opciones; el primero es el remoto.
-    $tokens = @($args_ -split '\s+' | Where-Object { $_ -and -not $_.StartsWith('-') })
+    $tokens = @($args_ -split '\s+' | ForEach-Object { $_.Trim('"', "'") } | Where-Object { $_ -and -not $_.StartsWith('-') })
     if ($tokens.Count -le 1) { return @() }
     return $tokens[1..($tokens.Count - 1)]
 }
@@ -25,15 +25,15 @@ function Test-PushToMain([string] $command, [string] $dir) {
     foreach ($m in [regex]::Matches($command, $GitPrefix + 'push\b(?<rest>[^;&|\n]*)')) {
         $args_ = $m.Groups['rest'].Value.Trim()
         if ($args_ -match '(^|\s)--(all|mirror)(\s|$)') { return 'push con --all o --mirror' }
-        $refspecs = Get-Refspecs $args_
+        $refspecs = @(Get-Refspecs $args_)
+        $branch = (& git -C (Get-GitDir $m.Groups['opts'].Value $dir) rev-parse --abbrev-ref HEAD 2>$null)
         foreach ($r in $refspecs) {
             $target = ($r.TrimStart('+') -split ':')[-1]
+            # HEAD o @ sin destino explícito empujan la rama actual.
+            if ($target -in @('HEAD', '@')) { $target = $branch }
             if ($target -match '^(refs/heads/)?(main|master)$') { return "push a $target" }
         }
-        if ($refspecs.Count -eq 0) {
-            $branch = (& git -C (Get-GitDir $m.Groups['opts'].Value $dir) rev-parse --abbrev-ref HEAD 2>$null)
-            if ($branch -in @('main', 'master')) { return "push sin refspec desde la rama $branch" }
-        }
+        if ($refspecs.Count -eq 0 -and $branch -in @('main', 'master')) { return "push sin refspec desde la rama $branch" }
     }
     return $null
 }
@@ -109,7 +109,8 @@ function Test-RepoSettings([string] $command) {
     }
     foreach ($m in [regex]::Matches($command, '\bgh\s+api\b([^;&|\n]*)')) {
         $a = $m.Groups[1].Value
-        $sensitive = $a -match '/rulesets|/branches/\S+/protection|/statuses/|/check-runs|/check-suites|/collaborators|/hooks\b'
+        # Incluye /git/refs (mover una rama, como main, sin push) y /contents/ de rutas protegidas.
+        $sensitive = $a -match '/rulesets|/branches/\S+/protection|/statuses/|/check-runs|/check-suites|/collaborators|/hooks\b|/git/refs|/contents/(\.github/|\.claude/|CLAUDE\.md|\.mcp\.json|(docs/)?CODEOWNERS)'
         $write = $a -match '(-X|--method)(\s*|=)(POST|PUT|PATCH|DELETE)\b' -or $a -match '(^|\s)(-f|-F|--field|--raw-field|--input)(\s|=)'
         if ($sensitive -and $write) { return 'escritura por gh api a la configuración o a los checks del repositorio' }
     }
@@ -118,10 +119,16 @@ function Test-RepoSettings([string] $command) {
 
 $ProtectedPathPattern = '(^|/)\.github/workflows/|(^|/)\.claude/|(^|/)CLAUDE\.md$|(^|/)\.mcp\.json$|(^|/)CODEOWNERS$'
 $ProtectedInCommandPattern = '\.github/workflows|\.claude/|\.claude\\|CLAUDE\.md|\.mcp\.json|CODEOWNERS'
-$WriteIndicator = '>|\btee\b|\bsed\b[^;&|\n]*\s-i|\b(mv|cp|rm|truncate|touch|chmod|ln|dd)\b|\bgit\s+(rm|mv|checkout|restore|apply)\b|Set-Content|Add-Content|Out-File|Remove-Item|Move-Item|Copy-Item|New-Item'
+$WriteIndicator = '>|\btee\b|\bsed\b[^;&|\n]*\s-i|\b(mv|cp|rm|truncate|touch|chmod|ln|dd|install|rsync)\b|\bgit\s+(rm|mv|checkout|restore|apply)\b|\b(python3?|perl|ruby|node|deno|pwsh|powershell)\b|Set-Content|Add-Content|Out-File|Remove-Item|Move-Item|Copy-Item|New-Item'
+
+function Get-RepoRoot([string] $dir) {
+    $root = (& git -C $dir rev-parse --show-toplevel 2>$null)
+    if ($LASTEXITCODE -eq 0 -and $root) { return $root }
+    return $dir
+}
 
 function Test-FactoryProject([string] $dir) {
-    $marker = Join-Path $dir '.claude/fabrica.json'
+    $marker = Join-Path (Get-RepoRoot $dir) '.claude/fabrica.json'
     if (-not (Test-Path $marker)) { return $false }
     return [bool]((Get-Content $marker -Raw | ConvertFrom-Json).proyectoFabrica)
 }
@@ -136,7 +143,9 @@ function Get-RelativePath([string] $path, [string] $dir) {
 function Remove-HeredocBodies([string] $command) {
     # El cuerpo de un heredoc es texto solo cuando cat o tee lo escriben a un archivo y nada más en esa
     # línea lo consume (sin tubería, sustitución de comandos ni shell). En cualquier otro caso se revisa.
-    $pattern = '(?ms)^(?<head>[^\n]*<<-?\s*[''"]?(?<tag>\w+)[''"]?[^\n]*)\n.*?^\s*\k<tag>\s*$'
+    # La etiqueta admite cualquier carácter que bash admite sin comillas; el cierre tiene que ser la etiqueta
+    # exacta (con tabuladores al inicio para <<-). Si no coincide, el cuerpo no se quita y se revisa de más.
+    $pattern = '(?ms)^(?<head>[^\n]*<<-?\s*[''"]?(?<tag>[^\s''"<>|;&()]+)[''"]?[^\n]*)\n.*?^\t*\k<tag>$'
     return [regex]::Replace($command, $pattern, {
         param($m)
         $head = $m.Groups['head'].Value
@@ -148,12 +157,14 @@ function Remove-HeredocBodies([string] $command) {
 
 try {
     $event = [Console]::In.ReadToEnd() | ConvertFrom-Json
-    $dir = if ($env:CLAUDE_PROJECT_DIR) { $env:CLAUDE_PROJECT_DIR } elseif ($event.cwd) { $event.cwd } else { (Get-Location).Path }
+    # El directorio actual manda (sigue a Claude a un worktree o tras un cd); el del proyecto es el respaldo.
+    $dir = if ($event.cwd) { $event.cwd } elseif ($env:CLAUDE_PROJECT_DIR) { $env:CLAUDE_PROJECT_DIR } else { (Get-Location).Path }
     $tool = [string]$event.tool_name
     $reason = $null
 
     if ($tool -eq 'Bash' -or $tool -eq 'PowerShell') {
-        $command = Remove-HeredocBodies ([string]$event.tool_input.command)
+        # Une las continuaciones de línea antes de analizar.
+        $command = Remove-HeredocBodies (([string]$event.tool_input.command) -replace '\\\r?\n', ' ')
         $reason = Test-PushToMain $command $dir
         if (-not $reason) { $reason = Test-Secrets $command $dir }
         if (-not $reason) { $reason = Test-RepoSettings $command }
@@ -163,7 +174,7 @@ try {
     }
     elseif ($tool -in @('Edit', 'Write', 'MultiEdit', 'NotebookEdit')) {
         $path = [string]$(if ($event.tool_input.file_path) { $event.tool_input.file_path } else { $event.tool_input.notebook_path })
-        if ((Test-FactoryProject $dir) -and ((Get-RelativePath $path $dir) -match $ProtectedPathPattern)) {
+        if ((Test-FactoryProject $dir) -and ((Get-RelativePath $path (Get-RepoRoot $dir)) -match $ProtectedPathPattern)) {
             $reason = "edición de una ruta protegida: $path"
         }
     }

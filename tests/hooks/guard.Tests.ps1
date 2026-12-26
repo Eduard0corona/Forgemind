@@ -23,7 +23,8 @@ function New-Repo([string] $branch = 'feature') {
 
 function Invoke-Guard([hashtable] $event, [string] $dir) {
     $event.cwd = $dir
-    $env:CLAUDE_PROJECT_DIR = $dir
+    # El directorio del proyecto puede ser otro que el actual (por ejemplo, un worktree).
+    $env:CLAUDE_PROJECT_DIR = if ($script:projectDir) { $script:projectDir } else { $dir }
     $json = $event | ConvertTo-Json -Depth 5 -Compress
     $script:lastOutput = ($json | & $pwsh -NoProfile -NonInteractive -File $guard 2>&1) -join "`n"
     return $LASTEXITCODE
@@ -58,6 +59,17 @@ Assert-Guard 'R1 rama que contiene main en el nombre' (Bash 'git push origin fea
 $onMain = New-Repo 'main'
 Assert-Guard 'R1 push sin refspec estando en main' (Bash 'git push') $onMain $block
 Assert-Guard 'R1 push solo con remoto estando en main' (Bash 'git push origin') $onMain $block
+Assert-Guard 'R1 push de HEAD estando en main' (Bash 'git push -u origin HEAD') $onMain $block
+Assert-Guard 'R1 push de @ estando en main'    (Bash 'git push origin @') $onMain $block
+Assert-Guard 'R1 push de HEAD fuera de main'   (Bash 'git push -u origin HEAD') $repo $allow
+Assert-Guard 'R1 refspec entre comillas dobles' (Bash 'git push origin "main"') $repo $block
+Assert-Guard 'R1 refspec entre comillas simples' (Bash "git push origin 'HEAD:main'") $repo $block
+Assert-Guard 'R1 continuación de línea'        (Bash "git push origin \`nmain") $repo $block
+Assert-Guard 'R1 mover main por la API'        (Bash 'gh api -X PATCH repos/o/r/git/refs/heads/main -f sha=abc') $repo $block
+# Worktree en main: la rama se toma del directorio actual, no del proyecto.
+$script:projectDir = $repo
+Assert-Guard 'R1 push sin refspec desde un worktree en main' (Bash 'git push') $onMain $block
+$script:projectDir = $null
 
 # R2 · secretos
 $token = 'sk' + '-ant-' + ('A' * 40)
@@ -105,6 +117,31 @@ git -C $repo2 add x.pfx
 Assert-Guard 'R2 commit con git -C <ruta>'     (Bash "git -C $repo2 commit -m x") $outer $block
 git -C $repo2 reset -q
 Remove-Item (Join-Path $repo2 'x.pfx')
+# Worktree con un secreto preparado: el índice que se revisa es el del directorio actual.
+Set-Content (Join-Path $repo2 'w.key') 'x'
+git -C $repo2 add w.key
+$script:projectDir = $repo
+Assert-Guard 'R2 commit desde un worktree con un secreto' (Bash 'git commit -m x') $repo2 $block
+$script:projectDir = $null
+git -C $repo2 reset -q
+Remove-Item (Join-Path $repo2 'w.key')
+# Cada patrón de contenido y varios nombres de archivo.
+$samples = @{
+    'GitHub ghp_'         = 'ghp' + '_' + ('a' * 36)
+    'GitHub github_pat_'  = 'github' + '_pat_' + ('a' * 40)
+    'AWS AKIA'            = 'AKIA' + ('B' * 16)
+    'Azure AccountKey'    = 'Account' + 'Key=' + ('c' * 44)
+}
+foreach ($k in $samples.Keys) {
+    Set-Content (Join-Path $repo2 'p.txt') $samples[$k]
+    git -C $repo2 add p.txt
+    Assert-Guard "R2 commit con un token $k" (Bash 'git commit -m x') $repo2 $block
+    git -C $repo2 reset -q
+    Remove-Item (Join-Path $repo2 'p.txt')
+}
+foreach ($n in @('.env.production', 'id_rsa', 'credentials.json', 'secrets.json', 'cert.p12', 'site.publishsettings', 'tls.key')) {
+    Assert-Guard "R2 git add de $n" (Bash "git add $n") $repo2 $block
+}
 
 # R3 · configuración y checks del repositorio
 Assert-Guard 'R3 gh pr merge --admin'          (Bash 'gh pr merge 5 --squash --admin') $repo $block
@@ -119,6 +156,12 @@ Assert-Guard 'R3 --method=DELETE sobre la protección' (Bash 'gh api --method=DE
 Assert-Guard 'R3 -XDELETE sobre un ruleset'    (Bash 'gh api -XDELETE repos/o/r/rulesets/7') $repo $block
 Assert-Guard 'R3 mutación GraphQL de protección' (Bash "gh api graphql -f query='mutation { deleteBranchProtectionRule(input:{branchProtectionRuleId:\`"x\`"}) { clientMutationId } }'") $repo $block
 Assert-Guard 'R3 consulta GraphQL'             (Bash "gh api graphql -f query='query { viewer { login } }'") $repo $allow
+Assert-Guard 'R3 crear un webhook'             (Bash 'gh api repos/o/r/hooks -f name=web') $repo $block
+Assert-Guard 'R3 escribir check-suites'        (Bash 'gh api -X PATCH repos/o/r/check-suites/preferences --input p.json') $repo $block
+Assert-Guard 'R3 solo --input'                 (Bash 'gh api repos/o/r/rulesets --input r.json') $repo $block
+Assert-Guard 'R3 --raw-field'                  (Bash 'gh api repos/o/r/statuses/abc --raw-field state=success') $repo $block
+Assert-Guard 'R3 escribir CODEOWNERS por la API' (Bash 'gh api -X PUT repos/o/r/contents/.github/CODEOWNERS -f message=x -f content=eA==') $repo $block
+Assert-Guard 'R3 escribir código por la API'   (Bash 'gh api -X PUT repos/o/r/contents/src/App.cs -f message=x -f content=eA==') $repo $allow
 Assert-Guard 'R3 merge squash normal'          (Bash 'gh api -X PUT repos/o/r/pulls/5/merge -f merge_method=squash') $repo $allow
 
 # Heredocs: su cuerpo es texto, salvo que se pase a un shell
@@ -126,6 +169,8 @@ Assert-Guard 'Heredoc a un archivo con texto que menciona --admin' (Bash "cat > 
 Assert-Guard 'Heredoc pasado a bash con un push a main' (Bash "bash <<'EOF'`ngit push origin main`nEOF") $repo $block
 Assert-Guard 'Heredoc por tubería a bash'      (Bash "cat <<'EOF' | bash`ngit push origin main`nEOF") $repo $block
 Assert-Guard 'Heredoc en sustitución para sh -c' (Bash "sh -c `"`$(cat <<'EOF'`ngit push origin main`nEOF`n)`"") $repo $block
+Assert-Guard 'Heredoc con etiqueta con guion'  (Bash "cat > a.txt <<'EOF-X'`nEOF`ngit push origin main`nEOF-X") $repo $allow
+Assert-Guard 'Heredoc con guion: lo que sigue se revisa' (Bash "cat > a.txt <<'EOF-X'`nhola`nEOF-X`ngit push origin main") $repo $block
 Assert-Guard 'Comando después de un heredoc'   (Bash "cat > a.txt <<'EOF'`nhola`nEOF`ngit push origin main") $repo $block
 
 # R4 · rutas protegidas, solo en proyectos de la fábrica
@@ -145,6 +190,12 @@ Assert-Guard 'R4 redirigir a un workflow'      (Bash 'echo x > .github/workflows
 Assert-Guard 'R4 sed -i sobre CLAUDE.md'       (Bash "sed -i 's/a/b/' CLAUDE.md") $factory $block
 Assert-Guard 'R4 borrar el marcador'           (Bash 'rm .claude/fabrica.json') $factory $block
 Assert-Guard 'R4 leer un workflow'             (Bash 'cat .github/workflows/ci.yml') $factory $allow
+Assert-Guard 'R4 python sobre CODEOWNERS'      (Bash "python3 -c `"open('CODEOWNERS','w').write('')`"") $factory $block
+Assert-Guard 'R4 perl -pi sobre CLAUDE.md'     (Bash "perl -pi -e 's/a/b/' CLAUDE.md") $factory $block
+Assert-Guard 'R4 node sobre .mcp.json'         (Bash "node -e `"require('fs').writeFileSync('.mcp.json','{}')`"") $factory $block
+$sub = Join-Path $factory 'src'
+New-Item -ItemType Directory $sub | Out-Null
+Assert-Guard 'R4 editar un workflow desde un subdirectorio' (Edit (Join-Path $factory '.github/workflows/ci.yml')) $sub $block
 
 # Falla cerrado
 $script:count++

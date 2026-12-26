@@ -33,6 +33,8 @@ Se sigue [CONTRIBUTING.md](CONTRIBUTING.md). En resumen:
 - R3: `gh pr merge --admin` y escrituras por `gh api` a rulesets, protección de rama, statuses, check runs, colaboradores o webhooks.
 - R4: edición de rutas protegidas (workflows, `.claude/`, `CLAUDE.md`, `.mcp.json`, `CODEOWNERS`), solo en proyectos de la fábrica, es decir, con `.claude/fabrica.json` y `"proyectoFabrica": true`. Este repositorio no lo tiene.
 
+La guarda lee el texto del comando: detecta los errores y atajos comunes, pero no ve lo que lanza un script ni rutas armadas en variables. Es una segunda barrera; la primera es GitHub (ruleset, `CODEOWNERS` e identidad de la fábrica, PLAN-003 §5). Solo se ignora el cuerpo de un heredoc que `cat` o `tee` escriben a un archivo.
+
 El hook falla cerrado: requiere `pwsh` (PowerShell 7) en el `PATH`, y si no puede correr, Claude Code bloquea la acción. Si una guarda bloquea algo legítimo, se le avisa al propietario; no se busca la forma de rodearla.
 
 ## Secretos
