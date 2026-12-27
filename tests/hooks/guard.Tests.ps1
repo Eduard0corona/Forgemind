@@ -42,6 +42,7 @@ function Assert-Guard([string] $name, [hashtable] $event, [string] $dir, [int] $
 }
 
 function Bash([string] $command) { @{ tool_name = 'Bash'; tool_input = @{ command = $command } } }
+function PowerShell([string] $command) { @{ tool_name = 'PowerShell'; tool_input = @{ command = $command } } }
 function Edit([string] $path) { @{ tool_name = 'Edit'; tool_input = @{ file_path = $path; old_string = 'a'; new_string = 'b' } } }
 
 $block = 2
@@ -132,6 +133,10 @@ Assert-Guard 'Set-Location dentro de pwsh -c'  (Bash "pwsh -c `"Set-Location '$r
 Assert-Guard 'Git -C con mayúscula'            (Bash "Git -C '$hooked' push origin feature") $repo $block $inactive
 Assert-Guard 'GIT.EXE -C en mayúsculas'        (Bash "GIT.EXE -C '$hooked' commit -m x") $repo $block $inactive
 Assert-Guard 'Git -C con mayúscula, hooks activos' (Bash "Git -C '$repo' push origin feature") $hooked $allow
+# Con la herramienta PowerShell, \ no escapa: "C:\repo\" es una cadena completa y lo que sigue se revisa.
+Assert-Guard 'PowerShell: mensaje que termina en \ no tapa el git -C que sigue' (PowerShell "git commit -m `"Corrige la ruta C:\repo\`" ; git -C `"$hooked`" push origin feature") $repo $block $inactive
+Assert-Guard 'PowerShell: mensaje que termina en \, hooks activos' (PowerShell "git -C `"$repo`" commit -m `"Corrige la ruta C:\repo\`" ; git -C `"$repo`" push origin feature") $hooked $allow
+Assert-Guard 'PowerShell: git -C mencionado en el mensaje' (PowerShell 'git commit -m "usa git -C <ruta> y ``"comillas``""') $repo $allow
 # Lo tapado de un mensaje termina en su comilla de cierre: lo que sigue sí se revisa.
 Assert-Guard 'git -C real después de un -m entre comillas' (Bash "git commit -m `"x`" && git -C `"$hooked`" push origin feature") $repo $block $inactive
 Assert-Guard 'git -C real después de --title y --body' (Bash "gh pr create --title `"a`" --body `"b`" && git -C `"$hooked`" push origin feature") $repo $block $inactive

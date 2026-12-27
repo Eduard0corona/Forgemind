@@ -63,7 +63,10 @@ function Hide-MessageText([string] $command) {
     $mask = { param($q) $v = $q.Value; [string]$v[0] + ('x' * ($v.Length - 2)) + [string]$v[-1] }
     $heredoc = "(?s)$opt`"\`$\(cat\s*<<-?\s*(?<q>['`"])(?<t>[^'`"\s]+)\k<q>[^\n]*\n.*?\n\t*\k<t>[ \t]*\n\s*\)`""
     $command = [regex]::Replace($command, $heredoc, $mask)
-    return [regex]::Replace($command, "$opt(`"(?:[^`"\\]|\\.)*`"|'[^']*')", $mask)
+    # En PowerShell, \ no escapa: el escape es el acento grave y una comilla se duplica ("" o '').
+    # Con el escape de bash, "C:\repo\" seguiría hasta la siguiente comilla y taparía el comando que sigue.
+    $quoted = if ($script:tool -eq 'PowerShell') { "`"(?:[^`"``]|``.|`"`")*`"|'(?:[^']|'')*'" } else { "`"(?:[^`"\\]|\\.)*`"|'[^']*'" }
+    return [regex]::Replace($command, "$opt($quoted)", $mask)
 }
 
 # Raíces de los repositorios donde el comando confirmaría o empujaría: la de cada git -C <ruta> y, si no
