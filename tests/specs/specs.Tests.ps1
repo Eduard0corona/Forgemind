@@ -41,9 +41,13 @@ foreach ($spec in $specs) {
     $entry = '^- P(?<id>\d{2}) \S.*? → (?<answer>.*?\S)\s*\((?<date>\d{1,2} de [a-záéíóú]+ de \d{4})\)$'
     $entries = @($bullets | Where-Object { $_ -match $entry -and $Matches.answer -notmatch '^\(\d{1,2} de ' })
     Assert-True "$name registra preguntas respondidas por el propietario" ($entries.Count -gt 0)
-    $ids = @($bullets | ForEach-Object { if ($_ -match '^- P(\d{2}) ') { $Matches[1] } })
+    # Toda pregunta numerada (P01…) de «Preguntas abiertas» cuenta, esté o no en «Respondidas».
+    $item = '(?m)^[ \t]*(?:[-*+]|\d+[.)])[ \t]+P(\d{2})\b.*$'
+    $numbered = @([regex]::Matches($open, $item))
+    $ids = @($numbered | ForEach-Object { $_.Groups[1].Value })
     Assert-True "$name no repite identificadores de pregunta" ($ids.Count -eq @($ids | Select-Object -Unique).Count)
-    $bad = @($bullets | Where-Object { $_ -notin $entries })
+    $loose = @($numbered | ForEach-Object { $_.Value.TrimEnd() } | Where-Object { $_ -notin $bullets })
+    $bad = @(@($bullets | Where-Object { $_ -notin $entries }) + $loose)
     Assert-True "$name no deja preguntas sin respuesta" ($bad.Count -eq 0 -and $open -notmatch '(?m)^### Sin respuesta') ($bad -join ' / ')
 }
 
