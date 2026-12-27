@@ -30,12 +30,14 @@ Usuarios:
 - Que vender directo mejore el precio al productor después de la comisión y de pagar su propia entrega: supuesto.
 - Que haya en Culiacán vendedores y compradores dispuestos a pagar y cobrar en línea: supuesto.
 - El porcentaje de la comisión: no definido (P11 fija que existe, no cuánto).
+- El plazo de 15 minutos y el máximo de 3 ventas pendientes por comprador son valores de diseño de esta spec, no respuestas del propietario: limitan que una cuenta deje agotadas ofertas ajenas sin pagar, y se ajustan con los datos del piloto.
 - Los requisitos fiscales y de pagos en México para una plataforma que cobra a nombre de terceros y retiene una comisión: evidencia pendiente; no se dan aquí como hecho.
 
 ## Puntos ciegos
 
 - **Cualquiera vende.** Un intermediario puede registrarse como vendedor. La plataforma no elimina intermediarios: les da otro canal. Ver «Revisión crítica».
 - **Calidad y reclamos.** Con pago inmediato al vendedor (P10), si el producto llega mal o no llega, la plataforma no tiene dinero retenido para resolverlo. Hoy el intermediario absorbe parte de ese riesgo.
+- **Apartados sin pago.** Como cualquiera compra (P01), una cuenta puede apartar cantidad sin pagar. El plazo fijo y el máximo de ventas pendientes por comprador lo acotan, pero no lo impiden: varias cuentas pueden seguir haciéndolo.
 - **Entrega.** El vendedor elige cómo entregar (P03). Productos perecederos y entregas que el vendedor no puede cubrir pueden frustrar ventas.
 - **Anticipos.** Hoy el intermediario a veces adelanta dinero al productor; la plataforma no lo cubre.
 - **La medida de éxito no mide el problema.** 50 ventas cerradas (P06) no dicen si el productor recibió mejor precio (P02).
@@ -120,7 +122,7 @@ Se puede construir con lo definido: usuarios abiertos, publicación, compra, pag
 
 - La comisión es un porcentaje configurable sobre el total de la venta; el comprador ve el total y la comisión antes de pagar.
 - Al iniciar una compra se crea una venta **pendiente** y su cantidad se aparta de la oferta en la misma operación: la cantidad disponible baja de inmediato, así que dos compras simultáneas no pueden apartar más de lo que hay.
-- Una venta pasa a **cerrada** solo cuando el procesador confirma el pago; la cantidad apartada queda vendida. El plazo para pagar es el mismo que la expiración de la sesión de pago en el procesador. Si el procesador rechaza el pago o el plazo vence sin confirmación, la venta queda **fallida** y la cantidad apartada vuelve a la oferta.
+- Una venta pasa a **cerrada** solo cuando el procesador confirma el pago; la cantidad apartada queda vendida. La cantidad se aparta por un plazo fijo de 15 minutos, que también es la expiración de la sesión de pago en el procesador. Un comprador tiene como máximo 3 ventas pendientes a la vez; una compra más se rechaza hasta que alguna se cierre o falle. Si el procesador rechaza el pago o el plazo vence sin confirmación, la venta queda **fallida** y la cantidad apartada vuelve a la oferta.
 - Si una confirmación de pago llega para una venta ya fallida, se vuelve a apartar la cantidad si todavía está disponible y la venta queda cerrada. Si ya no está disponible, la plataforma pide al procesador el reembolso completo y la venta queda **reembolsada**. Nunca se vende más de lo disponible.
 - Una oferta está **activa** mientras su cantidad disponible sea mayor que cero, y **agotada** cuando es cero. Si una cantidad apartada vuelve, una oferta agotada vuelve a estar activa y a aparecer en la búsqueda.
 - No se puede comprar más que la cantidad disponible en ese momento, ni una oferta propia.
@@ -129,7 +131,7 @@ Se puede construir con lo definido: usuarios abiertos, publicación, compra, pag
 
 ### Métrica del piloto
 
-- Ventas cerradas acumuladas desde el inicio del piloto y su meta (50 en 90 días).
+- Ventas cerradas acumuladas desde el inicio del piloto y su meta (50 en tres meses, P06).
 - Precio por unidad de cada venta cerrada, por producto.
 
 ## Criterios de aceptación
@@ -142,10 +144,11 @@ Se puede construir con lo definido: usuarios abiertos, publicación, compra, pag
 - AC-006 Dada una venta pendiente con su cantidad apartada Cuando el procesador de pagos rechaza el pago o vence el plazo sin confirmación Entonces la venta queda fallida, la cantidad apartada vuelve a estar disponible y, si la oferta estaba agotada, vuelve a aparecer en la búsqueda.
 - AC-007 Dada una oferta Cuando su vendedor intenta comprarla, o un comprador pide más que la cantidad disponible Entonces la compra se rechaza.
 - AC-008 Dada una oferta cuya cantidad disponible llega a cero Cuando un comprador busca ese producto Entonces la oferta no aparece y queda como agotada.
-- AC-009 Dadas varias ventas cerradas y fallidas Cuando el propietario consulta la métrica del piloto Entonces ve solo las ventas cerradas acumuladas contra la meta de 50 en 90 días y el precio por unidad de cada una por producto.
+- AC-009 Dadas varias ventas cerradas y fallidas Cuando el propietario consulta la métrica del piloto Entonces ve solo las ventas cerradas acumuladas contra la meta de 50 en tres meses y el precio por unidad de cada una por producto.
 - AC-010 Dado el despliegue local de la fase 1 Cuando se hace un pago Entonces el procesador corre en modo de prueba y no se mueve dinero real.
 - AC-011 Dada una oferta con 10 unidades disponibles Cuando dos compradores inician al mismo tiempo compras de 6 unidades cada uno Entonces solo una venta queda pendiente con 6 unidades apartadas, la otra se rechaza por falta de cantidad y la disponible nunca queda en negativo.
 - AC-012 Dada una venta fallida por plazo vencido Cuando llega después la confirmación del pago Entonces la venta queda cerrada si la cantidad sigue disponible, y si no, la plataforma pide el reembolso completo al procesador y la venta queda reembolsada, sin que la cantidad disponible quede en negativo.
+- AC-013 Dado un comprador con 3 ventas pendientes Cuando inicia una cuarta compra Entonces la compra se rechaza y no se aparta cantidad; y Dada una venta pendiente Cuando pasan 15 minutos sin confirmación del pago Entonces la venta queda fallida y su cantidad vuelve a la oferta.
 
 ## Revisión crítica
 

@@ -31,7 +31,7 @@ La spec queda lista cuando cumple dos cosas, y nada más la detiene, porque la s
 
 ## Contrato de la spec
 
-**Archivo:** `docs/specs/SPEC-NNN-tema.md`. `NNN` es el siguiente número después del más alto que exista en `docs/` y `docs/specs/` (SPEC-001 ya existe). `tema` va en ASCII, con guiones.
+**Archivo:** `docs/specs/SPEC-NNN-tema.md`. `NNN` es el siguiente número después del más alto que exista en `docs/` y `docs/specs/` de `main` (SPEC-001 ya existe) y en los PRs abiertos: revísalos con `gh api "repos/{owner}/{repo}/pulls?state=open"` y los archivos de cada uno con `gh api repos/{owner}/{repo}/pulls/{n}/files`. La suite de specs falla si dos archivos comparten número. `tema` va en ASCII, con guiones.
 
 **Encabezado,** antes de la primera sección de nivel 2:
 - un título `# SPEC-NNN · Nombre`;

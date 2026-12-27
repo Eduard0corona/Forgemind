@@ -26,6 +26,11 @@ Assert-True 'La skill tiene descripción' ($front -match '(?m)^description:[ \t]
 # Todos los .md de docs/specs, en cualquier subcarpeta y con cualquier capitalización: el caso del nombre rechaza los mal nombrados.
 $specs = @(Get-ChildItem (Join-Path $root 'docs/specs') -Filter '*.md' -File -Recurse -ErrorAction SilentlyContinue)
 Assert-True 'Hay al menos una spec en docs/specs' ($specs.Count -gt 0)
+# Cada número SPEC-NNN es único entre docs/ y docs/specs/ (dos discoveries en paralelo no pueden quedar con el mismo).
+$numbers = @(Get-ChildItem (Join-Path $root 'docs') -Filter '*.md' -File -Recurse |
+    Where-Object { $_.Name -match '^SPEC-(\d{3})' } | ForEach-Object { $Matches[1] })
+$repeated = @($numbers | Group-Object | Where-Object Count -gt 1 | ForEach-Object Name)
+Assert-True 'Ningún número SPEC-NNN se repite en docs' ($repeated.Count -eq 0) ($repeated -join ', ')
 foreach ($spec in $specs) {
     $name = $spec.Name
     Assert-True "$name tiene nombre SPEC-NNN-tema.md y está en docs/specs" ($name -cmatch '^SPEC-\d{3}-[A-Za-z0-9-]+\.md$' -and $spec.Directory.Name -ceq 'specs')
