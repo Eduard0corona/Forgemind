@@ -122,7 +122,7 @@ No hace falta construir un orquestador.
   - Los hooks corren en la máquina del propietario y son una segunda barrera: la primera es GitHub (ruleset, `CODEOWNERS` e identidad de la fábrica sin *bypass*). El push a `main` y los secretos los revisan hooks de git (`.githooks`), que ven lo que de verdad se empuja o se confirma; el hook de Claude Code lee el texto del comando y solo cuida que esos hooks estén activos y no se omitan.
   - No se borran ramas ajenas.
 - **Hooks que fallan cerrados:** se configuran con `onFailure: "block"` cuando son una puerta. La documentación advierte que, sin eso, no se debe contar con un hook bloqueado como puerta.
-- **Permisos por fase.** Discovery y plan no necesitan `Bash`. El implementador sí, pero sin red salvo los registros de paquetes. Deploy es local (Q4): corre en la PC del propietario, no necesita credenciales de nube y se lanza solo con su aprobación.
+- **Permisos por fase.** Discovery y plan solo necesitan `Bash` para git, para abrir el PR y para validar el documento (`validar.cs` y las pruebas de specs); no corren código del proyecto. El implementador sí, pero sin red salvo los registros de paquetes. Deploy es local (Q4): corre en la PC del propietario, no necesita credenciales de nube y se lanza solo con su aprobación.
 - **Las condiciones de ADR-001** sobre el token (DPAPI, token dedicado, sin compartir) siguen vigentes para cualquier ejecución local con la suscripción.
 
 ## 8. Facturación y términos
