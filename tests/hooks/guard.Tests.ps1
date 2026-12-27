@@ -90,6 +90,11 @@ Assert-Guard 'git -C con una ruta en variable no se resuelve' (Bash 'git -C "$RE
 Assert-Guard 'git -C con una ruta que no existe' (Bash 'git -C /no/existe/repo push origin feature') $repo $block
 Assert-Guard 'cd al inicio con una ruta en variable no se resuelve' (Bash 'cd $(mktemp -d) && git commit -m x') $repo $block
 Assert-Guard 'commit -C <commit> no es la opción global -C' (Bash 'git commit -C HEAD') $repo $allow
+# Mencionar git -C en el texto de un mensaje no es invocarlo; dentro de bash -c, sí.
+Assert-Guard 'git -C mencionado en el mensaje de un commit' (Bash 'git commit -m "la raíz se toma de git -C <ruta>"') $repo $allow
+Assert-Guard 'git -C mencionado en un heredoc dentro de -m' (Bash "git commit -m `"`$(cat <<'EOF'`nla raíz se toma de cada ``git -C <ruta>```nEOF`n)`"") $repo $allow
+Assert-Guard 'git -C mencionado en el cuerpo de un PR' (Bash "gh pr create --title x --body 'el commit usa git -C <ruta>'") $repo $allow
+Assert-Guard 'git -C dentro de bash -c sí se revisa' (Bash "bash -c `"git -C '$hooked' commit -m x`"") $repo $block
 
 # R3 · configuración y checks del repositorio
 Assert-Guard 'R3 gh pr merge --admin'          (Bash 'gh pr merge 5 --squash --admin') $repo $block
@@ -120,6 +125,8 @@ Assert-Guard 'R3 mutación updateRepository'    (Bash "gh api graphql -f query='
 foreach ($mutation in @('createCommitOnBranch', 'mergeBranch', 'updateRef', 'updateRefs', 'createRef', 'deleteRef')) {
     Assert-Guard "R3 mutación $mutation" (Bash "gh api graphql -f query='mutation { $mutation(input:{}) { clientMutationId } }'") $repo $block
 }
+Assert-Guard 'R3 mutación GraphQL con -H antes de graphql' (Bash "gh api -H `"X-Github-Next-Global-ID: 1`" graphql -f query='mutation { createCommitOnBranch(input:{}) { clientMutationId } }'") $repo $block
+Assert-Guard 'R3 mutación GraphQL con --method antes de graphql' (Bash "gh api --method POST graphql -f query='mutation { updateRef(input:{}) { clientMutationId } }'") $repo $block
 Assert-Guard 'R3 agregar una deploy key'      (Bash 'gh api repos/o/r/keys -f key=x -f title=x') $repo $block
 Assert-Guard 'R3 permisos de un equipo'        (Bash 'gh api -X PUT orgs/o/teams/t/repos/o/r -f permission=admin') $repo $block
 Assert-Guard 'R3 leer el repositorio'          (Bash 'gh api repos/o/r') $repo $allow

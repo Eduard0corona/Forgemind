@@ -62,6 +62,13 @@ function Get-TargetRepoRoots([string] $command, [string] $dir) {
         if (-not $base) { return $null }
     }
     elseif ($command -match '^\s*cd\b') { return $null }
+    # El texto de un mensaje (-m, --body...) no es una invocación: se tapa para no leer un «git -C <ruta>»
+    # mencionado ahí. Lo que va entre comillas en otros lugares (bash -c "...") sí se revisa.
+    $command = [regex]::Replace($command, '(?<=(?:^|\s)(?:-m|--message|--body|--title|-b|-t|--notes)(?:\s+|=)?)("(?:[^"\\]|\\.)*"|''[^'']*'')', {
+        param($q)
+        $v = $q.Value
+        return [string]$v[0] + ('x' * ($v.Length - 2)) + [string]$v[-1]
+    })
     $roots = @()
     $usesBase = $false
     # Solo las opciones globales, antes del subcomando: commit -C <commit> es otra cosa.
@@ -88,7 +95,7 @@ function Test-RepoSettings([string] $command) {
     if ($command -match '\bgh\s+(secret|variable)\s+(set|delete|remove)\b|\bgh\s+repo\s+deploy-key\s+(add|delete)\b|\bgh\s+workflow\s+(disable|enable)\b') {
         return 'cambio a secretos, variables, deploy keys o workflows del repositorio con gh'
     }
-    if ($command -match '\bgh\s+api\s+graphql\b' -and $command -match '\bmutation\b' -and
+    if ($command -match '\bgh\s+api\b[^;&|\n]*\bgraphql\b' -and $command -match '\bmutation\b' -and
         $command -match 'BranchProtectionRule|Ruleset|CheckRun|CheckSuite|Collaborator|Bypass|updateRepository|deleteRepository|archiveRepository|createCommitOnBranch|mergeBranch|updateRefs?|createRef|deleteRef') {
         # createCommitOnBranch, mergeBranch y las de refs equivalen a /contents/, /merges y /git/refs por REST.
         return 'mutación de GraphQL sobre la configuración, los checks o las ramas del repositorio'
