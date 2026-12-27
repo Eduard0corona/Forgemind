@@ -124,6 +124,14 @@ Assert-Guard 'cd dentro de acentos graves'     (Bash "x=``cd '$repo' && git push
 Assert-Guard 'env -C cambia el directorio'     (Bash "env -C '$repo' git push origin HEAD") $hooked $block $unresolved
 Assert-Guard 'env --chdir cambia el directorio' (Bash "env --chdir='$repo' git commit -m x") $hooked $block $unresolved
 Assert-Guard 'palabras reservadas sin cd no bloquean' (Bash "if true; then git -C '$repo' commit -m x; fi") $hooked $allow
+# Un cd justo después de una comilla (bash -c "cd ...", sh -c 'cd ...', pwsh -c "Set-Location ...").
+Assert-Guard 'cd dentro de bash -c'            (Bash "bash -c `"cd '$repo' && git push origin HEAD`"") $hooked $block $unresolved
+Assert-Guard 'cd dentro de sh -c con comillas simples' (Bash "sh -c 'cd $repo; git commit -m y'") $hooked $block $unresolved
+Assert-Guard 'Set-Location dentro de pwsh -c'  (Bash "pwsh -c `"Set-Location '$repo'; git push origin HEAD`"") $hooked $block $unresolved
+# El nombre de git no distingue mayúsculas (Windows): Git, GIT.EXE.
+Assert-Guard 'Git -C con mayúscula'            (Bash "Git -C '$hooked' push origin feature") $repo $block $inactive
+Assert-Guard 'GIT.EXE -C en mayúsculas'        (Bash "GIT.EXE -C '$hooked' commit -m x") $repo $block $inactive
+Assert-Guard 'Git -C con mayúscula, hooks activos' (Bash "Git -C '$repo' push origin feature") $hooked $allow
 # Lo tapado de un mensaje termina en su comilla de cierre: lo que sigue sí se revisa.
 Assert-Guard 'git -C real después de un -m entre comillas' (Bash "git commit -m `"x`" && git -C `"$hooked`" push origin feature") $repo $block $inactive
 Assert-Guard 'git -C real después de --title y --body' (Bash "gh pr create --title `"a`" --body `"b`" && git -C `"$hooked`" push origin feature") $repo $block $inactive

@@ -80,8 +80,9 @@ function Get-TargetRepoRoots([string] $command, [string] $dir) {
         $rest = $command.Substring($Matches[0].Length)
     }
     elseif ($command -match '^\s*cd\b') { return $null }
-    # Separadores tras los que empieza un comando: ; & | ( { ` ! salto de línea, $( y las palabras then, do, else.
-    if ($rest -match '(?:^|[;&|({`!\n]|\$\(|\b(?:then|do|else)\s)\s*(?:cd|chdir|pushd|popd|Set-Location|Push-Location|Pop-Location|sl)(?:\s|$|;)') { return $null }
+    # Separadores tras los que empieza un comando: ; & | ( { ` ! salto de línea, $(, las palabras then, do, else,
+    # y una comilla (bash -c "cd ...", sh -c 'cd ...'); lo tapado de los mensajes ya no tiene comillas internas.
+    if ($rest -match '(?:^|[;&|({`!\n"'']|\$\(|\b(?:then|do|else)\s)\s*(?:cd|chdir|pushd|popd|Set-Location|Push-Location|Pop-Location|sl)(?:\s|$|;)') { return $null }
     # env -C <ruta> / env --chdir=<ruta> (GNU) también corre el comando en otro directorio.
     if ($rest -match '\benv\b[^;&|\n]*\s(?:-C|--chdir)\b') { return $null }
     $roots = @()
@@ -89,7 +90,8 @@ function Get-TargetRepoRoots([string] $command, [string] $dir) {
     # Solo las opciones globales, antes del subcomando: commit -C <commit> es otra cosa.
     # git puede ir con su ruta (/usr/bin/git, "C:\Program Files\Git\cmd\git.exe") o como git.exe.
     $globalOpts = "(?:\s+(?:-C\s*(?:$pathToken)|-c\s*(?:$pathToken)|--?[A-Za-z][^\s;&|]*))*"
-    $gitCmd = '(?<![\w./\\:-])(?:"[^"\n]*[/\\]|''[^''\n]*[/\\]|[\w./\\:~-]*[/\\])?git(?:\.exe)?[''"]?(?![\w.-])'
+    $gitCmd = '(?<![\w./\\:-])(?:"[^"\n]*[/\\]|''[^''\n]*[/\\]|[\w./\\:~-]*[/\\])?(?i:git(?:\.exe)?)[''"]?(?![\w.-])'
+    # El nombre no distingue mayúsculas (Git, GIT.EXE resuelven a git.exe en Windows); -C y -c sí.
     foreach ($m in [regex]::Matches($command, "$gitCmd(?<opts>$globalOpts)")) {
         $paths = [regex]::Matches($m.Groups['opts'].Value, "(?:^|\s)-C\s*(?<p>$pathToken)")
         if ($paths.Count -eq 0) { $usesBase = $true; continue }
