@@ -73,7 +73,7 @@ Se puede construir con lo definido: usuarios abiertos, publicación, compra, pag
 
 - Retener el pago hasta la entrega (P10 eligió pago inmediato).
 - Logística propia o transportistas contratados por la plataforma (P03: entrega el vendedor a su manera).
-- La resolución de disputas y los reembolsos dentro de la plataforma, salvo lo que ofrezca el procesador.
+- La resolución de disputas y los reembolsos dentro de la plataforma, salvo el reembolso automático de un pago confirmado tarde sin cantidad disponible y lo que ofrezca el procesador.
 - Verificar que el vendedor sea productor (P12).
 - Calificaciones, chat, anticipos o crédito al productor, app nativa y facturación automática.
 
@@ -114,13 +114,15 @@ Se puede construir con lo definido: usuarios abiertos, publicación, compra, pag
 
 - **Usuario:** nombre, contacto (correo o teléfono) y fecha de registro. Puede comprar y vender.
 - **Oferta:** vendedor, producto, cantidad disponible, unidad, precio por unidad, ubicación, método de entrega y estado (activa o agotada).
-- **Venta:** oferta, comprador, cantidad, precio por unidad, total, comisión, monto para el vendedor, referencia del procesador y estado (pendiente, cerrada o fallida).
+- **Venta:** oferta, comprador, cantidad, precio por unidad, total, comisión, monto para el vendedor, referencia del procesador y estado (pendiente, cerrada, fallida o reembolsada).
 
 ### Reglas
 
 - La comisión es un porcentaje configurable sobre el total de la venta; el comprador ve el total y la comisión antes de pagar.
 - Al iniciar una compra se crea una venta **pendiente** y su cantidad se aparta de la oferta en la misma operación: la cantidad disponible baja de inmediato, así que dos compras simultáneas no pueden apartar más de lo que hay.
-- Una venta pasa a **cerrada** solo cuando el procesador confirma el pago; la cantidad apartada queda vendida. Si el procesador rechaza el pago, o no lo confirma dentro de un plazo configurable, la venta queda **fallida** y la cantidad apartada vuelve a la oferta. Con cantidad disponible cero, la oferta queda agotada y deja de aparecer en la búsqueda.
+- Una venta pasa a **cerrada** solo cuando el procesador confirma el pago; la cantidad apartada queda vendida. El plazo para pagar es el mismo que la expiración de la sesión de pago en el procesador. Si el procesador rechaza el pago o el plazo vence sin confirmación, la venta queda **fallida** y la cantidad apartada vuelve a la oferta.
+- Si una confirmación de pago llega para una venta ya fallida, se vuelve a apartar la cantidad si todavía está disponible y la venta queda cerrada. Si ya no está disponible, la plataforma pide al procesador el reembolso completo y la venta queda **reembolsada**. Nunca se vende más de lo disponible.
+- Una oferta está **activa** mientras su cantidad disponible sea mayor que cero, y **agotada** cuando es cero. Si una cantidad apartada vuelve, una oferta agotada vuelve a estar activa y a aparecer en la búsqueda.
 - No se puede comprar más que la cantidad disponible en ese momento, ni una oferta propia.
 - La plataforma no guarda datos de tarjetas; el pago ocurre en el procesador.
 - Mientras Q4 no cambie, el procesador corre en modo de prueba.
@@ -137,12 +139,13 @@ Se puede construir con lo definido: usuarios abiertos, publicación, compra, pag
 - AC-003 Dado un usuario con sesión Cuando intenta publicar una oferta sin método de entrega o con precio o cantidad no positivos Entonces la publicación se rechaza y se indica qué campo falta o es inválido.
 - AC-004 Dada una oferta activa de otro vendedor Cuando un comprador elige una cantidad no mayor a la disponible Entonces ve el total, la comisión desglosada y el monto para el vendedor antes de pagar.
 - AC-005 Dada una venta pendiente con su cantidad apartada Cuando el procesador de pagos confirma el pago Entonces la venta queda cerrada, la cantidad disponible de la oferta no vuelve a subir y la venta aparece en el historial del comprador y del vendedor.
-- AC-006 Dada una venta pendiente con su cantidad apartada Cuando el procesador de pagos rechaza el pago o no lo confirma dentro del plazo Entonces la venta queda fallida y la cantidad apartada vuelve a estar disponible en la oferta.
+- AC-006 Dada una venta pendiente con su cantidad apartada Cuando el procesador de pagos rechaza el pago o vence el plazo sin confirmación Entonces la venta queda fallida, la cantidad apartada vuelve a estar disponible y, si la oferta estaba agotada, vuelve a aparecer en la búsqueda.
 - AC-007 Dada una oferta Cuando su vendedor intenta comprarla, o un comprador pide más que la cantidad disponible Entonces la compra se rechaza.
 - AC-008 Dada una oferta cuya cantidad disponible llega a cero Cuando un comprador busca ese producto Entonces la oferta no aparece y queda como agotada.
 - AC-009 Dadas varias ventas cerradas y fallidas Cuando el propietario consulta la métrica del piloto Entonces ve solo las ventas cerradas acumuladas contra la meta de 50 en 90 días y el precio por unidad de cada una por producto.
 - AC-010 Dado el despliegue local de la fase 1 Cuando se hace un pago Entonces el procesador corre en modo de prueba y no se mueve dinero real.
 - AC-011 Dada una oferta con 10 unidades disponibles Cuando dos compradores inician al mismo tiempo compras de 6 unidades cada uno Entonces solo una venta queda pendiente con 6 unidades apartadas, la otra se rechaza por falta de cantidad y la disponible nunca queda en negativo.
+- AC-012 Dada una venta fallida por plazo vencido Cuando llega después la confirmación del pago Entonces la venta queda cerrada si la cantidad sigue disponible, y si no, la plataforma pide el reembolso completo al procesador y la venta queda reembolsada, sin que la cantidad disponible quede en negativo.
 
 ## Revisión crítica
 

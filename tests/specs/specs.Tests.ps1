@@ -18,15 +18,17 @@ function Assert-True([string] $name, [bool] $condition, [string] $detail = '') {
 $skill = Join-Path $root '.claude/skills/discovery/SKILL.md'
 $skillText = if (Test-Path $skill) { Get-Content -Raw -Encoding utf8 $skill } else { '' }
 Assert-True 'La skill /discovery existe' ($skillText.Length -gt 0)
-Assert-True 'La skill se llama discovery' ($skillText -match '(?m)\A---\r?\n(.*\r?\n)*?name:\s*discovery\s*\r?\n')
-Assert-True 'La skill tiene descripción' ($skillText -match '(?m)^description:\s*\S')
+$front = [regex]::Match($skillText, '\A---\r?\n(?<f>(?:.*\r?\n)*?)---\r?\n').Groups['f'].Value
+Assert-True 'La skill se llama discovery' ($front -match '(?m)^name:[ \t]*discovery[ \t]*\r?$')
+Assert-True 'La skill tiene descripción' ($front -match '(?m)^description:[ \t]*\S')
 
 # Las specs
-$specs = @(Get-ChildItem (Join-Path $root 'docs/specs') -Filter 'SPEC-*.md' -ErrorAction SilentlyContinue)
+# Todos los .md de docs/specs, en cualquier subcarpeta y con cualquier capitalización: el caso del nombre rechaza los mal nombrados.
+$specs = @(Get-ChildItem (Join-Path $root 'docs/specs') -Filter '*.md' -File -Recurse -ErrorAction SilentlyContinue)
 Assert-True 'Hay al menos una spec en docs/specs' ($specs.Count -gt 0)
 foreach ($spec in $specs) {
     $name = $spec.Name
-    Assert-True "$name tiene nombre SPEC-NNN-tema.md" ($name -cmatch '^SPEC-\d{3}-[A-Za-z0-9-]+\.md$')
+    Assert-True "$name tiene nombre SPEC-NNN-tema.md y está en docs/specs" ($name -cmatch '^SPEC-\d{3}-[A-Za-z0-9-]+\.md$' -and $spec.Directory.Name -ceq 'specs')
     $out = (& dotnet run (Join-Path $root 'docs/evidence/B00/validar.cs') -- $spec.FullName 2>&1) -join "`n"
     Assert-True "$name pasa validar.cs" ($LASTEXITCODE -eq 0 -and $out -match "$([regex]::Escape($name))\s+OK") $out
 
@@ -34,7 +36,8 @@ foreach ($spec in $specs) {
     $open = [regex]::Match($text, '(?ms)^## Preguntas abiertas\s*$(.*?)(?=^## )').Groups[1].Value
     $answered = [regex]::Match($open, '(?ms)^### Respondidas\s*$(.*?)(?=^### |\z)').Groups[1].Value
     # Cada viñeta de «Respondidas» es «- P01 Pregunta → Respuesta (27 de diciembre de 2026)», con respuesta no vacía.
-    $bullets = @([regex]::Matches($answered, '(?m)^- .*$') | ForEach-Object { $_.Value.TrimEnd() })
+    # Cualquier elemento de lista (-, *, +, 1. o 1), con o sin sangría) cuenta como pregunta y tiene que cumplir el formato.
+    $bullets = @([regex]::Matches($answered, '(?m)^[ \t]*(?:[-*+]|\d+[.)])[ \t].*$') | ForEach-Object { $_.Value.TrimEnd() })
     $entry = '^- P(?<id>\d{2}) \S.*? → (?<answer>.*?\S)\s*\((?<date>\d{1,2} de [a-záéíóú]+ de \d{4})\)$'
     $entries = @($bullets | Where-Object { $_ -match $entry -and $Matches.answer -notmatch '^\(\d{1,2} de ' })
     Assert-True "$name registra preguntas respondidas por el propietario" ($entries.Count -gt 0)
