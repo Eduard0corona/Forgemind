@@ -77,6 +77,17 @@ Set-Content (Join-Path $hooked '.githooks/pre-commit') '#!/bin/sh'
 $script:projectDir = $plainRepo
 Assert-Guard 'Hooks inactivos en el directorio actual distinto del proyecto' (Bash 'git commit -m x') $hooked $block
 $script:projectDir = $null
+# El repositorio del commit o push se toma de git -C <ruta> o de un cd <ruta> && al inicio.
+Assert-Guard 'git -C hacia un repositorio con los hooks inactivos' (Bash "git -C '$hooked' commit -m x") $repo $block
+Assert-Guard 'git -C sin comillas y con otra opción global' (Bash "git --no-pager -C $hooked push origin feature") $repo $block
+Assert-Guard 'cd al inicio hacia un repositorio con los hooks inactivos' (Bash "cd `"$hooked`" && git commit -m x") $repo $block
+Assert-Guard 'git -C hacia un repositorio con los hooks activos' (Bash "git -C '$repo' commit -m x") $hooked $allow
+Assert-Guard 'cd al inicio hacia un repositorio con los hooks activos' (Bash "cd '$repo' && git add . && git commit -m x") $hooked $allow
+Assert-Guard 'git -C relativo hacia los hooks inactivos' (Bash "git -C ../$(Split-Path $hooked -Leaf) commit -m x") $repo $block
+Assert-Guard 'git -C con una ruta en variable no se resuelve' (Bash 'git -C "$REPO" commit -m x') $repo $block
+Assert-Guard 'git -C con una ruta que no existe' (Bash 'git -C /no/existe/repo push origin feature') $repo $block
+Assert-Guard 'cd al inicio con una ruta en variable no se resuelve' (Bash 'cd $(mktemp -d) && git commit -m x') $repo $block
+Assert-Guard 'commit -C <commit> no es la opción global -C' (Bash 'git commit -C HEAD') $repo $allow
 
 # R3 · configuración y checks del repositorio
 Assert-Guard 'R3 gh pr merge --admin'          (Bash 'gh pr merge 5 --squash --admin') $repo $block
@@ -104,7 +115,10 @@ Assert-Guard 'R3 permisos de Actions'          (Bash 'gh api -X PUT repos/o/r/ac
 Assert-Guard 'R3 configuración del repositorio' (Bash 'gh api -X PATCH repos/o/r -f allow_auto_merge=true') $repo $block
 Assert-Guard 'R3 gh repo edit'                 (Bash 'gh repo edit --default-branch dev') $repo $block
 Assert-Guard 'R3 mutación updateRepository'    (Bash "gh api graphql -f query='mutation { updateRepository(input:{repositoryId:\`"x\`"}) { clientMutationId } }'") $repo $block
-Assert-Guard 'R3 agregar una deploy key'       (Bash 'gh api repos/o/r/keys -f key=x -f title=x') $repo $block
+foreach ($mutation in @('createCommitOnBranch', 'mergeBranch', 'updateRef', 'updateRefs', 'createRef', 'deleteRef')) {
+    Assert-Guard "R3 mutación $mutation" (Bash "gh api graphql -f query='mutation { $mutation(input:{}) { clientMutationId } }'") $repo $block
+}
+Assert-Guard 'R3 agregar una deploy key'      (Bash 'gh api repos/o/r/keys -f key=x -f title=x') $repo $block
 Assert-Guard 'R3 permisos de un equipo'        (Bash 'gh api -X PUT orgs/o/teams/t/repos/o/r -f permission=admin') $repo $block
 Assert-Guard 'R3 leer el repositorio'          (Bash 'gh api repos/o/r') $repo $allow
 Assert-Guard 'R3 raíz del repositorio entre comillas' (Bash "gh api -X PATCH 'repos/o/r' -f default_branch=dev") $repo $block

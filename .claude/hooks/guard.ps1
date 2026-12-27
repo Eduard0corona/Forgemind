@@ -4,11 +4,12 @@
 #
 # R1 (push a main) y R2 (secretos) los revisa git con los hooks de .githooks, que ven lo que de verdad se
 # confirma o se empuja. Esta guarda cuida que esos hooks estén activos y que no se omitan:
-#   RH commit o push con los hooks inactivos; --no-verify o commit -n; cambios a core.hooksPath;
+#   RH commit o push con los hooks inactivos en el repositorio del cwd, de git -C <ruta> o de un cd <ruta> &&
+#      al inicio (si la ruta no se resuelve, se bloquea); --no-verify o commit -n; cambios a core.hooksPath;
 #      configuración de git por variables de entorno
 # Reglas siempre activas:
-#   R3 gh pr merge --admin; escrituras por gh api a rulesets, protección de rama, statuses, check runs,
-#      colaboradores, webhooks, refs, merges y contenido en main
+#   R3 gh pr merge --admin; escrituras por gh api (REST o mutaciones de GraphQL) a rulesets, protección de
+#      rama, statuses, check runs, colaboradores, webhooks, refs, merges y contenido en main
 # Regla activa solo en proyectos de la fábrica (.claude/fabrica.json con "proyectoFabrica": true):
 #   R4 edición de rutas protegidas (PLAN-003 §5, condición 4)
 #
@@ -25,13 +26,60 @@ function Test-GitHooks([string] $command, [string] $dir) {
     }
     if ($command -cmatch '\bGIT_CONFIG_(PARAMETERS|COUNT|KEY_|VALUE_|GLOBAL|SYSTEM|NOSYSTEM)') { return 'configuración de git por variables de entorno' }
     if ($command -match '\bgit\b' -and $command -match '\b(commit|push)\b') {
-        $root = Get-RepoRoot $dir
-        $hasHooks = Test-Path (Join-Path $root '.githooks/pre-commit')
-        if ($hasHooks -and (& git -C $root config --get core.hooksPath 2>$null) -ne '.githooks') {
-            return 'commit o push con los hooks de git inactivos; actívalos con: git config core.hooksPath .githooks'
+        $roots = Get-TargetRepoRoots $command $dir
+        if ($null -eq $roots) { return 'commit o push en un repositorio que no se pudo resolver (ruta en variable, inexistente o fuera de git)' }
+        foreach ($root in $roots) {
+            $hasHooks = Test-Path (Join-Path $root '.githooks/pre-commit')
+            if ($hasHooks -and (& git -C $root config --get core.hooksPath 2>$null) -ne '.githooks') {
+                return 'commit o push con los hooks de git inactivos; actívalos con: git config core.hooksPath .githooks'
+            }
         }
     }
     return $null
+}
+
+# Quita comillas a una ruta del comando y la resuelve contra $base. Devuelve $null si no se puede resolver
+# sin ejecutar nada: variables, sustituciones, comodines o una ruta que no existe.
+function Resolve-CommandPath([string] $raw, [string] $base) {
+    $p = $raw
+    if ($p -match '^''([^'']*)''$') { $p = $Matches[1] }
+    elseif ($p -match '^"([^"]*)"$') { $p = $Matches[1] }
+    if (-not $p -or $p -match '[$`%*?\[\]{}()<>!"'']') { return $null }
+    if ($p -eq '~' -or $p.StartsWith('~/')) { $p = $HOME + $p.Substring(1) }
+    elseif ($p.StartsWith('~')) { return $null }
+    if (-not [IO.Path]::IsPathRooted($p)) { $p = Join-Path $base $p }
+    if (-not (Test-Path -LiteralPath $p -PathType Container)) { return $null }
+    return (Resolve-Path -LiteralPath $p).Path
+}
+
+# Raíces de los repositorios donde el comando confirmaría o empujaría: la de cada git -C <ruta> y, si no
+# hay, la del directorio actual o la de un cd <ruta> && al inicio. Devuelve $null si alguna no se resuelve.
+function Get-TargetRepoRoots([string] $command, [string] $dir) {
+    $base = $dir
+    $pathToken = '''[^'']*''|"[^"]*"|[^\s;&|]+'
+    if ($command -match "^\s*cd\s+(?<p>$pathToken)\s*(&&|;)") {
+        $base = Resolve-CommandPath $Matches['p'] $dir
+        if (-not $base) { return $null }
+    }
+    elseif ($command -match '^\s*cd\b') { return $null }
+    $roots = @()
+    $usesBase = $false
+    # Solo las opciones globales, antes del subcomando: commit -C <commit> es otra cosa.
+    $globalOpts = "(?:\s+(?:-C\s*(?:$pathToken)|-c\s*(?:$pathToken)|--?[A-Za-z][^\s;&|]*))*"
+    foreach ($m in [regex]::Matches($command, "(?<![\w./-])git(?<opts>$globalOpts)")) {
+        $paths = [regex]::Matches($m.Groups['opts'].Value, "(?:^|\s)-C\s*(?<p>$pathToken)")
+        if ($paths.Count -eq 0) { $usesBase = $true; continue }
+        $current = $base
+        foreach ($c in $paths) {
+            $current = Resolve-CommandPath $c.Groups['p'].Value $current
+            if (-not $current) { return $null }
+        }
+        $root = (& git -C $current rev-parse --show-toplevel 2>$null)
+        if ($LASTEXITCODE -ne 0 -or -not $root) { return $null }
+        $roots += $root
+    }
+    if ($usesBase -or $roots.Count -eq 0) { $roots += Get-RepoRoot $base }
+    return $roots
 }
 
 function Test-RepoSettings([string] $command) {
@@ -41,8 +89,9 @@ function Test-RepoSettings([string] $command) {
         return 'cambio a secretos, variables, deploy keys o workflows del repositorio con gh'
     }
     if ($command -match '\bgh\s+api\s+graphql\b' -and $command -match '\bmutation\b' -and
-        $command -match 'BranchProtectionRule|Ruleset|CheckRun|CheckSuite|Collaborator|Bypass|updateRepository|deleteRepository|archiveRepository') {
-        return 'mutación de GraphQL sobre la configuración o los checks del repositorio'
+        $command -match 'BranchProtectionRule|Ruleset|CheckRun|CheckSuite|Collaborator|Bypass|updateRepository|deleteRepository|archiveRepository|createCommitOnBranch|mergeBranch|updateRefs?|createRef|deleteRef') {
+        # createCommitOnBranch, mergeBranch y las de refs equivalen a /contents/, /merges y /git/refs por REST.
+        return 'mutación de GraphQL sobre la configuración, los checks o las ramas del repositorio'
     }
     foreach ($m in [regex]::Matches($command, '\bgh\s+api\b([^;&|\n]*)')) {
         $a = $m.Groups[1].Value
