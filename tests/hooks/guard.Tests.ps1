@@ -115,6 +115,19 @@ if ($IsWindows) {
     Assert-Guard 'ruta MSYS hacia los hooks activos' (Bash "git -C $(& $msys $repo) commit -m x") $hooked $allow
     Assert-Guard 'ruta MSYS hacia los hooks inactivos' (Bash "cd $(& $msys $hooked) && git commit -m x") $repo $block $inactive
 }
+# Un cd tras una palabra reservada, una llave o un acento grave también cambia el repositorio; env -C igual.
+Assert-Guard 'cd después de then'              (Bash "if [ -d '$repo' ]; then cd '$repo'; git commit -m x; fi") $hooked $block $unresolved
+Assert-Guard 'cd después de do'                (Bash "for d in a; do cd '$repo'; git push origin HEAD; done") $hooked $block $unresolved
+Assert-Guard 'cd después de else'              (Bash "if false; then true; else cd '$repo'; git push origin HEAD; fi") $hooked $block $unresolved
+Assert-Guard 'cd dentro de llaves'             (Bash "{ cd '$repo'; git push origin HEAD; }") $hooked $block $unresolved
+Assert-Guard 'cd dentro de acentos graves'     (Bash "x=``cd '$repo' && git push origin HEAD``") $hooked $block $unresolved
+Assert-Guard 'env -C cambia el directorio'     (Bash "env -C '$repo' git push origin HEAD") $hooked $block $unresolved
+Assert-Guard 'env --chdir cambia el directorio' (Bash "env --chdir='$repo' git commit -m x") $hooked $block $unresolved
+Assert-Guard 'palabras reservadas sin cd no bloquean' (Bash "if true; then git -C '$repo' commit -m x; fi") $hooked $allow
+# Lo tapado de un mensaje termina en su comilla de cierre: lo que sigue sí se revisa.
+Assert-Guard 'git -C real después de un -m entre comillas' (Bash "git commit -m `"x`" && git -C `"$hooked`" push origin feature") $repo $block $inactive
+Assert-Guard 'git -C real después de --title y --body' (Bash "gh pr create --title `"a`" --body `"b`" && git -C `"$hooked`" push origin feature") $repo $block $inactive
+Assert-Guard 'git -C real después de un -m, hooks activos' (Bash "git -C `"$repo`" commit -m `"x`" && git -C `"$repo`" push origin feature") $hooked $allow
 # Mencionar git -C en el texto de un mensaje no es invocarlo; dentro de bash -c, sí.
 Assert-Guard 'git -C mencionado en el mensaje de un commit' (Bash 'git commit -m "la raíz se toma de git -C <ruta>"') $repo $allow
 Assert-Guard 'git -C mencionado en un heredoc dentro de -m' (Bash "git commit -m `"`$(cat <<'EOF'`nla raíz se toma de cada ``git -C <ruta>```nEOF`n)`"") $repo $allow
@@ -152,6 +165,10 @@ Assert-Guard 'R3 mutación updateRepository'    (Bash "gh api graphql -f query='
 foreach ($mutation in @('createCommitOnBranch', 'mergeBranch', 'updateRef', 'updateRefs', 'createRef', 'deleteRef')) {
     Assert-Guard "R3 mutación $mutation" (Bash "gh api graphql -f query='mutation { $mutation(input:{}) { clientMutationId } }'") $repo $block
 }
+foreach ($mutation in @('updateTeamsRepository', 'createEnvironment', 'updateEnvironment', 'deleteEnvironment')) {
+    Assert-Guard "R3 mutación $mutation" (Bash "gh api graphql -f query='mutation { $mutation(input:{}) { clientMutationId } }'") $repo $block
+}
+Assert-Guard 'R3 consulta GraphQL de entornos' (Bash "gh api graphql -f query='query { repository(owner:`"o`", name:`"r`") { environments(first:5) { totalCount } } }'") $repo $allow
 Assert-Guard 'R3 mutación GraphQL con -H antes de graphql' (Bash "gh api -H `"X-Github-Next-Global-ID: 1`" graphql -f query='mutation { createCommitOnBranch(input:{}) { clientMutationId } }'") $repo $block
 Assert-Guard 'R3 mutación GraphQL con --method antes de graphql' (Bash "gh api --method POST graphql -f query='mutation { updateRef(input:{}) { clientMutationId } }'") $repo $block
 Assert-Guard 'R3 agregar una deploy key'      (Bash 'gh api repos/o/r/keys -f key=x -f title=x') $repo $block

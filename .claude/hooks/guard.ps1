@@ -80,7 +80,10 @@ function Get-TargetRepoRoots([string] $command, [string] $dir) {
         $rest = $command.Substring($Matches[0].Length)
     }
     elseif ($command -match '^\s*cd\b') { return $null }
-    if ($rest -match '(?:^|[;&|(\n]|\$\()\s*(?:cd|chdir|pushd|popd|Set-Location|Push-Location|Pop-Location|sl)(?:\s|$|;)') { return $null }
+    # Separadores tras los que empieza un comando: ; & | ( { ` ! salto de línea, $( y las palabras then, do, else.
+    if ($rest -match '(?:^|[;&|({`!\n]|\$\(|\b(?:then|do|else)\s)\s*(?:cd|chdir|pushd|popd|Set-Location|Push-Location|Pop-Location|sl)(?:\s|$|;)') { return $null }
+    # env -C <ruta> / env --chdir=<ruta> (GNU) también corre el comando en otro directorio.
+    if ($rest -match '\benv\b[^;&|\n]*\s(?:-C|--chdir)\b') { return $null }
     $roots = @()
     $usesBase = $false
     # Solo las opciones globales, antes del subcomando: commit -C <commit> es otra cosa.
@@ -110,8 +113,9 @@ function Test-RepoSettings([string] $command) {
         return 'cambio a secretos, variables, deploy keys o workflows del repositorio con gh'
     }
     if ($command -match '\bgh\s+api\b[^;&|\n]*\bgraphql\b' -and $command -match '\bmutation\b' -and
-        $command -match 'BranchProtectionRule|Ruleset|CheckRun|CheckSuite|Collaborator|Bypass|updateRepository|deleteRepository|archiveRepository|createCommitOnBranch|mergeBranch|updateRefs?|createRef|deleteRef') {
-        # createCommitOnBranch, mergeBranch y las de refs equivalen a /contents/, /merges y /git/refs por REST.
+        $command -match 'BranchProtectionRule|Ruleset|CheckRun|CheckSuite|Collaborator|Bypass|updateRepository|deleteRepository|archiveRepository|createCommitOnBranch|mergeBranch|updateRefs?|createRef|deleteRef|updateTeamsRepository|Environment') {
+        # createCommitOnBranch, mergeBranch y las de refs equivalen a /contents/, /merges y /git/refs por REST;
+        # updateTeamsRepository y create/update/deleteEnvironment, a /teams y /environments.
         return 'mutación de GraphQL sobre la configuración, los checks o las ramas del repositorio'
     }
     foreach ($m in [regex]::Matches($command, '\bgh\s+api\b([^;&|\n]*)')) {
