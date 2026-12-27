@@ -35,15 +35,16 @@ function Test-GitHooks([string] $command, [string] $dir) {
 
 function Test-RepoSettings([string] $command) {
     if ($command -match '\bgh\s+pr\s+merge\b[^;&|\n]*--admin') { return 'gh pr merge --admin' }
+    if ($command -match '\bgh\s+repo\s+(edit|delete|rename|archive|unarchive)\b') { return 'cambio a la configuración del repositorio con gh repo' }
     if ($command -match '\bgh\s+api\s+graphql\b' -and $command -match '\bmutation\b' -and
-        $command -match 'BranchProtectionRule|Ruleset|CheckRun|CheckSuite|Collaborator|Bypass') {
+        $command -match 'BranchProtectionRule|Ruleset|CheckRun|CheckSuite|Collaborator|Bypass|updateRepository|deleteRepository|archiveRepository') {
         return 'mutación de GraphQL sobre la configuración o los checks del repositorio'
     }
     foreach ($m in [regex]::Matches($command, '\bgh\s+api\b([^;&|\n]*)')) {
         $a = $m.Groups[1].Value
         # /git/refs y /merges mueven una rama (como main) sin PR; /contents/ escribe en main si no lleva otra rama.
         $toBranch = $a -match '(-f|-F|--field|--raw-field)(\s+|=)?branch=[''"]?(?!(main|master)[''"]?(\s|$))[^\s''"]'
-        $sensitive = $a -match '/rulesets|/branches/\S+/protection|/statuses/|/check-runs|/check-suites|/collaborators|/hooks\b|/git/refs|/merges\b|/contents/(\.github/|\.claude/|\.githooks/|CLAUDE\.md|\.mcp\.json|(docs/)?CODEOWNERS)' -or
+        $sensitive = $a -match '/rulesets|/branches/\S+/protection|/statuses/|/check-runs|/check-suites|/collaborators|/hooks\b|/git/refs|/merges\b|/actions/(permissions|secrets|variables)|/environments|/keys\b|/teams\b|(^|\s)/?repos/[^/\s]+/[^/\s]+/?(\s|$)|/contents/(\.github/|\.claude/|\.githooks/|CLAUDE\.md|\.mcp\.json|(docs/)?CODEOWNERS)' -or
             ($a -match '/contents/' -and -not $toBranch)
         $write = $a -match '(-X|--method)(\s*|=)(POST|PUT|PATCH|DELETE)\b' -or $a -match '(^|\s)(-[fF]|--field|--raw-field|--input)(\s|=|\S)'
         if ($sensitive -and $write) { return 'escritura por gh api a la configuración, los checks o la rama principal del repositorio' }

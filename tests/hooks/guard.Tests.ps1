@@ -96,6 +96,12 @@ Assert-Guard 'R3 escribir código en main por la API' (Bash 'gh api -X PUT repos
 Assert-Guard 'R3 escribir código en una rama por la API' (Bash 'gh api -X PUT repos/o/r/contents/src/App.cs -f message=x -f content=eA== -f branch=claude/t1') $repo $allow
 Assert-Guard 'R3 CODEOWNERS por la API en una rama' (Bash 'gh api -X PUT repos/o/r/contents/.github/CODEOWNERS -f message=x -f content=eA== -f branch=claude/t1') $repo $block
 Assert-Guard 'R3 mover main por git/refs'      (Bash 'gh api -X PATCH repos/o/r/git/refs/heads/main -f sha=abc') $repo $block
+Assert-Guard 'R3 permisos de Actions'          (Bash 'gh api -X PUT repos/o/r/actions/permissions/workflow -f default_workflow_permissions=write') $repo $block
+Assert-Guard 'R3 configuración del repositorio' (Bash 'gh api -X PATCH repos/o/r -f allow_auto_merge=true') $repo $block
+Assert-Guard 'R3 gh repo edit'                 (Bash 'gh repo edit --default-branch dev') $repo $block
+Assert-Guard 'R3 mutación updateRepository'    (Bash "gh api graphql -f query='mutation { updateRepository(input:{repositoryId:\`"x\`"}) { clientMutationId } }'") $repo $block
+Assert-Guard 'R3 agregar una deploy key'       (Bash 'gh api repos/o/r/keys -f key=x -f title=x') $repo $block
+Assert-Guard 'R3 permisos de un equipo'        (Bash 'gh api -X PUT orgs/o/teams/t/repos/o/r -f permission=admin') $repo $block
 Assert-Guard 'R3 leer el repositorio'          (Bash 'gh api repos/o/r') $repo $allow
 Assert-Guard 'R3 branch=main entre comillas'   (Bash "gh api -X PUT repos/o/r/contents/src/App.cs -f message=x -f content=eA== -f branch='main'") $repo $block
 Assert-Guard 'R3 branch=main entre comillas dobles' (Bash 'gh api -X PUT repos/o/r/contents/src/App.cs -f message=x -f content=eA== -f branch="main"') $repo $block

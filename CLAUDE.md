@@ -36,7 +36,7 @@ Hay dos capas en la máquina, y las dos fallan cerrado: requieren `pwsh` (PowerS
 **Guarda de Claude Code (`.claude/hooks/guard.ps1`).** `.claude/settings.json` la ejecuta antes de cada comando de shell y de cada edición de archivos. Bloquea:
 
 - RH: commit o push con los hooks de git inactivos, `--no-verify`, `commit -n`, cambios a `core.hooksPath` y configuración de git por variables de entorno.
-- R3: `gh pr merge --admin` y escrituras por `gh api` a rulesets, protección de rama, statuses, check runs, colaboradores, webhooks, refs, merges y contenido en `main`.
+- R3: `gh pr merge --admin`, `gh repo edit` y escrituras por `gh api` a la configuración y los permisos del repositorio (incluidos Actions, deploy keys y equipos), rulesets, protección de rama, statuses, check runs, colaboradores, webhooks, refs, merges y contenido en `main`.
 - R4: edición de rutas protegidas (workflows, `.claude/`, `.githooks/`, `CLAUDE.md`, `.mcp.json`, `CODEOWNERS`), solo en proyectos de la fábrica, es decir, con `.claude/fabrica.json` y `"proyectoFabrica": true`. Este repositorio no lo tiene.
 
 La guarda lee el texto del comando: detecta los errores y atajos comunes, pero no evasiones deliberadas, ni lo que lanza un script, ni rutas armadas en variables. Por eso R1 y R2 viven en git y no en la guarda. Las dos capas son una segunda barrera; la primera es GitHub (ruleset, `CODEOWNERS` e identidad de la fábrica sin *bypass*, PLAN-003 §5). Solo se ignora el cuerpo de un heredoc con la etiqueta entre comillas que `cat` o `tee` escriben a un archivo.
