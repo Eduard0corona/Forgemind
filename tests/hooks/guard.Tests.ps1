@@ -59,6 +59,9 @@ Assert-Guard 'Hooks activos: se permite el commit' (Bash 'git add . && git commi
 Assert-Guard 'Hooks activos: se permite el push' (Bash 'git push -u origin HEAD') $repo $allow
 Assert-Guard 'Commit con --no-verify'          (Bash 'git commit --no-verify -m x') $repo $block
 Assert-Guard 'Commit con -n'                   (Bash 'git commit -nm x') $repo $block
+Assert-Guard 'Commit con -n y mensaje pegado'  (Bash 'git commit -nm"wip"') $repo $block
+Assert-Guard 'Commit con -an y mensaje pegado' (Bash "git commit -anm'arreglo 2'") $repo $block
+Assert-Guard 'Commit con mensaje pegado que contiene n' (Bash 'git commit -mfoon') $repo $allow
 Assert-Guard 'Push con --no-verify'            (Bash 'git push --no-verify origin feature') $repo $block
 Assert-Guard 'Commit con --no-verify abreviado' (Bash 'git commit --no-veri -m x') $repo $block
 Assert-Guard 'core.hooksPath por -c'           (Bash 'git -c core.hooksPath=/dev/null commit -m x') $repo $block
@@ -104,6 +107,15 @@ Assert-Guard 'R3 mutación updateRepository'    (Bash "gh api graphql -f query='
 Assert-Guard 'R3 agregar una deploy key'       (Bash 'gh api repos/o/r/keys -f key=x -f title=x') $repo $block
 Assert-Guard 'R3 permisos de un equipo'        (Bash 'gh api -X PUT orgs/o/teams/t/repos/o/r -f permission=admin') $repo $block
 Assert-Guard 'R3 leer el repositorio'          (Bash 'gh api repos/o/r') $repo $allow
+Assert-Guard 'R3 raíz del repositorio entre comillas' (Bash "gh api -X PATCH 'repos/o/r' -f default_branch=dev") $repo $block
+Assert-Guard 'R3 borrar el repositorio con comillas dobles' (Bash 'gh api -X DELETE "repos/o/r"') $repo $block
+Assert-Guard 'R3 raíz del repositorio como URL' (Bash 'gh api -X PATCH https://api.github.com/repos/o/r -f allow_auto_merge=true') $repo $block
+Assert-Guard 'R3 gh secret set'               (Bash 'gh secret set X --body y') $repo $block
+Assert-Guard 'R3 gh secret delete'            (Bash 'gh secret delete X') $repo $block
+Assert-Guard 'R3 gh variable set'             (Bash 'gh variable set X --body y') $repo $block
+Assert-Guard 'R3 gh repo deploy-key add'      (Bash 'gh repo deploy-key add k.pub --allow-write') $repo $block
+Assert-Guard 'R3 gh workflow disable'         (Bash 'gh workflow disable "Claude Code Review"') $repo $block
+Assert-Guard 'R3 gh secret list'              (Bash 'gh secret list') $repo $allow
 Assert-Guard 'R3 branch=main entre comillas'   (Bash "gh api -X PUT repos/o/r/contents/src/App.cs -f message=x -f content=eA== -f branch='main'") $repo $block
 Assert-Guard 'R3 branch=main entre comillas dobles' (Bash 'gh api -X PUT repos/o/r/contents/src/App.cs -f message=x -f content=eA== -f branch="main"') $repo $block
 Assert-Guard 'R3 merge directo a main por la API' (Bash 'gh api repos/o/r/merges -f base=main -f head=feature') $repo $block
@@ -148,6 +160,10 @@ Assert-Guard 'R4 leer un workflow'             (Bash 'cat .github/workflows/ci.y
 Assert-Guard 'R4 python sobre CODEOWNERS'      (Bash "python3 -c `"open('CODEOWNERS','w').write('')`"") $factory $block
 Assert-Guard 'R4 perl -pi sobre CLAUDE.md'     (Bash "perl -pi -e 's/a/b/' CLAUDE.md") $factory $block
 Assert-Guard 'R4 node sobre .mcp.json'         (Bash "node -e `"require('fs').writeFileSync('.mcp.json','{}')`"") $factory $block
+Assert-Guard 'R4 workflow con barras invertidas' (@{ tool_name = 'PowerShell'; tool_input = @{ command = 'Set-Content .github\workflows\deploy.yml x' } }) $factory $block
+Assert-Guard 'R4 borrar todo .github'         (Bash 'rm -rf .github') $factory $block
+Assert-Guard 'R4 git rm de .github'           (Bash 'git rm -r .github/') $factory $block
+Assert-Guard 'R4 listar .github'              (Bash 'ls .github') $factory $allow
 $sub = Join-Path $factory 'src'
 New-Item -ItemType Directory $sub | Out-Null
 Assert-Guard 'R4 editar un workflow desde un subdirectorio' (Edit (Join-Path $factory '.github/workflows/ci.yml')) $sub $block

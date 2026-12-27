@@ -19,7 +19,7 @@ $ErrorActionPreference = 'Stop'
 function Test-GitHooks([string] $command, [string] $dir) {
     # git acepta prefijos únicos de una opción larga: --no-veri, --no-verif.
     if ($command -match '--no-veri(f(y)?)?\b') { return 'omitir los hooks de git con --no-verify' }
-    if ($command -cmatch '\bcommit\b[^;&|\n]*\s-(?!-)[a-zA-Z]*n[a-zA-Z]*(\s|$)') { return 'omitir los hooks de git con commit -n' }
+    if ($command -cmatch '\bcommit\b[^;&|\n]*\s-(?!-)[abd-ln-zABDEG-Z]*n') { return 'omitir los hooks de git con commit -n' }
     if ($command -match 'core\.hookspath' -and $command -notmatch '^\s*git\s+config\s+(--local\s+)?core\.hooksPath\s+\.githooks\s*$') {
         return 'cambio a core.hooksPath'
     }
@@ -37,6 +37,9 @@ function Test-GitHooks([string] $command, [string] $dir) {
 function Test-RepoSettings([string] $command) {
     if ($command -match '\bgh\s+pr\s+merge\b[^;&|\n]*--admin') { return 'gh pr merge --admin' }
     if ($command -match '\bgh\s+repo\s+(edit|delete|rename|archive|unarchive)\b') { return 'cambio a la configuración del repositorio con gh repo' }
+    if ($command -match '\bgh\s+(secret|variable)\s+(set|delete|remove)\b|\bgh\s+repo\s+deploy-key\s+(add|delete)\b|\bgh\s+workflow\s+(disable|enable)\b') {
+        return 'cambio a secretos, variables, deploy keys o workflows del repositorio con gh'
+    }
     if ($command -match '\bgh\s+api\s+graphql\b' -and $command -match '\bmutation\b' -and
         $command -match 'BranchProtectionRule|Ruleset|CheckRun|CheckSuite|Collaborator|Bypass|updateRepository|deleteRepository|archiveRepository') {
         return 'mutación de GraphQL sobre la configuración o los checks del repositorio'
@@ -45,7 +48,7 @@ function Test-RepoSettings([string] $command) {
         $a = $m.Groups[1].Value
         # /git/refs y /merges mueven una rama (como main) sin PR; /contents/ escribe en main si no lleva otra rama.
         $toBranch = $a -match '(-f|-F|--field|--raw-field)(\s+|=)?branch=[''"]?(?!(main|master)[''"]?(\s|$))[^\s''"]'
-        $sensitive = $a -match '/rulesets|/branches/\S+/protection|/statuses/|/check-runs|/check-suites|/collaborators|/hooks\b|/git/refs|/merges\b|/actions/(permissions|secrets|variables)|/environments|/keys\b|/teams\b|(^|\s)/?repos/[^/\s]+/[^/\s]+/?(\s|$)|/contents/(\.github/|\.claude/|\.githooks/|CLAUDE\.md|\.mcp\.json|(docs/)?CODEOWNERS)' -or
+        $sensitive = $a -match '/rulesets|/branches/\S+/protection|/statuses/|/check-runs|/check-suites|/collaborators|/hooks\b|/git/refs|/merges\b|/actions/(permissions|secrets|variables)|/environments|/keys\b|/teams\b|(^|[\s''"]|api\.github\.com)/?repos/[^/\s''"]+/[^/\s''"]+/?[''"]?(\s|$)|/contents/(\.github/|\.claude/|\.githooks/|CLAUDE\.md|\.mcp\.json|(docs/)?CODEOWNERS)' -or
             ($a -match '/contents/' -and -not $toBranch)
         $write = $a -match '(-X|--method)(\s*|=)(POST|PUT|PATCH|DELETE)\b' -or $a -match '(^|\s)(-[fF]|--field|--raw-field|--input)(\s|=|\S)'
         if ($sensitive -and $write) { return 'escritura por gh api a la configuración, los checks o la rama principal del repositorio' }
@@ -54,7 +57,7 @@ function Test-RepoSettings([string] $command) {
 }
 
 $ProtectedPathPattern = '(^|/)\.github/workflows/|(^|/)\.claude/|(^|/)\.githooks/|(^|/)CLAUDE\.md$|(^|/)\.mcp\.json$|(^|/)CODEOWNERS$'
-$ProtectedInCommandPattern = '\.github/workflows|\.claude/|\.claude\\|\.githooks|CLAUDE\.md|\.mcp\.json|CODEOWNERS'
+$ProtectedInCommandPattern = '\.github[\\/]workflows|\.github[\\/]?([\s''";&|)]|$)|\.claude/|\.claude\\|\.githooks|CLAUDE\.md|\.mcp\.json|CODEOWNERS'
 $WriteIndicator = '>|\btee\b|\bsed\b[^;&|\n]*\s-i|\b(mv|cp|rm|truncate|touch|chmod|ln|dd|install|rsync)\b|\bgit\s+(rm|mv|checkout|restore|apply)\b|\b(python3?|perl|ruby|node|deno|pwsh|powershell)\b|Set-Content|Add-Content|Out-File|Remove-Item|Move-Item|Copy-Item|New-Item'
 
 function Get-RepoRoot([string] $dir) {

@@ -117,6 +117,26 @@ New-Remote $m
 Assert-Git 'pre-push rechaza push -u origin HEAD estando en main' $m @('push', '-q', '-u', 'origin', 'HEAD') $false
 Assert-Git 'pre-push rechaza push origin main' $m @('push', '-q', 'origin', 'main') $false
 
+# Fallan cerrado: sin pwsh en el PATH, el hook rechaza. En Windows, git arma su propio PATH para los
+# hooks, así que el caso corre solo donde se puede quitar pwsh del PATH sin quitar sh.
+if (-not $IsWindows) {
+    $gitExe = (Get-Command git).Source
+    $emptyPath = Join-Path ([IO.Path]::GetTempPath()) ("githooks-nopath-" + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory $emptyPath | Out-Null
+    $f = New-HookedRepo
+    New-Remote $f
+    Set-Content (Join-Path $f 'ok.cs') 'var x = 1;'
+    & $gitExe -C $f add ok.cs
+    foreach ($case in @(@{ n = 'pre-commit rechaza sin pwsh'; a = @('commit', '-q', '-m', 'x') }, @{ n = 'pre-push rechaza sin pwsh'; a = @('push', '-q', 'origin', 'feature') })) {
+        $script:count++
+        $savedPath = $env:PATH
+        try { $env:PATH = $emptyPath; $out = (& $gitExe -C $f @($case.a) 2>&1) -join "`n"; $code = $LASTEXITCODE }
+        finally { $env:PATH = $savedPath }
+        if ($code -ne 0 -and $out -match 'se requiere pwsh') { Write-Host "ok   $($case.n)" }
+        else { $script:failures++; Write-Host "FAIL $($case.n) (código $code) $out" }
+    }
+}
+
 Write-Host ""
 Write-Host "$($count - $failures) de $count casos correctos"
 if ($failures -gt 0) { exit 1 }
