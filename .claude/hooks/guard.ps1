@@ -5,7 +5,8 @@
 # R1 (push a main) y R2 (secretos) los revisa git con los hooks de .githooks, que ven lo que de verdad se
 # confirma o se empuja. Esta guarda cuida que esos hooks estén activos y que no se omitan:
 #   RH commit o push con los hooks inactivos en el repositorio del cwd, de git -C <ruta> o de un cd <ruta> &&
-#      al inicio (si la ruta no se resuelve, se bloquea); --no-verify o commit -n; cambios a core.hooksPath;
+#      al inicio (si la ruta no se resuelve, o hay un cd en otra posición, se bloquea); --no-verify o
+#      commit -n; cambios a core.hooksPath;
 #      configuración de git por variables de entorno
 # Reglas siempre activas:
 #   R3 gh pr merge --admin; escrituras por gh api (REST o mutaciones de GraphQL) a rulesets, protección de
@@ -45,6 +46,8 @@ function Resolve-CommandPath([string] $raw, [string] $base) {
     if ($p -match '^''([^'']*)''$') { $p = $Matches[1] }
     elseif ($p -match '^"([^"]*)"$') { $p = $Matches[1] }
     if (-not $p -or $p -match '[$`%*?\[\]{}()<>!"'']') { return $null }
+    # Git Bash en Windows escribe C:\x como /c/x; para .NET, /c/x sería C:\c\x.
+    if ($IsWindows) { $p = $p -replace '^/([a-zA-Z])(/|$)', '$1:/' }
     if ($p -eq '~' -or $p.StartsWith('~/')) { $p = $HOME + $p.Substring(1) }
     elseif ($p.StartsWith('~')) { return $null }
     if (-not [IO.Path]::IsPathRooted($p)) { $p = Join-Path $base $p }
@@ -52,28 +55,39 @@ function Resolve-CommandPath([string] $raw, [string] $base) {
     return (Resolve-Path -LiteralPath $p).Path
 }
 
+# Tapa el texto de un mensaje (-m, --body...): no es una invocación, y un «git -C <ruta>» o un «cd» mencionado
+# ahí no debe contar. Primero el patrón "$(cat <<'EOF' ... EOF)", cuyo cuerpo puede llevar comillas dobles;
+# luego una cadena entre comillas. Lo que va entre comillas en otros lugares (bash -c "...") sí se revisa.
+function Hide-MessageText([string] $command) {
+    $opt = '(?<=(?:^|\s)(?:-m|--message|--body|--title|-b|-t|--notes)(?:\s+|=)?)'
+    $mask = { param($q) $v = $q.Value; [string]$v[0] + ('x' * ($v.Length - 2)) + [string]$v[-1] }
+    $heredoc = "(?s)$opt`"\`$\(cat\s*<<-?\s*(?<q>['`"])(?<t>[^'`"\s]+)\k<q>[^\n]*\n.*?\n\t*\k<t>[ \t]*\n\s*\)`""
+    $command = [regex]::Replace($command, $heredoc, $mask)
+    return [regex]::Replace($command, "$opt(`"(?:[^`"\\]|\\.)*`"|'[^']*')", $mask)
+}
+
 # Raíces de los repositorios donde el comando confirmaría o empujaría: la de cada git -C <ruta> y, si no
-# hay, la del directorio actual o la de un cd <ruta> && al inicio. Devuelve $null si alguna no se resuelve.
+# hay, la del directorio actual o la de un cd <ruta> && al inicio. Devuelve $null si alguna no se resuelve,
+# también si hay un cd (o pushd, Set-Location) en otra posición: cambiaría el repositorio a mitad del comando.
 function Get-TargetRepoRoots([string] $command, [string] $dir) {
     $base = $dir
     $pathToken = '''[^'']*''|"[^"]*"|[^\s;&|]+'
+    $command = Hide-MessageText $command
+    $rest = $command
     if ($command -match "^\s*cd\s+(?<p>$pathToken)\s*(&&|;)") {
         $base = Resolve-CommandPath $Matches['p'] $dir
         if (-not $base) { return $null }
+        $rest = $command.Substring($Matches[0].Length)
     }
     elseif ($command -match '^\s*cd\b') { return $null }
-    # El texto de un mensaje (-m, --body...) no es una invocación: se tapa para no leer un «git -C <ruta>»
-    # mencionado ahí. Lo que va entre comillas en otros lugares (bash -c "...") sí se revisa.
-    $command = [regex]::Replace($command, '(?<=(?:^|\s)(?:-m|--message|--body|--title|-b|-t|--notes)(?:\s+|=)?)("(?:[^"\\]|\\.)*"|''[^'']*'')', {
-        param($q)
-        $v = $q.Value
-        return [string]$v[0] + ('x' * ($v.Length - 2)) + [string]$v[-1]
-    })
+    if ($rest -match '(?:^|[;&|(\n]|\$\()\s*(?:cd|chdir|pushd|popd|Set-Location|Push-Location|Pop-Location|sl)(?:\s|$|;)') { return $null }
     $roots = @()
     $usesBase = $false
     # Solo las opciones globales, antes del subcomando: commit -C <commit> es otra cosa.
+    # git puede ir con su ruta (/usr/bin/git, "C:\Program Files\Git\cmd\git.exe") o como git.exe.
     $globalOpts = "(?:\s+(?:-C\s*(?:$pathToken)|-c\s*(?:$pathToken)|--?[A-Za-z][^\s;&|]*))*"
-    foreach ($m in [regex]::Matches($command, "(?<![\w./-])git(?<opts>$globalOpts)")) {
+    $gitCmd = '(?<![\w./\\:-])(?:"[^"\n]*[/\\]|''[^''\n]*[/\\]|[\w./\\:~-]*[/\\])?git(?:\.exe)?[''"]?(?![\w.-])'
+    foreach ($m in [regex]::Matches($command, "$gitCmd(?<opts>$globalOpts)")) {
         $paths = [regex]::Matches($m.Groups['opts'].Value, "(?:^|\s)-C\s*(?<p>$pathToken)")
         if ($paths.Count -eq 0) { $usesBase = $true; continue }
         $current = $base
