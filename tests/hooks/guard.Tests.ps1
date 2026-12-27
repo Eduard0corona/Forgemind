@@ -148,6 +148,19 @@ Assert-Guard 'heredoc dentro de -m con comillas dobles adentro' (Bash "git commi
 Assert-Guard 'git -C mencionado en el cuerpo de un PR' (Bash "gh pr create --title x --body 'el commit usa git -C <ruta>'") $repo $allow
 Assert-Guard 'git -C dentro de bash -c sí se revisa' (Bash "bash -c `"git -C '$hooked' commit -m x`"") $repo $block $inactive
 Assert-Guard 'git -C dentro de bash -c hacia los hooks activos' (Bash "bash -c `"git -C '$repo' commit -m x`"") $hooked $allow
+# Una cadena que termina en -m o --body no abre un mensaje: su comilla de cierre no debe tapar lo que sigue.
+Assert-Guard 'cadena que termina en -m no tapa el git -C que sigue' (Bash "git config alias.ci `"commit -m`" && git -C '$hooked' commit -m `"x`"") $repo $block $inactive
+Assert-Guard 'cadena que termina en -m, hooks activos' (Bash "git -C '$repo' config alias.ci `"commit -m`" && git -C '$repo' commit -m `"x`"") $hooked $allow
+Assert-Guard 'cadena que termina en --body no tapa el git -C que sigue' (Bash "echo 'usa --body' && git -C '$hooked' push origin feature && echo 'fin'") $repo $block $inactive
+Assert-Guard 'PowerShell: cadena que termina en -m no tapa el git -C que sigue' (PowerShell "git config alias.ci `"commit -m`" ; git -C `"$hooked`" commit -m `"x`"") $repo $block $inactive
+
+# am, merge y pull también crean commits: R2 corre en pre-applypatch y pre-merge-commit, que necesitan los hooks activos.
+Assert-Guard 'git am con los hooks inactivos'  (Bash "git -C '$hooked' am 0001-x.patch") $repo $block $inactive
+Assert-Guard 'git am con los hooks activos'    (Bash "git -C '$repo' am 0001-x.patch") $hooked $allow
+Assert-Guard 'git merge --no-ff con los hooks inactivos' (Bash "git -C '$hooked' merge --no-ff otra") $repo $block $inactive
+Assert-Guard 'git merge --no-ff con los hooks activos' (Bash "git -C '$repo' merge --no-ff otra") $hooked $allow
+Assert-Guard 'git pull con los hooks inactivos' (Bash 'git pull origin main') $hooked $block $inactive
+Assert-Guard 'git pull con los hooks activos'  (Bash 'git pull origin main') $repo $allow
 
 # R3 · configuración y checks del repositorio
 Assert-Guard 'R3 gh pr merge --admin'          (Bash 'gh pr merge 5 --squash --admin') $repo $block
