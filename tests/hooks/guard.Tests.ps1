@@ -84,6 +84,8 @@ Assert-Guard 'cd al inicio hacia un repositorio con los hooks inactivos' (Bash "
 Assert-Guard 'git -C hacia un repositorio con los hooks activos' (Bash "git -C '$repo' commit -m x") $hooked $allow
 Assert-Guard 'cd al inicio hacia un repositorio con los hooks activos' (Bash "cd '$repo' && git add . && git commit -m x") $hooked $allow
 Assert-Guard 'git -C relativo hacia los hooks inactivos' (Bash "git -C ../$(Split-Path $hooked -Leaf) commit -m x") $repo $block
+# Solo pasa si la ruta relativa se resuelve contra el cwd del evento y llega a $repo, que tiene los hooks activos.
+Assert-Guard 'git -C relativo hacia los hooks activos' (Bash "git -C ../$(Split-Path $repo -Leaf) commit -m x") $hooked $allow
 Assert-Guard 'git -C con una ruta en variable no se resuelve' (Bash 'git -C "$REPO" commit -m x') $repo $block
 Assert-Guard 'git -C con una ruta que no existe' (Bash 'git -C /no/existe/repo push origin feature') $repo $block
 Assert-Guard 'cd al inicio con una ruta en variable no se resuelve' (Bash 'cd $(mktemp -d) && git commit -m x') $repo $block
