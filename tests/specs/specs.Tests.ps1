@@ -33,11 +33,15 @@ foreach ($spec in $specs) {
     $text = Get-Content -Raw -Encoding utf8 $spec.FullName
     $open = [regex]::Match($text, '(?ms)^## Preguntas abiertas\s*$(.*?)(?=^## )').Groups[1].Value
     $answered = [regex]::Match($open, '(?ms)^### Respondidas\s*$(.*?)(?=^### |\z)').Groups[1].Value
-    $entries = @([regex]::Matches($answered, '(?m)^- P\d{2} .+?→ .*\S'))
+    # Cada viñeta de «Respondidas» es «- P01 Pregunta → Respuesta (27 de diciembre de 2026)», con respuesta no vacía.
+    $bullets = @([regex]::Matches($answered, '(?m)^- .*$') | ForEach-Object { $_.Value.TrimEnd() })
+    $entry = '^- P(?<id>\d{2}) \S.*? → (?<answer>.*?\S)\s*\((?<date>\d{1,2} de [a-záéíóú]+ de \d{4})\)$'
+    $entries = @($bullets | Where-Object { $_ -match $entry -and $Matches.answer -notmatch '^\(\d{1,2} de ' })
     Assert-True "$name registra preguntas respondidas por el propietario" ($entries.Count -gt 0)
-    $ids = @($entries | ForEach-Object { $_.Value.Substring(2, 3) })
+    $ids = @($bullets | ForEach-Object { if ($_ -match '^- P(\d{2}) ') { $Matches[1] } })
     Assert-True "$name no repite identificadores de pregunta" ($ids.Count -eq @($ids | Select-Object -Unique).Count)
-    Assert-True "$name no deja preguntas sin respuesta" ($answered -notmatch '(?m)→[ \t]*\r?$' -and $open -notmatch '(?m)^### Sin respuesta')
+    $bad = @($bullets | Where-Object { $_ -notin $entries })
+    Assert-True "$name no deja preguntas sin respuesta" ($bad.Count -eq 0 -and $open -notmatch '(?m)^### Sin respuesta') ($bad -join ' / ')
 }
 
 Write-Host ""
