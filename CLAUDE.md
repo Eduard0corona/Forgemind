@@ -41,6 +41,10 @@ Hay dos capas en la máquina, y las dos fallan cerrado: requieren `pwsh` (PowerS
 
 La guarda lee el texto del comando: detecta los errores y atajos comunes, pero no evasiones deliberadas, ni lo que lanza un script, ni rutas armadas en variables. Por eso R1 y R2 viven en git y no en la guarda. Las dos capas son una segunda barrera; la primera es GitHub (ruleset, `CODEOWNERS` e identidad de la fábrica sin *bypass*, PLAN-003 §5). Solo se ignora el cuerpo de un heredoc con la etiqueta entre comillas que `cat` o `tee` escriben a un archivo.
 
+Hay dos límites conocidos, y los cubre la barrera de GitHub:
+- R2 solo corre en `git commit`, no en `am`, `merge`, `cherry-pick` ni `rebase`.
+- En una rama o un worktree sin `.githooks/`, git no corre los hooks aunque `core.hooksPath` siga apuntando a `.githooks`.
+
 Si una guarda bloquea algo legítimo, se le avisa al propietario; no se busca la forma de rodearla.
 
 ## Secretos
