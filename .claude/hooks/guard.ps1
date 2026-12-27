@@ -17,7 +17,8 @@
 $ErrorActionPreference = 'Stop'
 
 function Test-GitHooks([string] $command, [string] $dir) {
-    if ($command -match '--no-verify\b') { return 'omitir los hooks de git con --no-verify' }
+    # git acepta prefijos únicos de una opción larga: --no-veri, --no-verif.
+    if ($command -match '--no-veri(f(y)?)?\b') { return 'omitir los hooks de git con --no-verify' }
     if ($command -cmatch '\bcommit\b[^;&|\n]*\s-(?!-)[a-zA-Z]*n[a-zA-Z]*(\s|$)') { return 'omitir los hooks de git con commit -n' }
     if ($command -match 'core\.hookspath' -and $command -notmatch '^\s*git\s+config\s+(--local\s+)?core\.hooksPath\s+\.githooks\s*$') {
         return 'cambio a core.hooksPath'

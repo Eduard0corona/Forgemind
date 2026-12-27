@@ -60,6 +60,7 @@ Assert-Guard 'Hooks activos: se permite el push' (Bash 'git push -u origin HEAD'
 Assert-Guard 'Commit con --no-verify'          (Bash 'git commit --no-verify -m x') $repo $block
 Assert-Guard 'Commit con -n'                   (Bash 'git commit -nm x') $repo $block
 Assert-Guard 'Push con --no-verify'            (Bash 'git push --no-verify origin feature') $repo $block
+Assert-Guard 'Commit con --no-verify abreviado' (Bash 'git commit --no-veri -m x') $repo $block
 Assert-Guard 'core.hooksPath por -c'           (Bash 'git -c core.hooksPath=/dev/null commit -m x') $repo $block
 Assert-Guard 'Quitar core.hooksPath'           (Bash 'git config --unset core.hooksPath') $repo $block
 Assert-Guard 'core.hooksPath en mayúsculas'    (Bash 'git config CORE.HOOKSPATH /tmp/x') $repo $block
@@ -108,6 +109,7 @@ Assert-Guard 'R3 branch=main entre comillas dobles' (Bash 'gh api -X PUT repos/o
 Assert-Guard 'R3 merge directo a main por la API' (Bash 'gh api repos/o/r/merges -f base=main -f head=feature') $repo $block
 Assert-Guard 'R3 campo corto pegado -fclave=valor' (Bash 'gh api repos/o/r/statuses/abc -fstate=success -fcontext=ci') $repo $block
 Assert-Guard 'R3 continuación de PowerShell'   (@{ tool_name = 'PowerShell'; tool_input = @{ command = "gh api ```n-X DELETE repos/o/r/rulesets/7" } }) $repo $block
+Assert-Guard 'R3 continuación de bash'         (Bash "gh api \`n-X DELETE repos/o/r/rulesets/7") $repo $block
 Assert-Guard 'R3 merge squash normal'          (Bash 'gh api -X PUT repos/o/r/pulls/5/merge -f merge_method=squash') $repo $allow
 
 # Heredocs: su cuerpo es texto, salvo que se pase a un shell
@@ -116,6 +118,7 @@ Assert-Guard 'Heredoc pasado a bash'           (Bash "bash <<'EOF'`ngh pr merge 
 Assert-Guard 'Heredoc por tubería a bash'      (Bash "cat <<'EOF' | bash`ngh pr merge 5 --admin`nEOF") $repo $block
 Assert-Guard 'Heredoc con tee y tubería a bash' (Bash "tee f <<'EOF' | bash`ngh pr merge 5 --admin`nEOF") $repo $block
 Assert-Guard 'Heredoc en sustitución para sh -c' (Bash "sh -c `"`$(cat <<'EOF'`ngh pr merge 5 --admin`nEOF`n)`"") $repo $block
+Assert-Guard 'Heredoc a cat con sustitución de proceso' (Bash "cat > >(bash) <<'EOF'`ngh pr merge 5 --admin`nEOF") $repo $block
 Assert-Guard 'Heredoc con etiqueta con guion'  (Bash "cat > a.txt <<'EOF-X'`nEOF`ngh pr merge 5 --admin`nEOF-X") $repo $allow
 Assert-Guard 'Heredoc con guion: lo que sigue se revisa' (Bash "cat > a.txt <<'EOF-X'`nhola`nEOF-X`ngh pr merge 5 --admin") $repo $block
 Assert-Guard 'Heredoc sin comillas: el cuerpo se revisa' (Bash "cat > f <<EOF`n`$(gh pr merge 5 --admin)`nEOF") $repo $block
