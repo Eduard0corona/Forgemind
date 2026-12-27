@@ -1,0 +1,180 @@
+# Pruebas de la guarda de la fábrica (.claude/hooks/guard.ps1). Los hooks de git se prueban en githooks.Tests.ps1.
+# Cada caso envía un evento PreToolUse por stdin y comprueba el código de salida: 2 bloquea, 0 permite.
+# Uso: pwsh -NoProfile -File tests/hooks/guard.Tests.ps1. Sale con 1 si algún caso falla.
+# Los secretos de prueba se arman en tiempo de ejecución para que este archivo no contenga ninguno.
+
+$ErrorActionPreference = 'Stop'
+$guard = Join-Path $PSScriptRoot '../../.claude/hooks/guard.ps1' | Resolve-Path
+$pwsh = (Get-Process -Id $PID).Path
+$failures = 0
+$count = 0
+
+function New-Repo([string] $branch = 'feature') {
+    $dir = Join-Path ([IO.Path]::GetTempPath()) ("guard-" + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory $dir | Out-Null
+    git -C $dir init -q -b $branch
+    git -C $dir config user.email 'test@example.invalid'
+    git -C $dir config user.name 'test'
+    Set-Content (Join-Path $dir 'README.md') 'x'
+    git -C $dir add README.md
+    git -C $dir commit -q -m init
+    return $dir
+}
+
+function Invoke-Guard([hashtable] $event, [string] $dir) {
+    $event.cwd = $dir
+    # El directorio del proyecto puede ser otro que el actual (por ejemplo, un worktree).
+    $env:CLAUDE_PROJECT_DIR = if ($script:projectDir) { $script:projectDir } else { $dir }
+    $json = $event | ConvertTo-Json -Depth 5 -Compress
+    $script:lastOutput = ($json | & $pwsh -NoProfile -NonInteractive -File $guard 2>&1) -join "`n"
+    return $LASTEXITCODE
+}
+
+function Assert-Guard([string] $name, [hashtable] $event, [string] $dir, [int] $expected) {
+    $script:count++
+    $actual = Invoke-Guard $event $dir
+    # Un bloqueo tiene que venir de una regla, no del error interno que también sale con 2.
+    $byRule = $actual -ne 2 -or $script:lastOutput -match 'Bloqueado por la guarda'
+    if ($actual -eq $expected -and $byRule) { Write-Host "ok   $name" }
+    else { $script:failures++; Write-Host "FAIL $name (esperado $expected, obtenido $actual) $script:lastOutput" }
+}
+
+function Bash([string] $command) { @{ tool_name = 'Bash'; tool_input = @{ command = $command } } }
+function Edit([string] $path) { @{ tool_name = 'Edit'; tool_input = @{ file_path = $path; old_string = 'a'; new_string = 'b' } } }
+
+$block = 2
+$allow = 0
+
+# Hooks de git: R1 (push a main) y R2 (secretos) los revisa git con .githooks; la guarda cuida que estén
+# activos y que no se omitan. tests/hooks/githooks.Tests.ps1 prueba los hooks con commits y pushes reales.
+$repo = New-Repo 'feature'
+New-Item -ItemType Directory (Join-Path $repo '.githooks') | Out-Null
+Set-Content (Join-Path $repo '.githooks/pre-commit') '#!/bin/sh'
+Assert-Guard 'Hooks inactivos: se bloquea el commit' (Bash 'git commit -m x') $repo $block
+Assert-Guard 'Hooks inactivos: se bloquea el push' (Bash 'git push origin feature') $repo $block
+Assert-Guard 'Hooks inactivos: se permite activarlos' (Bash 'git config core.hooksPath .githooks') $repo $allow
+Assert-Guard 'Hooks inactivos: se permite git status' (Bash 'git status') $repo $allow
+git -C $repo config core.hooksPath .githooks
+Assert-Guard 'Hooks activos: se permite el commit' (Bash 'git add . && git commit -m x') $repo $allow
+Assert-Guard 'Hooks activos: se permite el push' (Bash 'git push -u origin HEAD') $repo $allow
+Assert-Guard 'Commit con --no-verify'          (Bash 'git commit --no-verify -m x') $repo $block
+Assert-Guard 'Commit con -n'                   (Bash 'git commit -nm x') $repo $block
+Assert-Guard 'Commit con -n y mensaje pegado'  (Bash 'git commit -nm"wip"') $repo $block
+Assert-Guard 'Commit con -an y mensaje pegado' (Bash "git commit -anm'arreglo 2'") $repo $block
+Assert-Guard 'Commit con mensaje pegado que contiene n' (Bash 'git commit -mfoon') $repo $allow
+Assert-Guard 'Push con --no-verify'            (Bash 'git push --no-verify origin feature') $repo $block
+Assert-Guard 'Commit con --no-verify abreviado' (Bash 'git commit --no-veri -m x') $repo $block
+Assert-Guard 'core.hooksPath por -c'           (Bash 'git -c core.hooksPath=/dev/null commit -m x') $repo $block
+Assert-Guard 'Quitar core.hooksPath'           (Bash 'git config --unset core.hooksPath') $repo $block
+Assert-Guard 'core.hooksPath en mayúsculas'    (Bash 'git config CORE.HOOKSPATH /tmp/x') $repo $block
+Assert-Guard 'Configuración de git por variables' (Bash 'GIT_CONFIG_PARAMETERS="x" git commit -m x') $repo $block
+$plainRepo = New-Repo 'feature'
+Assert-Guard 'Repositorio sin .githooks: se permite el commit' (Bash 'git commit -m x') $plainRepo $allow
+# Worktree: el estado de los hooks se lee del directorio actual, no del proyecto.
+$hooked = New-Repo 'feature'
+New-Item -ItemType Directory (Join-Path $hooked '.githooks') | Out-Null
+Set-Content (Join-Path $hooked '.githooks/pre-commit') '#!/bin/sh'
+$script:projectDir = $plainRepo
+Assert-Guard 'Hooks inactivos en el directorio actual distinto del proyecto' (Bash 'git commit -m x') $hooked $block
+$script:projectDir = $null
+
+# R3 · configuración y checks del repositorio
+Assert-Guard 'R3 gh pr merge --admin'          (Bash 'gh pr merge 5 --squash --admin') $repo $block
+Assert-Guard 'R3 borrar un ruleset'            (Bash 'gh api -X DELETE repos/o/r/rulesets/7') $repo $block
+Assert-Guard 'R3 cambiar la protección de rama' (Bash 'gh api -X PUT repos/o/r/branches/main/protection --input p.json') $repo $block
+Assert-Guard 'R3 publicar un commit status'    (Bash 'gh api repos/o/r/statuses/abc -f state=success -f context=claude-review') $repo $block
+Assert-Guard 'R3 crear un check run'           (Bash 'gh api repos/o/r/check-runs -F name=claude-review -F head_sha=abc') $repo $block
+Assert-Guard 'R3 agregar un colaborador'       (Bash 'gh api -X PUT repos/o/r/collaborators/alguien') $repo $block
+Assert-Guard 'R3 leer check runs'              (Bash 'gh api repos/o/r/commits/abc/check-runs') $repo $allow
+Assert-Guard 'R3 leer rulesets'                (Bash 'gh api repos/o/r/rulesets') $repo $allow
+Assert-Guard 'R3 --method=DELETE sobre la protección' (Bash 'gh api --method=DELETE repos/o/r/branches/main/protection') $repo $block
+Assert-Guard 'R3 -XDELETE sobre un ruleset'    (Bash 'gh api -XDELETE repos/o/r/rulesets/7') $repo $block
+Assert-Guard 'R3 mutación GraphQL de protección' (Bash "gh api graphql -f query='mutation { deleteBranchProtectionRule(input:{branchProtectionRuleId:\`"x\`"}) { clientMutationId } }'") $repo $block
+Assert-Guard 'R3 consulta GraphQL'             (Bash "gh api graphql -f query='query { viewer { login } }'") $repo $allow
+Assert-Guard 'R3 crear un webhook'             (Bash 'gh api repos/o/r/hooks -f name=web') $repo $block
+Assert-Guard 'R3 escribir check-suites'        (Bash 'gh api -X PATCH repos/o/r/check-suites/preferences --input p.json') $repo $block
+Assert-Guard 'R3 solo --input'                 (Bash 'gh api repos/o/r/rulesets --input r.json') $repo $block
+Assert-Guard 'R3 --raw-field'                  (Bash 'gh api repos/o/r/statuses/abc --raw-field state=success') $repo $block
+Assert-Guard 'R3 escribir CODEOWNERS por la API' (Bash 'gh api -X PUT repos/o/r/contents/.github/CODEOWNERS -f message=x -f content=eA==') $repo $block
+Assert-Guard 'R3 escribir código en main por la API' (Bash 'gh api -X PUT repos/o/r/contents/src/App.cs -f message=x -f content=eA==') $repo $block
+Assert-Guard 'R3 escribir código en una rama por la API' (Bash 'gh api -X PUT repos/o/r/contents/src/App.cs -f message=x -f content=eA== -f branch=claude/t1') $repo $allow
+Assert-Guard 'R3 CODEOWNERS por la API en una rama' (Bash 'gh api -X PUT repos/o/r/contents/.github/CODEOWNERS -f message=x -f content=eA== -f branch=claude/t1') $repo $block
+Assert-Guard 'R3 mover main por git/refs'      (Bash 'gh api -X PATCH repos/o/r/git/refs/heads/main -f sha=abc') $repo $block
+Assert-Guard 'R3 permisos de Actions'          (Bash 'gh api -X PUT repos/o/r/actions/permissions/workflow -f default_workflow_permissions=write') $repo $block
+Assert-Guard 'R3 configuración del repositorio' (Bash 'gh api -X PATCH repos/o/r -f allow_auto_merge=true') $repo $block
+Assert-Guard 'R3 gh repo edit'                 (Bash 'gh repo edit --default-branch dev') $repo $block
+Assert-Guard 'R3 mutación updateRepository'    (Bash "gh api graphql -f query='mutation { updateRepository(input:{repositoryId:\`"x\`"}) { clientMutationId } }'") $repo $block
+Assert-Guard 'R3 agregar una deploy key'       (Bash 'gh api repos/o/r/keys -f key=x -f title=x') $repo $block
+Assert-Guard 'R3 permisos de un equipo'        (Bash 'gh api -X PUT orgs/o/teams/t/repos/o/r -f permission=admin') $repo $block
+Assert-Guard 'R3 leer el repositorio'          (Bash 'gh api repos/o/r') $repo $allow
+Assert-Guard 'R3 raíz del repositorio entre comillas' (Bash "gh api -X PATCH 'repos/o/r' -f default_branch=dev") $repo $block
+Assert-Guard 'R3 borrar el repositorio con comillas dobles' (Bash 'gh api -X DELETE "repos/o/r"') $repo $block
+Assert-Guard 'R3 raíz del repositorio como URL' (Bash 'gh api -X PATCH https://api.github.com/repos/o/r -f allow_auto_merge=true') $repo $block
+Assert-Guard 'R3 gh secret set'               (Bash 'gh secret set X --body y') $repo $block
+Assert-Guard 'R3 gh secret delete'            (Bash 'gh secret delete X') $repo $block
+Assert-Guard 'R3 gh variable set'             (Bash 'gh variable set X --body y') $repo $block
+Assert-Guard 'R3 gh repo deploy-key add'      (Bash 'gh repo deploy-key add k.pub --allow-write') $repo $block
+Assert-Guard 'R3 gh workflow disable'         (Bash 'gh workflow disable "Claude Code Review"') $repo $block
+Assert-Guard 'R3 gh secret list'              (Bash 'gh secret list') $repo $allow
+Assert-Guard 'R3 branch=main entre comillas'   (Bash "gh api -X PUT repos/o/r/contents/src/App.cs -f message=x -f content=eA== -f branch='main'") $repo $block
+Assert-Guard 'R3 branch=main entre comillas dobles' (Bash 'gh api -X PUT repos/o/r/contents/src/App.cs -f message=x -f content=eA== -f branch="main"') $repo $block
+Assert-Guard 'R3 merge directo a main por la API' (Bash 'gh api repos/o/r/merges -f base=main -f head=feature') $repo $block
+Assert-Guard 'R3 campo corto pegado -fclave=valor' (Bash 'gh api repos/o/r/statuses/abc -fstate=success -fcontext=ci') $repo $block
+Assert-Guard 'R3 continuación de PowerShell'   (@{ tool_name = 'PowerShell'; tool_input = @{ command = "gh api ```n-X DELETE repos/o/r/rulesets/7" } }) $repo $block
+Assert-Guard 'R3 continuación de bash'         (Bash "gh api \`n-X DELETE repos/o/r/rulesets/7") $repo $block
+Assert-Guard 'R3 merge squash normal'          (Bash 'gh api -X PUT repos/o/r/pulls/5/merge -f merge_method=squash') $repo $allow
+
+# Heredocs: su cuerpo es texto, salvo que se pase a un shell
+Assert-Guard 'Heredoc a un archivo con texto que menciona --admin' (Bash "cat > body.md <<'EOF'`nNo usar gh pr merge 5 --admin.`nEOF`ngh api repos/o/r/pulls -F body=@body.md") $repo $allow
+Assert-Guard 'Heredoc pasado a bash'           (Bash "bash <<'EOF'`ngh pr merge 5 --admin`nEOF") $repo $block
+Assert-Guard 'Heredoc por tubería a bash'      (Bash "cat <<'EOF' | bash`ngh pr merge 5 --admin`nEOF") $repo $block
+Assert-Guard 'Heredoc con tee y tubería a bash' (Bash "tee f <<'EOF' | bash`ngh pr merge 5 --admin`nEOF") $repo $block
+Assert-Guard 'Heredoc en sustitución para sh -c' (Bash "sh -c `"`$(cat <<'EOF'`ngh pr merge 5 --admin`nEOF`n)`"") $repo $block
+Assert-Guard 'Heredoc a cat con sustitución de proceso' (Bash "cat > >(bash) <<'EOF'`ngh pr merge 5 --admin`nEOF") $repo $block
+Assert-Guard 'Heredoc con etiqueta con guion'  (Bash "cat > a.txt <<'EOF-X'`nEOF`ngh pr merge 5 --admin`nEOF-X") $repo $allow
+Assert-Guard 'Heredoc con guion: lo que sigue se revisa' (Bash "cat > a.txt <<'EOF-X'`nhola`nEOF-X`ngh pr merge 5 --admin") $repo $block
+Assert-Guard 'Heredoc sin comillas: el cuerpo se revisa' (Bash "cat > f <<EOF`n`$(gh pr merge 5 --admin)`nEOF") $repo $block
+Assert-Guard 'Heredoc con texto pegado a la comilla' (Bash "cat > f <<'EOF'X`nhola`nEOFX`ngh pr merge 5 --admin`nEOF") $repo $block
+Assert-Guard 'Here-string no es un heredoc'    (Bash "cat > f <<<'true'`ngh pr merge 5 --admin`ntrue") $repo $block
+Assert-Guard 'Comando después de un heredoc'   (Bash "cat > a.txt <<'EOF'`nhola`nEOF`ngh pr merge 5 --admin") $repo $block
+Assert-Guard 'Continuación dentro del cuerpo no esconde la línea de cierre' (Bash "cat > a.txt <<'EOF'`nhola \`nEOF`ngh pr merge 5 --admin`nEOF") $repo $block
+
+# R4 · rutas protegidas, solo en proyectos de la fábrica
+$plain = New-Repo
+Assert-Guard 'R4 fuera de la fábrica: editar un workflow' (Edit (Join-Path $plain '.github/workflows/ci.yml')) $plain $allow
+Assert-Guard 'R4 fuera de la fábrica: escribir un workflow por comando' (Bash 'echo x > .github/workflows/ci.yml') $plain $allow
+$factory = New-Repo
+New-Item -ItemType Directory (Join-Path $factory '.claude') | Out-Null
+Set-Content (Join-Path $factory '.claude/fabrica.json') '{ "proyectoFabrica": true }'
+Assert-Guard 'R4 editar un workflow'           (Edit (Join-Path $factory '.github/workflows/ci.yml')) $factory $block
+Assert-Guard 'R4 editar .claude/settings.json' (Edit (Join-Path $factory '.claude/settings.json')) $factory $block
+Assert-Guard 'R4 editar CLAUDE.md'             (Edit (Join-Path $factory 'CLAUDE.md')) $factory $block
+Assert-Guard 'R4 editar CODEOWNERS'            (Edit (Join-Path $factory '.github/CODEOWNERS')) $factory $block
+Assert-Guard 'R4 escribir .mcp.json'           (@{ tool_name = 'Write'; tool_input = @{ file_path = (Join-Path $factory '.mcp.json'); content = '{}' } }) $factory $block
+Assert-Guard 'R4 editar código'                (Edit (Join-Path $factory 'src/App.cs')) $factory $allow
+Assert-Guard 'R4 redirigir a un workflow'      (Bash 'echo x > .github/workflows/ci.yml') $factory $block
+Assert-Guard 'R4 sed -i sobre CLAUDE.md'       (Bash "sed -i 's/a/b/' CLAUDE.md") $factory $block
+Assert-Guard 'R4 borrar el marcador'           (Bash 'rm .claude/fabrica.json') $factory $block
+Assert-Guard 'R4 editar los hooks de git'      (Edit (Join-Path $factory '.githooks/pre-push')) $factory $block
+Assert-Guard 'R4 leer un workflow'             (Bash 'cat .github/workflows/ci.yml') $factory $allow
+Assert-Guard 'R4 python sobre CODEOWNERS'      (Bash "python3 -c `"open('CODEOWNERS','w').write('')`"") $factory $block
+Assert-Guard 'R4 perl -pi sobre CLAUDE.md'     (Bash "perl -pi -e 's/a/b/' CLAUDE.md") $factory $block
+Assert-Guard 'R4 node sobre .mcp.json'         (Bash "node -e `"require('fs').writeFileSync('.mcp.json','{}')`"") $factory $block
+Assert-Guard 'R4 workflow con barras invertidas' (@{ tool_name = 'PowerShell'; tool_input = @{ command = 'Set-Content .github\workflows\deploy.yml x' } }) $factory $block
+Assert-Guard 'R4 borrar todo .github'         (Bash 'rm -rf .github') $factory $block
+Assert-Guard 'R4 git rm de .github'           (Bash 'git rm -r .github/') $factory $block
+Assert-Guard 'R4 listar .github'              (Bash 'ls .github') $factory $allow
+$sub = Join-Path $factory 'src'
+New-Item -ItemType Directory $sub | Out-Null
+Assert-Guard 'R4 editar un workflow desde un subdirectorio' (Edit (Join-Path $factory '.github/workflows/ci.yml')) $sub $block
+
+# Falla cerrado
+$script:count++
+$env:CLAUDE_PROJECT_DIR = $repo
+$null = 'esto no es json' | & $pwsh -NoProfile -NonInteractive -File $guard 2>&1
+if ($LASTEXITCODE -eq 2) { Write-Host 'ok   Falla cerrado con entrada inválida' }
+else { $failures++; Write-Host "FAIL Falla cerrado con entrada inválida (obtenido $LASTEXITCODE)" }
+
+Write-Host ""
+Write-Host "$($count - $failures) de $count casos correctos"
+if ($failures -gt 0) { exit 1 }

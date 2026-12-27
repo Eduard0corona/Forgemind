@@ -1,0 +1,9 @@
+#!/bin/sh
+# R2 de la fábrica (PLAN-003 §7): ningún commit con archivos o contenido de secretos.
+# Se activa con: git config core.hooksPath .githooks
+# Falla cerrado: sin pwsh (PowerShell 7) el commit se rechaza.
+if ! command -v pwsh >/dev/null 2>&1; then
+    echo "Bloqueado por el hook pre-commit: se requiere pwsh (PowerShell 7) en el PATH." >&2
+    exit 1
+fi
+exec pwsh -NoProfile -NonInteractive -File "$(dirname "$0")/pre-commit.ps1"
