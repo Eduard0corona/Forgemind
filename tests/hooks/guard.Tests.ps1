@@ -279,6 +279,12 @@ Assert-Guard 'R4 otro clon: cd sin comillas y sed -i'         (Bash "cd $otherFa
 Assert-Guard 'R4 otro clon: git -C rm de un workflow'         (Bash "git -C `"$otherFactory`" rm .github/workflows/ci.yml") $forge $block
 Assert-Guard 'R4 otro clon: git -C checkout de .claude/'      (Bash "git -C '$otherFactory' checkout -- .claude/settings.json") $forge $block
 Assert-Guard 'R4 otro clon: redirección a una ruta absoluta'  (Bash "echo x > `"$wf`"") $forge $block
+# Con ruta relativa: así deciden el análisis de cd y de git -C, no el de las rutas absolutas del texto.
+$otherLeaf = Split-Path $otherFactory -Leaf
+Assert-Guard 'R4 otro clon: cd relativo y redirección a un workflow' (Bash "cd ../$otherLeaf && echo x > .github/workflows/x.yml") $forge $block
+Assert-Guard 'R4 otro clon: git -C relativo rm de un workflow'      (Bash "git -C ../$otherLeaf rm .github/workflows/ci.yml") $forge $block
+Assert-Guard 'R4 otro clon: Set-Location relativo y un workflow'     (@{ tool_name = 'PowerShell'; tool_input = @{ command = "Set-Location ../$otherLeaf; Set-Content .github/workflows/x.yml x" } }) $forge $block
+Assert-Guard 'R4 otro clon: cd relativo y leer un workflow'          (Bash "cd ../$otherLeaf && cat .github/workflows/ci.yml") $forge $allow
 Assert-Guard 'R4 otro clon: editar código'                    (Edit (Join-Path $otherFactory 'src/App.cs')) $forge $allow
 Assert-Guard 'R4 otro clon: cd y leer un workflow'            (Bash "cd `"$otherFactory`" && cat .github/workflows/ci.yml") $forge $allow
 Assert-Guard 'R4 otro clon: git -C status'                    (Bash "git -C `"$otherFactory`" status") $forge $allow
