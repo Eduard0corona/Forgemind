@@ -62,7 +62,9 @@ function Resolve-CommandPath([string] $raw, [string] $base) {
 # git config alias.ci "commit -m") nunca abre un mensaje. El argumento puede ser "$(cat <<'EOF' ... EOF)", cuyo
 # cuerpo lleva comillas dobles. Lo que va entre comillas en otros lugares (bash -c "...") sí se revisa.
 function Hide-MessageText([string] $command) {
-    $opt = '(?:^|(?<=\s))(?:-[a-z]*m|--message|--body|--title|-b|-t|--notes)(?:\s+|=)?'
+    # Las opciones cortas combinadas con m son solo las de git commit (-am, -sam, -vm, -qm): -cm o -em de bash
+    # llevan un comando, no un mensaje, y esa cadena se revisa.
+    $opt = '(?:^|(?<=\s))(?:-[asvq]*m|--message|--body|--title|-b|-t|--notes)(?:\s+|=)?'
     $heredoc = "`"\`$\(cat\s*<<-?\s*(?<q>['`"])(?<t>[^'`"\s]+)\k<q>[^\n]*\n.*?\n\t*\k<t>[ \t]*\n\s*\)`""
     # En PowerShell, \ no escapa: el escape es el acento grave y una comilla se duplica ("" o '').
     # Con el escape de bash, "C:\repo\" seguiría hasta la siguiente comilla y taparía el comando que sigue.

@@ -157,6 +157,10 @@ Assert-Guard 'PowerShell: cd con paréntesis'   (PowerShell "git status; cd(`"$h
 # El mensaje de -am (y de otras opciones cortas combinadas con m) también se tapa: mencionar cd ahí no es un cd.
 Assert-Guard 'cd en el mensaje de commit -am'   (Bash 'git commit -am "fix(guarda): RH ve un cd en el brazo de un case"') $repo $allow
 Assert-Guard 'cd en el mensaje de commit -sam'  (Bash "git commit -sam 'usa cd al inicio'") $repo $allow
+# La máscara de las opciones combinadas no tapa la cadena que bash ejecuta (bash -cm, bash -em).
+Assert-Guard 'bash -cm no es un mensaje'       (Bash "bash -cm `"cd '$hooked' && git push origin HEAD`"") $repo $block $unresolved
+Assert-Guard 'bash -em no es un mensaje'       (Bash "bash -em `"cd '$hooked' && git push origin HEAD`"") $repo $block $unresolved
+Assert-Guard 'bash -cm con git -C sí se revisa' (Bash "bash -cm `"git -C '$hooked' commit -m x`"") $repo $block
 # Controles: cd dentro de un mensaje tapado, dentro de una ruta o como parte de una palabra no es cd.
 Assert-Guard 'cd dentro del mensaje de un commit' (Bash 'git commit -m "usa cd al inicio"') $repo $allow
 Assert-Guard 'cd dentro de una ruta'           (Bash "git add src/cd/x.cs && git commit -m m") $repo $allow
