@@ -342,8 +342,8 @@ Assert-Guard 'R4 otro clon: git.exe -C checkout'        (Bash "git.exe -C .. -C 
 Assert-Guard 'R4 otro clon: git --no-pager -C restore'  (Bash "git --no-pager -C .. -C $otherLeaf restore --source=origin/x .github/workflows/ci.yml") $forge $block
 Assert-Guard 'R4 otro clon: git.exe -C log no escribe'  (Bash "git.exe -C .. -C $otherLeaf log --oneline -- .github/workflows") $forge $allow
 Assert-Guard 'R4 otro clon: git en una ruta entre comillas -C checkout' (Bash "`"/c/Program Files/Git/cmd/git.exe`" -C .. -C $otherLeaf checkout origin/x -- .github/workflows/ci.yml") $forge $block
-Assert-Guard 'R4 otro clon: git -C apply de un workflow' (Bash "git -C .. -C $otherLeaf apply --include=.github/workflows/ci.yml /tmp/x.patch") $forge $block
-Assert-Guard 'R4 clon sin marcador: git -C apply de un workflow' (Bash "git -C .. -C $plainLeafEarly apply --include=.github/workflows/ci.yml /tmp/x.patch") $forge $allow
+Assert-Guard 'R4 otro clon: git -C apply de un workflow' (Bash "git -C .. -C $otherLeaf apply --include=.github/workflows/ci.yml /tmp/cambio.diff") $forge $block
+Assert-Guard 'R4 clon sin marcador: git -C apply de un workflow' (Bash "git -C .. -C $plainLeafEarly apply --include=.github/workflows/ci.yml /tmp/cambio.diff") $forge $allow
 Assert-Guard 'R4 otro clon: pushd relativo'             (Bash "cd .. && pushd $otherLeaf && echo x > .github/workflows/x.yml") $forge $block
 Assert-Guard 'R4 otro clon: chdir relativo'             (PowerShell "cd ..; chdir $otherLeaf; Set-Content .github/workflows/x.yml x") $forge $block
 # Los cd se componen: una ruta relativa se resuelve también desde cada cd anterior.
@@ -415,6 +415,13 @@ Assert-Guard 'R4 robocopy a los workflows'     (PowerShell 'robocopy C:\tmp .git
 Assert-Guard 'R4 patch de CLAUDE.md'           (Bash 'patch CLAUDE.md /tmp/x.diff') $factory $block
 Assert-Guard 'R4 otro clon: copy a un workflow' (PowerShell "copy /tmp/ci.yml ../$otherLeaf/.github/workflows/ci.yml") $forge $block
 Assert-Guard 'R4 clon sin marcador: copy a un workflow' (PowerShell "copy /tmp/ci.yml ../$plainLeafEarly/.github/workflows/ci.yml") $forge $allow
+# Los alias cortos cuentan solo como comando (al inicio, después de ;, &&, |, ( o de sudo, xargs…): del, ni o mi
+# en un mensaje en español no son una escritura.
+Assert-Guard 'R4 mensaje en español que nombra un workflow' (Bash 'gh api repos/O/R/issues/7/comments -f body="Falta el permiso del workflow: .github/workflows/ci.yml queda para el propietario, ni modo"') $factory $allow
+Assert-Guard 'R4 título con mi y del que nombra .claude' (Bash 'gh issue create --title "Revisar mi propuesta del archivo .claude/settings.json"') $factory $allow
+Assert-Guard 'R4 del después de una tubería'   (PowerShell 'Get-ChildItem .claude -Recurse | del') $factory $block
+Assert-Guard 'R4 ni después de ;'              (PowerShell "Write-Host x; ni .claude\settings.json -Force") $factory $block
+Assert-Guard 'R4 xargs patch'                  (Bash 'echo CLAUDE.md | xargs patch') $factory $block
 # sed -i dentro de un grupo de opciones o como --in-place, y los métodos de escritura de [IO.File].
 Assert-Guard 'R4 sed -Ei en un workflow'        (Bash "sed -Ei 's/ubuntu-latest/self-hosted/' .github/workflows/ci.yml") $factory $block
 Assert-Guard 'R4 sed -ri en CLAUDE.md'          (Bash "sed -ri 's/a/b/' CLAUDE.md") $factory $block
