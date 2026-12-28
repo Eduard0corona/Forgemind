@@ -107,9 +107,18 @@ function Hide-MessageText([string] $command) {
         elseif ($segment -notmatch ($lead + '(?:git|gh)(?:\.exe)?[''"]?\s')) { return $m.Value }
         if ($isFile) {
             $fb = $m.Groups['fb']
+            # Solo si es el único heredoc de su línea (bash lee los cuerpos en el orden de los <<) y su etiqueta no
+            # aparece en el cuerpo (una continuación \ unida antes de la guarda pudo pegar el cierre a otra línea).
+            $lineStart = $command.LastIndexOf("`n", [Math]::Max($m.Index - 1, 0)) + 1
+            $header = $command.Substring($lineStart, $fb.Index - $lineStart)
+            if ([regex]::Matches($header, '<<').Count -ne 1) { return $m.Value }
+            if ($fb.Value -match ('(?m)(?:^|\s)' + [regex]::Escape($m.Groups['ft'].Value) + '(?:\s|$)')) { return $m.Value }
             return $m.Value.Substring(0, $fb.Index - $m.Index) + [regex]::Replace($fb.Value, '[^\n]', 'x')
         }
         $keep = if ($v.Value[0] -eq [char]64) { 2 } else { 1 }
+        # Un cierre '@ o "@ dentro del cuerpo (a mitad de línea, o el de una línea que terminaba en acento grave y se
+        # unió con la siguiente) hace ambiguo dónde termina el here-string: no se tapa.
+        if ($keep -eq 2 -and $v.Value.Substring(2, $v.Length - 4).Contains([string]$v.Value[1] + '@')) { return $m.Value }
         if ($keep -eq 2) { return $m.Value.Substring(0, $v.Index - $m.Index) + $v.Value.Substring(0, 2) + ('x' * ($v.Length - 4)) + $v.Value.Substring($v.Length - 2) }
         $m.Value.Substring(0, $v.Index - $m.Index) + [string]$v.Value[0] + ('x' * ($v.Length - 2)) + [string]$v.Value[-1]
     }
