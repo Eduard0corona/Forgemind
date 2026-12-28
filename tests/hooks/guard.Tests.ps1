@@ -151,6 +151,12 @@ Assert-Guard 'PowerShell: Set-Location después de una asignación' (PowerShell 
 Assert-Guard 'PowerShell: cd pegado a una asignación' (PowerShell "`$null=cd '$hooked'; git commit -m m") $repo $block $unresolved
 Assert-Guard 'PowerShell: Set-Location pegado a una asignación' (PowerShell "`$null=Set-Location '$hooked'; git push origin HEAD") $repo $block $unresolved
 Assert-Guard 'bash: asignar el texto cd no cambia de directorio' (Bash "X=cd && git commit -m m") $repo $allow
+# En PowerShell, el nombre del comando puede ir pegado a un paréntesis: Set-Location('<ruta>').
+Assert-Guard 'PowerShell: Set-Location con paréntesis' (PowerShell "git status; Set-Location('$hooked'); git commit -m m") $repo $block $unresolved
+Assert-Guard 'PowerShell: cd con paréntesis'   (PowerShell "git status; cd(`"$hooked`"); git push origin HEAD") $repo $block $unresolved
+# El mensaje de -am (y de otras opciones cortas combinadas con m) también se tapa: mencionar cd ahí no es un cd.
+Assert-Guard 'cd en el mensaje de commit -am'   (Bash 'git commit -am "fix(guarda): RH ve un cd en el brazo de un case"') $repo $allow
+Assert-Guard 'cd en el mensaje de commit -sam'  (Bash "git commit -sam 'usa cd al inicio'") $repo $allow
 # Controles: cd dentro de un mensaje tapado, dentro de una ruta o como parte de una palabra no es cd.
 Assert-Guard 'cd dentro del mensaje de un commit' (Bash 'git commit -m "usa cd al inicio"') $repo $allow
 Assert-Guard 'cd dentro de una ruta'           (Bash "git add src/cd/x.cs && git commit -m m") $repo $allow

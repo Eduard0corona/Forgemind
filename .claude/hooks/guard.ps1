@@ -62,7 +62,7 @@ function Resolve-CommandPath([string] $raw, [string] $base) {
 # git config alias.ci "commit -m") nunca abre un mensaje. El argumento puede ser "$(cat <<'EOF' ... EOF)", cuyo
 # cuerpo lleva comillas dobles. Lo que va entre comillas en otros lugares (bash -c "...") sí se revisa.
 function Hide-MessageText([string] $command) {
-    $opt = '(?:^|(?<=\s))(?:-m|--message|--body|--title|-b|-t|--notes)(?:\s+|=)?'
+    $opt = '(?:^|(?<=\s))(?:-[a-z]*m|--message|--body|--title|-b|-t|--notes)(?:\s+|=)?'
     $heredoc = "`"\`$\(cat\s*<<-?\s*(?<q>['`"])(?<t>[^'`"\s]+)\k<q>[^\n]*\n.*?\n\t*\k<t>[ \t]*\n\s*\)`""
     # En PowerShell, \ no escapa: el escape es el acento grave y una comilla se duplica ("" o '').
     # Con el escape de bash, "C:\repo\" seguiría hasta la siguiente comilla y taparía el comando que sigue.
@@ -94,10 +94,10 @@ function Get-TargetRepoRoots([string] $command, [string] $dir) {
     # se bloquea. No se depende de la palabra que lo antecede (separadores, then, if, el brazo de un case, command,
     # builtin, time, una asignación…), porque esa lista nunca queda completa. Cuenta como cd la palabra suelta: no
     # dentro de una ruta (src/cd/), ni como parte de otra (cdk, foo-cd), ni dentro de un mensaje, que ya está tapado.
-    # Después del cd, también . y \ (cd.. y cd\ de PowerShell). Pegado a un =, el cd solo es texto en bash (FOO=cd
+    # Después del cd, también . y \ (cd.. y cd\ de PowerShell) y ( (Set-Location('<ruta>') de PowerShell). Pegado a un =, el cd solo es texto en bash (FOO=cd
     # asigna la palabra); en PowerShell se ejecuta ($null=cd <ruta>), así que ahí el = no lo descarta.
     $before = if ($script:tool -eq 'PowerShell') { '(?<![\w./\\:-])' } else { '(?<![\w./\\:=-])' }
-    if ($rest -match ($before + '(?:cd|chdir|pushd|popd|Set-Location|Push-Location|Pop-Location|sl)(?=\s|$|[;&|).\\])')) { return $null }
+    if ($rest -match ($before + '(?:cd|chdir|pushd|popd|Set-Location|Push-Location|Pop-Location|sl)(?=\s|$|[;&|().\\])')) { return $null }
     # env -C <ruta> / env --chdir=<ruta> (GNU) también corre el comando en otro directorio.
     if ($rest -match '\benv\b[^;&|\n]*\s(?:-C|--chdir)\b') { return $null }
     $roots = @()
