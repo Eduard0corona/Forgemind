@@ -157,6 +157,12 @@ $implementarFixtures = @(
     @{ Nombre = 'sin la mutación de GraphQL'; Clave = 'listo-graphql'
        Antes = "gh api graphql -f query='mutation(`$id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: `$id}) { pullRequest { isDraft } } }' -f id=`"`$id`""
        Despues = 'echo "$id"' }
+    @{ Nombre = 'ccr dentro del bloque normal del paso 4'; Clave = 'listo-graphql'
+       Antes = "   id=`$(gh api repos/OWNER/REPO/pulls/N --jq .node_id)`n"
+       Despues = "   id=`$(gh api repos/OWNER/REPO/pulls/N --jq .node_id)`n   gh api -X POST repos/OWNER/REPO/pulls/N/ccr/ready_for_review  # en la nube`n" }
+    @{ Nombre = 'ccr fuera de la nube en «Errores comunes»'; Clave = 'ccr-solo-nube'
+       Antes = "| Fusionar el PR | En F3 fusiona el propietario |`n"
+       Despues = "| Fusionar el PR | En F3 fusiona el propietario |`n| Marcar el PR como listo | ``gh api -X POST repos/OWNER/REPO/pulls/N/ccr/ready_for_review`` |`n" }
     @{ Nombre = 'ccr como camino normal'; Clave = 'ccr-solo-nube'
        Antes = 'En una sesión de Claude Code en la nube, donde GraphQL está bloqueado, se usa el endpoint que da su proxy:'
        Despues = 'También se puede usar el endpoint:' }

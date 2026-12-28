@@ -14,13 +14,14 @@
 # Regla activa solo en proyectos de la fábrica (.claude/fabrica.json con "proyectoFabrica": true):
 #   R4 edición de rutas protegidas (PLAN-003 §5, condición 4). El proyecto se decide por el repositorio del
 #      archivo destino, no por el directorio de la sesión: en Edit y Write, por la ruta del archivo; en un comando,
-#      por el directorio de la sesión y por cada ruta de git -C, cd y las rutas absolutas del texto. Basta con que
-#      una sea de la fábrica.
+#      por el directorio de la sesión, por cada ruta de git -C y cd, por las rutas absolutas del texto y por las
+#      relativas que nombran una ruta protegida. Basta con que una sea de la fábrica.
 #
 # Es una segunda barrera: lee el texto del comando y no ve lo que lanza un script. La primera es GitHub.
 
 $ErrorActionPreference = 'Stop'
-$HooksPathAllowed = '^\s*git\s+(-C\s+("[^"]*"|''[^'']*''|\S+)\s+)?config\s+(--local\s+)?(core\.hooksPath\s+\.githooks|(--get|--get-all)\s+core\.hooksPath)\s*$'
+# El argumento de -C no puede llevar $ ni acento grave: bash expandiría ahí una sustitución que cambie la clave.
+$HooksPathAllowed = '^\s*git\s+(-C\s+("[^"$`]*"|''[^'']*''|[^\s$`]+)\s+)?config\s+(--local\s+)?(core\.hooksPath\s+\.githooks|(--get|--get-all)\s+core\.hooksPath)\s*$'
 
 function Test-GitHooks([string] $command, [string] $dir) {
     # git acepta prefijos únicos de una opción larga: --no-veri, --no-verif.
@@ -166,6 +167,8 @@ function Test-FactoryProject([string] $dir) {
 function Resolve-TargetPath([string] $path, [string] $dir) {
     # Ruta absoluta y normalizada; una relativa se toma desde el directorio de la sesión.
     $p = $path.Trim().Trim([char]39, [char]34)
+    # Git Bash en Windows escribe C:\x como /c/x; para .NET, /c/x sería C:\c\x.
+    if ($IsWindows) { $p = $p -replace '^/([a-zA-Z])(/|$)', '$1:/' }
     if ($p -match '^~([\\/]|$)') { $p = $HOME + $p.Substring(1) }
     if (-not [IO.Path]::IsPathRooted($p)) { $p = Join-Path $dir $p }
     return [IO.Path]::GetFullPath($p)
@@ -183,12 +186,14 @@ function Get-ExistingDir([string] $path) {
 }
 
 function Get-CommandTargetDirs([string] $command, [string] $dir) {
-    # Directorios donde un comando puede escribir: el de la sesión, los de git -C y cd, y los de las rutas absolutas.
+    # Directorios donde un comando puede escribir: el de la sesión, los de git -C y cd, los de las rutas absolutas
+    # y los de las rutas relativas que nombran una ruta protegida (../otro-clon/.github/workflows/ci.yml).
     $token = '("[^"]+"|''[^'']+''|[^\s;&|<>()]+)'
     $paths = [System.Collections.Generic.List[string]]::new()
     foreach ($m in [regex]::Matches($command, '\bgit\s+(?:-c\s+\S+\s+)*-C\s*' + $token)) { $paths.Add($m.Groups[1].Value) }
     foreach ($m in [regex]::Matches($command, '(?<![\w.-])(?:cd|pushd|Set-Location|Push-Location)\s+(?:-(?:Literal)?Path\s+)?' + $token)) { $paths.Add($m.Groups[1].Value) }
     foreach ($m in [regex]::Matches($command, '(?<![\w.~/\\-])(?:/|~/|[A-Za-z]:[\\/])[^\s;&|<>()''"]*')) { $paths.Add($m.Value) }
+    foreach ($m in [regex]::Matches($command, '[^\s;&|<>()''"]*(?:\.github[\\/]workflows|\.claude[\\/]|\.githooks|CLAUDE\.md|\.mcp\.json|CODEOWNERS)[^\s;&|<>()''"]*')) { $paths.Add($m.Value) }
     $dirs = [System.Collections.Generic.List[string]]::new()
     $dirs.Add($dir)
     foreach ($p in $paths) {

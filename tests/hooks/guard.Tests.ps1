@@ -285,6 +285,17 @@ Assert-Guard 'R4 otro clon: cd relativo y redirección a un workflow' (Bash "cd 
 Assert-Guard 'R4 otro clon: git -C relativo rm de un workflow'      (Bash "git -C ../$otherLeaf rm .github/workflows/ci.yml") $forge $block
 Assert-Guard 'R4 otro clon: Set-Location relativo y un workflow'     (@{ tool_name = 'PowerShell'; tool_input = @{ command = "Set-Location ../$otherLeaf; Set-Content .github/workflows/x.yml x" } }) $forge $block
 Assert-Guard 'R4 otro clon: cd relativo y leer un workflow'          (Bash "cd ../$otherLeaf && cat .github/workflows/ci.yml") $forge $allow
+# Una ruta relativa dentro del comando, sin cd ni git -C: se resuelve desde la sesión.
+$plainLeaf = Split-Path $otherPlain -Leaf
+Assert-Guard 'R4 otro clon: cp a una ruta relativa de un workflow'   (Bash "cp /tmp/ci.yml ../$otherLeaf/.github/workflows/ci.yml") $forge $block
+Assert-Guard 'R4 otro clon: redirección a una ruta relativa de .claude/' (Bash "echo x > ../$otherLeaf/.claude/settings.json") $forge $block
+Assert-Guard 'R4 otro clon sin marcador: cp a una ruta relativa'     (Bash "cp /tmp/ci.yml ../$plainLeaf/.github/workflows/ci.yml") $forge $allow
+# Git Bash en Windows escribe C:\x como /c/x; para .NET, /c/x sería C:\c\x.
+if ($IsWindows) {
+    $gitBashFactory = ($otherFactory -replace '\\', '/') -replace '^([A-Za-z]):', { '/' + $_.Groups[1].Value.ToLowerInvariant() }
+    Assert-Guard 'R4 otro clon: cd con ruta /c/ de Git Bash' (Bash "cd $gitBashFactory && echo x > .github/workflows/x.yml") $forge $block
+    Assert-Guard 'R4 otro clon: redirección a una ruta /c/ de Git Bash' (Bash "echo x > $gitBashFactory/.github/workflows/x.yml") $forge $block
+}
 Assert-Guard 'R4 otro clon: editar código'                    (Edit (Join-Path $otherFactory 'src/App.cs')) $forge $allow
 Assert-Guard 'R4 otro clon: cd y leer un workflow'            (Bash "cd `"$otherFactory`" && cat .github/workflows/ci.yml") $forge $allow
 Assert-Guard 'R4 otro clon: git -C status'                    (Bash "git -C `"$otherFactory`" status") $forge $allow
@@ -300,6 +311,8 @@ Assert-Guard 'Leer core.hooksPath con --get'   (Bash 'git config --get core.hook
 Assert-Guard 'Leer core.hooksPath con -C y --get' (Bash "git -C `"$repo`" config --get core.hooksPath") $repo $allow
 Assert-Guard 'Leer core.hooksPath y luego cambiarlo' (Bash 'git config --get core.hooksPath && git config core.hooksPath /tmp/x') $repo $block
 Assert-Guard 'Leer core.hooksPath con --get y un valor' (Bash 'git config --get core.hooksPath /tmp/x') $repo $block
+Assert-Guard 'Leer core.hooksPath con una sustitución en -C' (Bash 'git -C "$(git config core.hooksPath /tmp/x)" config --get core.hooksPath') $repo $block
+Assert-Guard 'Leer core.hooksPath con acento grave en -C' (Bash 'git -C "`git config core.hooksPath /tmp/x`" config --get core.hooksPath') $repo $block
 
 # Falla cerrado
 $script:count++

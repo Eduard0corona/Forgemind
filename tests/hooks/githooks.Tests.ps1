@@ -172,6 +172,32 @@ if (-not $IsWindows) {
         if ($code -ne 0 -and $out -match 'se requiere pwsh') { Write-Host "ok   $($case.n)" }
         else { $script:failures++; Write-Host "FAIL $($case.n) (código $code) $out" }
     }
+    # pre-merge-commit y pre-applypatch, en un repositorio aparte con el índice limpio: un merge --no-ff y un
+    # parche de am que, con pwsh, pasarían.
+    $h = New-HookedRepo
+    & $gitExe -C $h switch -q -c otra
+    Set-Content (Join-Path $h 'otra.cs') 'var o = 1;'
+    & $gitExe -C $h add otra.cs
+    & $gitExe -C $h commit -q -m 'otra'
+    $cleanPatch = Join-Path ([IO.Path]::GetTempPath()) ("githooks-patch-" + [guid]::NewGuid().ToString('N') + '.patch')
+    & $gitExe -C $h format-patch -1 --stdout | Set-Content $cleanPatch
+    & $gitExe -C $h switch -q feature
+    Set-Content (Join-Path $h 'avance.cs') 'var a = 1;'
+    & $gitExe -C $h add avance.cs
+    & $gitExe -C $h commit -q -m 'avance'
+    if ($LASTEXITCODE -ne 0) { throw 'no se pudo preparar el repositorio de merge y am sin pwsh' }
+    $before = (& $gitExe -C $h rev-parse HEAD)
+    foreach ($case in @(@{ n = 'pre-merge-commit rechaza sin pwsh'; a = @('merge', '-q', '--no-ff', '--no-edit', 'otra'); undo = @('merge', '--abort') },
+                        @{ n = 'pre-applypatch rechaza sin pwsh'; a = @('am', '-q', $cleanPatch); undo = @('am', '--abort') })) {
+        $script:count++
+        $savedPath = $env:PATH
+        try { $env:PATH = $emptyPath; $out = (& $gitExe -C $h @($case.a) 2>&1) -join "`n"; $code = $LASTEXITCODE }
+        finally { $env:PATH = $savedPath }
+        & $gitExe -C $h @($case.undo) 2>$null
+        & $gitExe -C $h reset -q --hard $before
+        if ($code -ne 0 -and $out -match 'se requiere pwsh') { Write-Host "ok   $($case.n)" }
+        else { $script:failures++; Write-Host "FAIL $($case.n) (código $code) $out" }
+    }
 }
 
 Write-Host ""
