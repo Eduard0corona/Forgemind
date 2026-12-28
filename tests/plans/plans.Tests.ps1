@@ -82,7 +82,10 @@ function Test-ImplementarText([string] $SkillText) {
 
     # Antes de empezar, paso 3: rama sin seguimiento de origin/main, para que un push sin destino no vaya a main.
     Add-Check 'rama-sin-tracking' '/implementar, «Antes de empezar» paso 3: worktree add --no-track con la rama tNN desde origin/main' (
-        @(Get-CodeBlocks $branchStep | Where-Object { $_ -match 'git -C \S+ worktree add --no-track \S+ -b tNN-[\w-]+ origin/main' }).Count -gt 0)
+        @(Get-CodeBlocks $branchStep | Where-Object { $_ -match 'git -C \S+ worktree add --no-track \S+ -b tNN-[\w-]+ origin/main(?=\s|$)' }).Count -gt 0 -and
+        # Ningún bloque de la skill crea otra rama o worktree desde origin/main sin --no-track.
+        @(Get-CodeBlocks $text | ForEach-Object { [regex]::Matches($_, '(?m)^.*(?:\bworktree\s+add\b|\bswitch\s+-[cC]\b|\bcheckout\s+-[bB]\b|\bbranch\b).*\borigin/main\b.*$') } |
+            Where-Object { $_.Value -notmatch '--no-track' }).Count -eq 0)
 
     # PR, paso 1: push nombrando la rama, nunca a secas.
     Add-Check 'push-explicito' '/implementar, «PR» paso 1: git push -u origin tNN-… y nunca git push a secas ni a main' (
@@ -136,7 +139,7 @@ function Test-ImplementarText([string] $SkillText) {
     # No fusiona: lo dice al inicio y ningún bloque de código fusiona.
     Add-Check 'no-fusiona' '/implementar: no fusiona, y ningún bloque de código hace merge' (
         $intro -match '\*\*No fusiona:\*\* en F3 el merge lo hace el propietario' -and
-        @(Get-CodeBlocks $text | Where-Object { $_ -match '/merges?\b|\bgh pr merge\b|mergePullRequest|mergeBranch|\bgit(?:\.exe)?(?:\s+(?:-[Cc]\s*\S+|--(?:git-dir|work-tree|namespace)\s+\S+|--?[A-Za-z]\S*))*\s+merge\b|auto_merge|enablePullRequestAutoMerge' }).Count -eq 0)
+        @(Get-CodeBlocks $text | Where-Object { $_ -match '/merges?\b|\bgh(?:\s+(?:-R\s*\S+|--repo(?:\s+|=)\S+|--?[A-Za-z]\S*))*\s+pr(?:\s+(?:-R\s*\S+|--repo(?:\s+|=)\S+|--?[A-Za-z]\S*))*\s+merge\b|mergePullRequest|mergeBranch|\bgit(?:\.exe)?(?:\s+(?:-[Cc]\s*\S+|--(?:git-dir|work-tree|namespace)\s+\S+|--?[A-Za-z]\S*))*\s+merge\b|auto_merge|enablePullRequestAutoMerge' }).Count -eq 0)
 
     $results
 }
@@ -151,6 +154,12 @@ foreach ($check in Test-ImplementarText $implementarText) { Assert-True $check.N
 $implementarFixtures = @(
     @{ Nombre = 'worktree sin --no-track'; Clave = 'rama-sin-tracking'
        Antes = 'worktree add --no-track ../repo-tNN'; Despues = 'worktree add ../repo-tNN' }
+    @{ Nombre = 'un segundo worktree con seguimiento de origin/main'; Clave = 'rama-sin-tracking'
+       Antes = "   git -C /ruta/al/clon worktree add --no-track ../repo-tNN -b tNN-tema-corto origin/main`n"; Despues = "   git -C /ruta/al/clon worktree add --no-track ../repo-tNN -b tNN-tema-corto origin/main`n   git -C /ruta/al/clon worktree add ../repo-tNN-b -b tNN-otra origin/main`n" }
+    @{ Nombre = 'un switch -c con seguimiento de origin/main en otro bloque'; Clave = 'rama-sin-tracking'
+       Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push -u origin tNN-tema-corto`n   git switch -c tNN-x origin/main`n" }
+    @{ Nombre = 'worktree desde origin/main-viejo'; Clave = 'rama-sin-tracking'
+       Antes = "-b tNN-tema-corto origin/main`n"; Despues = "-b tNN-tema-corto origin/main-viejo`n" }
     @{ Nombre = 'worktree desde main local'; Clave = 'rama-sin-tracking'
        Antes = '-b tNN-tema-corto origin/main'; Despues = '-b tNN-tema-corto main' }
     @{ Nombre = 'push a secas'; Clave = 'push-explicito'
@@ -215,6 +224,10 @@ $implementarFixtures = @(
        Antes = 'marca el PR como listo (paso 4) y '; Despues = '' }
     @{ Nombre = 'corrige los hallazgos de la ruta protegida'; Clave = 'retoma-head-nuevo'
        Antes = 'Los hallazgos sobre la ruta protegida no los corrige: se los devuelve al propietario en el hilo'; Despues = 'Los hallazgos sobre la ruta protegida también los corrige' }
+    @{ Nombre = 'un bloque con gh pr -R … merge'; Clave = 'no-fusiona'
+       Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push -u origin tNN-tema-corto`n   gh pr -R OWNER/REPO merge N --squash`n" }
+    @{ Nombre = 'un bloque con gh pr --repo … merge y dos espacios'; Clave = 'no-fusiona'
+       Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push -u origin tNN-tema-corto`n   gh  pr --repo OWNER/REPO merge N`n" }
     @{ Nombre = 'un bloque con gh pr merge'; Clave = 'no-fusiona'
        Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push -u origin tNN-tema-corto`n   gh pr merge N --squash`n" }
     @{ Nombre = 'un bloque con mergePullRequest'; Clave = 'no-fusiona'
