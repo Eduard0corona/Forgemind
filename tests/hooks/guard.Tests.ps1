@@ -166,7 +166,17 @@ Assert-Guard 'bash -c -am no es un mensaje'    (Bash "bash -c -am `"cd '$hooked'
 Assert-Guard 'bash -c -vm con git -C sí se revisa' (Bash "bash -c -vm `"git -C '$hooked' commit -m x`"") $repo $block $inactive
 # La opción combinada se tapa solo como mensaje de git commit, tag, merge o stash; en otro comando se revisa.
 Assert-Guard 'bash -vm no es un mensaje de git' (Bash "bash -vm `"cd '$hooked' && git push origin HEAD`"") $repo $block $unresolved
-Assert-Guard 'otro comando con -am y $(git -C …)' (Bash "foo -am `"`$(git -C '$hooked' commit -m x)`"") $repo $block
+Assert-Guard 'otro comando con -am y $(git -C …)' (Bash "foo -am `"`$(git -C '$hooked' commit -m x)`"") $repo $block $inactive
+Assert-Guard 'otro comando con -am y $(git -C …), hooks activos' (Bash "foo -am `"`$(git -C '$repo' commit -m x)`"") $hooked $allow
+# Una sustitución después de un git commit no hereda su contexto: su opción combinada no es el mensaje de ese commit.
+Assert-Guard '$(bash -c -am …) después de un git commit' (Bash "git commit -m wip `$(bash -c -am `"cd '$hooked' && git push origin HEAD`")") $repo $block $unresolved
+# Las formas de saltarse un alias (\cd, "cd", 'cd') y una redirección pegada (cd>/dev/null) también son cd.
+Assert-Guard 'bash: \cd a mitad del comando'   (Bash "git status; \cd '$hooked' && git push origin HEAD") $repo $block $unresolved
+Assert-Guard 'bash: "cd" entre comillas'       (Bash "git status; `"cd`" '$hooked' && git push origin HEAD") $repo $block $unresolved
+Assert-Guard "bash: 'cd' entre comillas simples" (Bash "git status; 'cd' '$hooked' && git push origin HEAD") $repo $block $unresolved
+Assert-Guard 'bash: cd con la salida redirigida pegada' (Bash "git status; cd>/dev/null '$hooked' && git commit -m m") $repo $block $unresolved
+Assert-Guard 'bash: pushd con la salida redirigida pegada' (Bash "git status; pushd>/dev/null '$hooked' && git push origin HEAD") $repo $block $unresolved
+Assert-Guard 'bash: un archivo llamado cd.log no es un cd' (Bash "git add cd.log && git commit -m m") $repo $allow
 Assert-Guard 'git commit -am con cd en el mensaje, con -C' (Bash "git -C '$repo' commit -am `"usa cd al inicio`"") $repo $allow
 Assert-Guard 'git tag -am con cd en el mensaje' (Bash "git tag -am `"cd en la nota`" v1 && git push origin v1") $repo $allow
 # Controles: cd dentro de un mensaje tapado, dentro de una ruta o como parte de una palabra no es cd.

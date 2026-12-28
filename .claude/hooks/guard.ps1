@@ -75,7 +75,8 @@ function Hide-MessageText([string] $command) {
         $v = $m.Groups['v']
         if (-not $v.Success) { return $m.Value }
         if ($m.Groups['o'].Value -cmatch '^-[asvq]+m$') {
-            $segment = ($command.Substring(0, $m.Index) -split '[;&|\n]')[-1]
+            # Una sustitución ($(…), acento grave, paréntesis) abre otro comando: no hereda el contexto del git anterior.
+            $segment = ($command.Substring(0, $m.Index) -split '[;&|\n`(]')[-1]
             if ($segment -notmatch '(?i)(?<![\w.-])git(?:\.exe)?[''"]?\s[^;&|\n]*\b(?:commit|tag|merge|stash)\b') { return $m.Value }
         }
         $m.Value.Substring(0, $v.Index - $m.Index) + [string]$v.Value[0] + ('x' * ($v.Length - 2)) + [string]$v.Value[-1]
@@ -103,8 +104,12 @@ function Get-TargetRepoRoots([string] $command, [string] $dir) {
     # dentro de una ruta (src/cd/), ni como parte de otra (cdk, foo-cd), ni dentro de un mensaje, que ya está tapado.
     # Después del cd, también . y \ (cd.. y cd\ de PowerShell) y ( (Set-Location('<ruta>') de PowerShell). Pegado a un =, el cd solo es texto en bash (FOO=cd
     # asigna la palabra); en PowerShell se ejecuta ($null=cd <ruta>), así que ahí el = no lo descarta.
-    $before = if ($script:tool -eq 'PowerShell') { '(?<![\w./\\:-])' } else { '(?<![\w./\\:=-])' }
-    if ($rest -match ($before + '(?:cd|chdir|pushd|popd|Set-Location|Push-Location|Pop-Location|sl)(?=\s|$|[;&|().\\])')) { return $null }
+    # En bash, \cd, "cd" y 'cd' saltan un alias y ejecutan el cd, así que ahí \ no lo descarta. Después del cd
+    # también cuentan una redirección pegada (cd>/dev/null), una comilla de cierre, cd.. y cd\; un archivo como
+    # cd.log no.
+    $before = if ($script:tool -eq 'PowerShell') { '(?<![\w./\\:-])' } else { '(?<![\w./:=-])' }
+    $after = '(?=\s|$|[;&|()<>\\"'']|\.\.|\.[\\/]|\.(?:\s|$))'
+    if ($rest -match ($before + '(?:cd|chdir|pushd|popd|Set-Location|Push-Location|Pop-Location|sl)' + $after)) { return $null }
     # env -C <ruta> / env --chdir=<ruta> (GNU) también corre el comando en otro directorio.
     if ($rest -match '\benv\b[^;&|\n]*\s(?:-C|--chdir)\b') { return $null }
     $roots = @()
