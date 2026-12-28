@@ -176,6 +176,10 @@ Assert-Guard 'heredoc sin comillas con git -C en -m' (Bash "git commit -m `"`$(c
 Assert-Guard '$(...) después de un heredoc con comillas en -m' (Bash "git commit -m `"`$(cat <<'EOF'`nx`nEOF`n)`$(git -C ../$otherHooked commit -am y)`"") $repo $block $inactive
 Assert-Guard 'heredoc con comillas en -m sigue tapado' (Bash "git commit -m `"`$(cat <<'EOF'`nusa git -C <ruta> commit`nEOF`n)`"") $repo $allow
 Assert-Guard 'heredoc con la etiqueta de cierre repetida en -m' (Bash "git commit -m `"`$(cat <<'EOF'`nx`nEOF`ngit -C ../$otherHooked commit -am y`nEOF`n)`"") $repo $block $inactive
+# Lo que sigue a la etiqueta en la línea del heredoc es un comando que bash ejecuta: no se tapa.
+Assert-Guard 'heredoc con un comando después de la etiqueta en -m' (Bash "git commit -m `"`$(cat <<'EOF'; git -C ../$otherHooked commit -qam y`nmsg`nEOF`n)`"") $repo $block $inactive
+Assert-Guard 'heredoc pasado a sh en -m'       (Bash "git commit -m `"`$(cat <<'EOF' | sh`ngit -C ../$otherHooked commit -qam y`nEOF`n)`"") $repo $block $inactive
+Assert-Guard 'heredoc con espacios después de la etiqueta sigue tapado' (Bash "git commit -m `"`$(cat <<'EOF'   `nusa git -C <ruta> commit`nEOF`n)`"") $repo $allow
 Assert-Guard 'cd y commit dentro de $(...) en -m'  (Bash "git commit -m `"`$(cd ../$otherHooked && git commit -am x)`"") $repo $block
 Assert-Guard 'commit en otro repo con acento grave en --body' (Bash "gh pr comment 1 --body `"``git -C ../$otherHooked commit -am x```"") $repo $block $inactive
 Assert-Guard 'PowerShell: commit en otro repo dentro de $(...) en -m' (PowerShell "git commit -m `"`$(git -C ../$otherHooked commit -am x)`"") $repo $block $inactive
@@ -338,6 +342,17 @@ $commonParent = Split-Path $otherFactory -Parent
 Assert-Guard 'R4 otro clon: cd .. y cd al clon'          (Bash "cd .. && cd $otherLeaf && echo x > .github/workflows/x.yml") $forge $block
 Assert-Guard 'R4 otro clon: cd al padre y cp relativo'   (Bash "cd `"$commonParent`" && cp /tmp/ci.yml $otherLeaf/.github/workflows/ci.yml") $forge $block
 Assert-Guard 'R4 clon sin marcador: cd .. y cd al clon'  (Bash "cd .. && cd $plainLeafEarly && echo x > .github/workflows/x.yml") $forge $allow
+# Una ruta entre comillas con espacios es un solo token (C:\Users\Ana Ruiz\…, /home/u/mis repos/…).
+$spaced = Join-Path ([IO.Path]::GetTempPath()) ("guard spaced " + [guid]::NewGuid().ToString('N'))
+$spacedFactory = Join-Path $spaced 'mis repos/clon'
+$spacedPlain = Join-Path $spaced 'mis repos/simple'
+foreach ($r in $spacedFactory, $spacedPlain) { New-Item -ItemType Directory $r -Force | Out-Null; git -C $r init -q }
+New-Item -ItemType Directory (Join-Path $spacedFactory '.claude') | Out-Null
+Set-Content (Join-Path $spacedFactory '.claude/fabrica.json') '{ "proyectoFabrica": true }'
+Assert-Guard 'R4 otro clon: ruta absoluta entre comillas con espacios' (Bash "echo x > `"$(Join-Path $spacedFactory '.github/workflows/ci.yml')`"") $forge $block
+Assert-Guard 'R4 otro clon: ruta absoluta entre comillas simples con espacios' (Bash "cp /tmp/ci.yml '$(Join-Path $spacedFactory '.claude/settings.json')'") $forge $block
+Assert-Guard 'PowerShell: Set-Content -Path entre comillas con espacios' (PowerShell "Set-Content -Path `"$(Join-Path $spacedFactory '.github/workflows/ci.yml')`" -Value x") $forge $block
+Assert-Guard 'R4 clon sin marcador: ruta entre comillas con espacios' (Bash "echo x > `"$(Join-Path $spacedPlain '.github/workflows/ci.yml')`"") $forge $allow
 Assert-Guard 'R4 otro clon: git con su ruta -C rm'      (Bash "/usr/bin/git -C ../$otherLeaf rm .github/workflows/ci.yml") $forge $block
 Assert-Guard 'R4 otro clon: dd of= pegado a la opción'  (Bash "dd if=/tmp/x of=../$otherLeaf/.github/workflows/ci.yml") $forge $block
 Assert-Guard 'R4 otro clon: --target-directory= pegado a la opción' (Bash "cp --target-directory=../$otherLeaf/.github/workflows ci.yml") $forge $block

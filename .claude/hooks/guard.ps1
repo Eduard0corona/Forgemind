@@ -80,7 +80,7 @@ function Resolve-CommandPath([string] $raw, [string] $base) {
 # cuerpo lleva comillas dobles. Lo que va entre comillas en otros lugares (bash -c "...") sí se revisa.
 function Hide-MessageText([string] $command) {
     $opt = '(?:^|(?<=\s))(?:-m|--message|--body|--title|-b|-t|--notes)(?:\s+|=)?'
-    $heredoc = "`"\`$\(cat\s*<<-?\s*(?<q>['`"])(?<t>[^'`"\s]+)\k<q>[^\n]*\n(?:(?!\n\t*\k<t>[ \t]*\n).)*?\n\t*\k<t>[ \t]*\n\s*\)`""
+    $heredoc = "`"\`$\(cat\s*<<-?\s*(?<q>['`"])(?<t>[^'`"\s]+)\k<q>[ \t]*\n(?:(?!\n\t*\k<t>[ \t]*\n).)*?\n\t*\k<t>[ \t]*\n\s*\)`""
     # En PowerShell, \ no escapa: el escape es el acento grave y una comilla se duplica ("" o '').
     # Con el escape de bash, "C:\repo\" seguiría hasta la siguiente comilla y taparía el comando que sigue.
     $quoted = if ($script:tool -eq 'PowerShell') { "`"(?:[^`"``]|``.|`"`")*`"|'(?:[^']|'')*'" } else { "`"(?:[^`"\\]|\\.)*`"|'[^']*'" }
@@ -223,6 +223,11 @@ function Get-CommandTargetDirs([string] $command, [string] $dir) {
     foreach ($m in [regex]::Matches($command, '(?:^|\s)(?:--?[\w-]+|[A-Za-z]\w*)=(?<p>[^\s;&|<>()''"]+)')) { $paths.Add($m.Groups['p'].Value) }
     foreach ($m in [regex]::Matches($command, '(?<![\w.~/\\:-])(?:/|~/|[A-Za-z]:[\\/])[^\s;&|<>()''"]*')) { $paths.Add($m.Value) }
     foreach ($m in [regex]::Matches($command, '[^\s;&|<>()''"]*(?:\.github[\\/]workflows|\.claude[\\/]|\.githooks|CLAUDE\.md|\.mcp\.json|CODEOWNERS)[^\s;&|<>()''"]*')) { $paths.Add($m.Value) }
+    # Una ruta entre comillas es un solo token, aunque tenga espacios (C:\Users\Ana Ruiz\…, /home/u/mis repos/…).
+    foreach ($m in [regex]::Matches($command, '"(?<p>[^"\n]+)"|''(?<p>[^''\n]+)''')) {
+        $q = $m.Groups['p'].Value
+        if ($q -match '^(?:/|~/|[A-Za-z]:[\\/]|\\\\)' -or $q -match $ProtectedInCommandPattern) { $paths.Add($q) }
+    }
     $dirs = [System.Collections.Generic.List[string]]::new()
     $dirs.Add($dir)
     $bases = [System.Collections.Generic.List[string]]::new()
