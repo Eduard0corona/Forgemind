@@ -200,6 +200,15 @@ Assert-Guard '$(git commit --dry-run) y luego bash -c -am' (Bash "`$(git commit 
 Assert-Guard 'PowerShell: if (git status) { bash -c -m }' (PowerShell "if (git status) { bash -c -m `"cd '$hooked' && git push origin HEAD`" }") $repo $block $unresolved
 Assert-Guard 'case con git commit -m y cd en el mensaje' (Bash 'case x in x) git commit -m "usa cd al inicio";; esac') $repo $allow
 Assert-Guard 'PowerShell: if { git commit -m } con cd en el mensaje' (PowerShell 'if ($true) { git commit -m "usa cd al inicio" }') $repo $allow
+# Un here-string de PowerShell en -m y el heredoc de git commit -F - son el mensaje.
+Assert-Guard 'PowerShell: here-string literal en -m con cd' (PowerShell "git commit -m @'`nfix(guarda): RH ve un cd en el brazo de un case`n'@") $repo $allow
+Assert-Guard 'PowerShell: here-string doble en -m con cd' (PowerShell "git commit -m @`"`nfix(guarda): RH ve un cd en el brazo de un case`n`"@") $repo $allow
+Assert-Guard 'PowerShell: here-string doble con $(cd …) se revisa' (PowerShell "git commit -m @`"`n`$(cd '$hooked'; git push origin HEAD)`n`"@") $repo $block $unresolved
+Assert-Guard 'PowerShell: comando después del here-string se revisa' (PowerShell "git commit -m @'`nmensaje`n'@; cd '$hooked'; git push origin HEAD") $repo $block $unresolved
+Assert-Guard 'git commit -F - con heredoc entre comillas y cd' (Bash "git commit -F - <<'EOF'`nfix(guarda): RH ve un cd en el brazo de un case`nEOF") $repo $allow
+Assert-Guard 'git commit -F - con heredoc sin comillas se revisa' (Bash "git commit -F - <<EOF`n`$(cd '$hooked' && git push origin HEAD)`nEOF") $repo $block $unresolved
+Assert-Guard 'git commit -F - con un cd en la línea del heredoc' (Bash "git commit -F - <<'EOF' && cd '$hooked' && git push origin HEAD`nmensaje`nEOF") $repo $block $unresolved
+Assert-Guard 'bash -F - con heredoc no es un mensaje de git' (Bash "bash -s -F - <<'EOF'`ncd '$hooked' && git push origin HEAD`nEOF") $repo $block $unresolved
 # -m, -b y -t sueltos son mensajes solo de git o gh: con bash -c, la cadena se ejecuta.
 Assert-Guard 'bash -c -m no es un mensaje'     (Bash "bash -c -m `"cd '$hooked' && git push origin HEAD`"") $repo $block $unresolved
 Assert-Guard 'bash -c -t no es un mensaje'     (Bash "bash -c -t `"cd '$hooked' && git push origin HEAD`"") $repo $block $unresolved
