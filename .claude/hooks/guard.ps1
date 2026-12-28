@@ -216,8 +216,8 @@ function Get-ExistingDir([string] $path) {
 function Test-UncPath([string] $path) {
     # //servidor/recurso o \\servidor\recurso. No se resuelve: en Windows, tocarla abre una conexión SMB o WebDAV.
     # Solo con forma de //servidor/recurso: un texto como "\\d+" o "// nota" no es una ruta de red.
-    # \\?\UNC\servidor\recurso (ruta de red larga de Windows) también lo es.
-    return $path.Trim().Trim([char]39, [char]34) -match '^[\\/]{2}[\w.$-]+[\\/][^\\/\s]|^\\\\[?.]\\UNC\\'
+    # \\?\UNC\servidor\recurso (ruta de red larga de Windows) y \\servidor@SSL\…, \\servidor@8080\… (WebDAV) también.
+    return $path.Trim().Trim([char]39, [char]34) -match '^[\\/]{2}[\w.$-]+(?:@SSL)?(?:@\d+)?[\\/][^\\/\s]|^\\\\[?.]\\UNC\\'
 }
 
 function Get-CommandTargetDirs([string] $command, [string] $dir) {

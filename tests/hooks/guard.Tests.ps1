@@ -560,6 +560,10 @@ Assert-Guard 'R4 Write de una ruta UNC con barras invertidas' (WriteFile '\\serv
 Assert-Guard 'R4 Set-Content a una ruta UNC con barras invertidas' (PowerShell 'Set-Content \\servidor.invalid\recurso\repo\.github\workflows\x.yml x') $forge $block
 Assert-Guard 'R4 Set-Content a una ruta UNC larga (\\?\UNC\)' (PowerShell "Set-Content -Path '\\?\UNC\srv\share\clon\.github\workflows\ci.yml' x") $forge $block
 Assert-Guard 'R4 Write de una ruta UNC larga (\\?\UNC\)' (WriteFile '\\?\UNC\srv\share\clon\.claude\settings.json') $forge $block
+# Una ruta UNC de WebDAV (\\host@SSL\…, \\host@8080\…) también es de red.
+Assert-Guard 'R4 Copy-Item a una ruta UNC de WebDAV con @SSL' (PowerShell "Copy-Item C:\tmp\ci.yml '\\host@SSL\DavWWWRoot\clon\.github\workflows\ci.yml'") $forge $block
+Assert-Guard 'R4 Copy-Item a una ruta UNC de WebDAV con puerto' (PowerShell "Copy-Item C:\tmp\x '\\host@8080\share\clon\.claude\settings.json'") $forge $block
+Assert-Guard 'R4 Write de una ruta UNC de WebDAV' (WriteFile '\\host@SSL\DavWWWRoot\clon\.github\workflows\ci.yml') $forge $block
 $netPlain = if ($IsWindows) { '//servidor.invalid/recurso/repo' } else { '/' + ($otherPlain -replace '\\', '/') }
 Assert-Guard 'R4 cd a la ruta de red de un clon sin marcador' (Bash "cd $netPlain && echo x > .github/workflows/x.yml") $forge $block
 Assert-Guard 'R4 cd a la ruta local del mismo clon'          (Bash "cd `"$otherPlain`" && echo x > .github/workflows/x.yml") $forge $allow

@@ -84,7 +84,7 @@ function Test-ImplementarText([string] $SkillText) {
     Add-Check 'rama-sin-tracking' '/implementar, «Antes de empezar» paso 3: worktree add --no-track con la rama tNN desde origin/main' (
         @(Get-CodeBlocks $branchStep | Where-Object { $_ -match 'git -C \S+ worktree add --no-track \S+ -b tNN-[\w-]+ origin/main(?=\s|$)' }).Count -gt 0 -and
         # Ningún bloque de la skill crea otra rama o worktree desde origin/main sin --no-track.
-        @(Get-CodeBlocks $text | ForEach-Object { [regex]::Matches($_, '(?m)^.*(?:\bworktree\s+add\b|\bswitch\s+-[cC]\b|\bcheckout\s+-[bB]\b|\bbranch\b).*\borigin/main\b.*$') } |
+        @(Get-CodeBlocks $text | ForEach-Object { [regex]::Matches($_, '(?m)^.*(?:\bworktree\s+add\b|\bswitch\b(?:\s+-\S+)*?\s+(?:-[a-zA-Z]*[cC]\b|--create\b|--force-create\b)|\bcheckout\b(?:\s+-\S+)*?\s+-[a-zA-Z]*[bB]\b|\bbranch\b).*\borigin/main\b.*$') } |
             Where-Object { $_.Value -notmatch '--no-track' }).Count -eq 0)
 
     # PR, paso 1: push nombrando la rama, nunca a secas.
@@ -136,6 +136,13 @@ function Test-ImplementarText([string] $SkillText) {
         $protected -match 'Los hallazgos sobre la ruta protegida no los corrige: se los devuelve al propietario en el hilo' -and
         $protected -match 'Si el archivo agregado es el propio workflow de la revisión y `claude-review` no corre o queda incompleta, hace falta otra revisión independiente completa de ese head')
 
+    # Las respuestas y los reportes en el PR llevan el cuerpo en un archivo: con -f body="…" en línea, el comando nombra
+    # la ruta protegida y R4 lo toma por una escritura.
+    Add-Check 'cuerpo-en-archivo' '/implementar: las respuestas y los reportes en el PR llevan el cuerpo en un archivo (-F body=@archivo)' (
+        $protected -match 'se los devuelve al propietario en el hilo, con el cuerpo en un archivo \(`-F body=@archivo`' -and
+        $reviewStep -match 'Ese comentario y los reportes en el PR llevan el cuerpo en un archivo \(`-F body=@archivo`\)' -and
+        @(Get-CodeBlocks $text | ForEach-Object { [regex]::Matches($_, '(?m)^.*\bgh\b.*(?:-f|--raw-field|-F|--field)\s+body=(?!@).*$') }).Count -eq 0)
+
     # No fusiona: lo dice al inicio y ningún bloque de código fusiona.
     Add-Check 'no-fusiona' '/implementar: no fusiona, y ningún bloque de código hace merge' (
         $intro -match '\*\*No fusiona:\*\* en F3 el merge lo hace el propietario' -and
@@ -160,6 +167,12 @@ $implementarFixtures = @(
        Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push -u origin tNN-tema-corto`n   git switch -c tNN-x origin/main`n" }
     @{ Nombre = 'worktree desde origin/main-viejo'; Clave = 'rama-sin-tracking'
        Antes = "-b tNN-tema-corto origin/main`n"; Despues = "-b tNN-tema-corto origin/main-viejo`n" }
+    @{ Nombre = 'un switch -q -c con seguimiento en otro bloque'; Clave = 'rama-sin-tracking'
+       Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push -u origin tNN-tema-corto`n   git -C /ruta/al/clon switch -q -c tNN-x origin/main`n" }
+    @{ Nombre = 'un switch --create con seguimiento en otro bloque'; Clave = 'rama-sin-tracking'
+       Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push -u origin tNN-tema-corto`n   git switch --create tNN-x origin/main`n" }
+    @{ Nombre = 'un checkout --quiet -b con seguimiento en otro bloque'; Clave = 'rama-sin-tracking'
+       Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push -u origin tNN-tema-corto`n   git checkout --quiet -b tNN-x origin/main`n" }
     @{ Nombre = 'worktree desde main local'; Clave = 'rama-sin-tracking'
        Antes = '-b tNN-tema-corto origin/main'; Despues = '-b tNN-tema-corto main' }
     @{ Nombre = 'push a secas'; Clave = 'push-explicito'
@@ -223,11 +236,17 @@ $implementarFixtures = @(
     @{ Nombre = 'no marca el PR como listo al retomar'; Clave = 'retoma-head-nuevo'
        Antes = 'marca el PR como listo (paso 4) y '; Despues = '' }
     @{ Nombre = 'corrige los hallazgos de la ruta protegida'; Clave = 'retoma-head-nuevo'
-       Antes = 'Los hallazgos sobre la ruta protegida no los corrige: se los devuelve al propietario en el hilo'; Despues = 'Los hallazgos sobre la ruta protegida también los corrige' }
+       Antes = 'Los hallazgos sobre la ruta protegida no los corrige: se los devuelve al propietario en el hilo'; Despues = 'Los hallazgos sobre la ruta protegida también los corrige; se los devuelve al propietario en el hilo' }
     @{ Nombre = 'un bloque con gh pr -R … merge'; Clave = 'no-fusiona'
        Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push -u origin tNN-tema-corto`n   gh pr -R OWNER/REPO merge N --squash`n" }
     @{ Nombre = 'un bloque con gh pr --repo … merge y dos espacios'; Clave = 'no-fusiona'
        Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push -u origin tNN-tema-corto`n   gh  pr --repo OWNER/REPO merge N`n" }
+    @{ Nombre = 'la respuesta en el hilo sin el cuerpo en un archivo'; Clave = 'cuerpo-en-archivo'
+       Antes = "en el hilo, con el cuerpo en un archivo (``-F body=@archivo``, como en el paso 2 de «PR»)."; Despues = 'en el hilo.' }
+    @{ Nombre = 'el contador y los reportes sin el cuerpo en un archivo'; Clave = 'cuerpo-en-archivo'
+       Antes = " Ese comentario y los reportes en el PR llevan el cuerpo en un archivo (``-F body=@archivo``), porque suelen nombrar rutas protegidas."; Despues = '' }
+    @{ Nombre = 'un bloque que responde en el hilo con -f body= en línea'; Clave = 'cuerpo-en-archivo'
+       Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push -u origin tNN-tema-corto`n   gh api repos/OWNER/REPO/pulls/N/comments/ID/replies -f body=`"El hallazgo queda para el propietario`"`n" }
     @{ Nombre = 'un bloque con gh pr merge'; Clave = 'no-fusiona'
        Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push -u origin tNN-tema-corto`n   gh pr merge N --squash`n" }
     @{ Nombre = 'un bloque con mergePullRequest'; Clave = 'no-fusiona'
