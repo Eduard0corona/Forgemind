@@ -79,6 +79,7 @@ Assert-Guard 'am -n con git.exe'               (Bash 'git.exe am -n 0001-x.patch
 Assert-Guard 'am -n con git en una ruta entre comillas' (Bash '"/c/Program Files/Git/cmd/git.exe" am -n 0001-x.patch') $repo $block
 Assert-Guard 'am -n con --git-dir y el valor separado' (Bash 'git --git-dir .git am -n 0001-x.patch') $repo $block
 Assert-Guard 'am -n con --work-tree y el valor separado' (Bash 'git --work-tree . am -n 0001-x.patch') $repo $block
+Assert-Guard 'am -n con --attr-source y el valor separado' (Bash 'git --attr-source HEAD am -n 0001-x.patch') $repo $block
 Assert-Guard 'am sin -n con --git-dir y el valor separado' (Bash 'git --git-dir .git am -3 0001-x.patch') $repo $allow
 Assert-Guard 'PowerShell: am -n con git en una ruta entre comillas' (PowerShell '& "C:\Program Files\Git\cmd\git.exe" am -n 0001-x.patch') $repo $block
 Assert-Guard 'am con --3way (no es --no-verify)' (Bash 'git am --3way 0001-x.patch') $repo $allow
@@ -457,6 +458,7 @@ Assert-Guard 'R4 while rmdir'                  (Bash 'while rmdir .claude/skills
 Assert-Guard 'R4 until shred'                  (Bash 'until shred -u .claude/hooks/guard.ps1; do sleep 1; done') $factory $block
 Assert-Guard 'R4 elif patch'                   (Bash 'if false; then true; elif patch CLAUDE.md /tmp/x.diff; then true; fi') $factory $block
 Assert-Guard 'R4 ! shred'                      (Bash '! shred -u .claude/hooks/guard.ps1') $factory $block
+Assert-Guard 'R4 git --attr-source … checkout de un workflow' (Bash 'git --attr-source HEAD checkout HEAD~3 -- .github/workflows/ci.yml') $factory $block
 # Un comodín que se expande a una ruta protegida también la nombra.
 Assert-Guard 'R4 rm -rf .github/*'             (Bash 'rm -rf .github/*') $factory $block
 Assert-Guard 'R4 Remove-Item .github\*'        (PowerShell 'Remove-Item .github\* -Recurse -Force') $factory $block
@@ -523,6 +525,7 @@ Assert-Guard 'R4 clon sin marcador: dos -C encadenados'  (Bash "git -C .. -C $pl
 Assert-Guard 'R4 clon sin marcador: --git-dir y --work-tree separados' (Bash "git -C .. --git-dir $plainLeafEarly/.git --work-tree $plainLeafEarly checkout HEAD~3 -- .github/workflows/ci.yml") $forge $allow
 Assert-Guard 'R4 clon sin marcador: --work-tree= pegado' (Bash "git --work-tree=.. --work-tree=$plainLeafEarly checkout HEAD~3 -- .github/workflows/ci.yml") $forge $allow
 Assert-Guard 'R4 otro clon: git con su ruta -C rm'      (Bash "/usr/bin/git -C .. -C $otherLeaf rm .github/workflows/ci.yml") $forge $block
+Assert-Guard 'R4 otro clon: --attr-source antes de -C' (Bash "git --attr-source HEAD -C .. -C $otherLeaf rm .github/workflows/ci.yml") $forge $block
 Assert-Guard 'R4 otro clon: dd of= pegado a la opción'  (Bash "dd if=/tmp/x of=../$otherLeaf/.github/workflows/ci.yml") $forge $block
 Assert-Guard 'R4 otro clon: --target-directory= pegado a la opción' (Bash "cp --target-directory=../$otherLeaf/.github/workflows ci.yml") $forge $block
 Assert-Guard 'R4 clon sin marcador: dd of= pegado a la opción' (Bash "dd if=/tmp/x of=../$plainLeafEarly/.github/workflows/ci.yml") $forge $allow

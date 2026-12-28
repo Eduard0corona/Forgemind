@@ -91,7 +91,7 @@ function Test-ImplementarText([string] $SkillText) {
     Add-Check 'push-explicito' '/implementar, «PR» paso 1: git push -u origin tNN-… y nunca git push a secas ni a main' (
         @(Get-CodeBlocks $pushStep | Where-Object { $_ -match '(?m)^\s*git push -u origin tNN-[\w-]+\s*$' }).Count -gt 0 -and
         $pushStep -match 'Nunca `git push` a secas ni a `main`' -and
-        @(Get-CodeBlocks $text | ForEach-Object { [regex]::Matches($_, '(?m)^.*\bgit(?:\.exe)?(?:\s+(?:-[Cc]\s*\S+|--(?:git-dir|work-tree|namespace)\s+\S+|--?[A-Za-z]\S*))*\s+push\b.*$') } |
+        @(Get-CodeBlocks $text | ForEach-Object { [regex]::Matches($_, '(?m)^.*\bgit(?:\.exe)?(?:\s+(?:-[Cc]\s*\S+|--(?:git-dir|work-tree|namespace|attr-source)\s+\S+|--?[A-Za-z]\S*))*\s+push\b.*$') } |
             Where-Object { $_.Value -notmatch '^\s*git push -u origin tNN-[\w-]+\s*$' }).Count -eq 0)
 
     # PR, paso 3: el rojo de claude-review se excluye solo en borrador.
@@ -113,6 +113,7 @@ function Test-ImplementarText([string] $SkillText) {
     Add-Check 'tope-rondas' '/implementar, «PR» paso 5: tope de tres rondas con BLOCKER o MAJOR, y después se detiene sin pedir el merge' (
         $reviewStep -match '\*\*Tope de tres rondas\*\* de corrección con BLOCKER o MAJOR' -and
         $reviewStep -match 'se detiene y reporta el estado exacto[^\n]*\*\*sin pedir el merge\*\*' -and
+        $reviewStep -match 'Las rondas que solo traen MINOR también tienen tope' -and
         $reviewStep -match 'se responde en el hilo por qué queda para después y se enlaza el issue que lo sigue' -and
         $reviewStep -match 'El contador vive en el PR \(un comentario con el head, los hallazgos y la ronda\), así que no se reinicia al relanzar la sesión, al cambiar de agente ni con otro push de la misma corrección')
 
@@ -134,7 +135,8 @@ function Test-ImplementarText([string] $SkillText) {
         $protected -match 'Una edición del propietario invalida la CI y la revisión previas' -and
         $protected -match 'vuelve a comprobar las dependencias y compara el archivo agregado con el que propuso' -and
         $protected -match 'Los hallazgos sobre la ruta protegida no los corrige: se los devuelve al propietario en el hilo' -and
-        $protected -match 'Si el archivo agregado es el propio workflow de la revisión y `claude-review` no corre o queda incompleta, hace falta otra revisión independiente completa de ese head')
+        $protected -match 'Si el archivo agregado es el propio workflow de la revisión y `claude-review` no corre o queda incompleta, hace falta otra revisión independiente completa de ese head' -and
+        $protected -match 'no la condición de terminado: el PR se reporta con el check en rojo')
 
     # Las respuestas y los reportes en el PR llevan el cuerpo en un archivo: con -f body="…" en línea, el comando nombra
     # la ruta protegida y R4 lo toma por una escritura.
@@ -146,7 +148,7 @@ function Test-ImplementarText([string] $SkillText) {
     # No fusiona: lo dice al inicio y ningún bloque de código fusiona.
     Add-Check 'no-fusiona' '/implementar: no fusiona, y ningún bloque de código hace merge' (
         $intro -match '\*\*No fusiona:\*\* en F3 el merge lo hace el propietario' -and
-        @(Get-CodeBlocks $text | Where-Object { $_ -match '/merges?\b|\bgh(?:\s+(?:-R\s*\S+|--repo(?:\s+|=)\S+|--?[A-Za-z]\S*))*\s+pr(?:\s+(?:-R\s*\S+|--repo(?:\s+|=)\S+|--?[A-Za-z]\S*))*\s+merge\b|mergePullRequest|mergeBranch|\bgit(?:\.exe)?(?:\s+(?:-[Cc]\s*\S+|--(?:git-dir|work-tree|namespace)\s+\S+|--?[A-Za-z]\S*))*\s+merge\b|auto_merge|enablePullRequestAutoMerge' }).Count -eq 0)
+        @(Get-CodeBlocks $text | Where-Object { $_ -match '/merges?\b|\bgh(?:\s+(?:-R\s*\S+|--repo(?:\s+|=)\S+|--?[A-Za-z]\S*))*\s+pr(?:\s+(?:-R\s*\S+|--repo(?:\s+|=)\S+|--?[A-Za-z]\S*))*\s+merge\b|mergePullRequest|mergeBranch|\bgit(?:\.exe)?(?:\s+(?:-[Cc]\s*\S+|--(?:git-dir|work-tree|namespace|attr-source)\s+\S+|--?[A-Za-z]\S*))*\s+merge\b|auto_merge|enablePullRequestAutoMerge' }).Count -eq 0)
 
     $results
 }
@@ -205,7 +207,7 @@ $implementarFixtures = @(
     @{ Nombre = 'sin tope de rondas'; Clave = 'tope-rondas'
        Antes = '**Tope de tres rondas**'; Despues = '**Rondas**' }
     @{ Nombre = 'pide el merge al llegar al tope'; Clave = 'tope-rondas'
-       Antes = '**sin pedir el merge**'; Despues = 'y pide el merge' }
+       Antes = 'lo que falta, **sin pedir el merge**'; Despues = 'lo que falta, y pide el merge' }
     @{ Nombre = 'terminado sin claude-review'; Clave = 'terminado-completo'
        Antes = '**todos** los checks del último commit están en verde, incluido `claude-review`'
        Despues = 'los checks de la CI del último commit están en verde' }
@@ -257,6 +259,10 @@ $implementarFixtures = @(
        Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push -u origin tNN-tema-corto`n   gh issue comment N --body `"queda para el propietario`"`n" }
     @{ Nombre = 'el paso 2 con -f body=@ (no lee el archivo)'; Clave = 'cuerpo-en-archivo'
        Antes = "-F body=@/ruta/al/cuerpo.md"; Despues = "-f body=@/ruta/al/cuerpo.md" }
+    @{ Nombre = 'sin tope para las rondas que solo traen MINOR'; Clave = 'tope-rondas'
+       Antes = ' Las rondas que solo traen MINOR también tienen tope:'; Despues = ' Las rondas que solo traen MINOR siguen:' }
+    @{ Nombre = 'el workflow de la revisión no corre y se reporta como terminado'; Clave = 'retoma-head-nuevo'
+       Antes = 'no la condición de terminado: el PR se reporta con el check en rojo'; Despues = 'y con eso el PR se reporta como terminado' }
     @{ Nombre = 'un bloque con gh pr merge'; Clave = 'no-fusiona'
        Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push -u origin tNN-tema-corto`n   gh pr merge N --squash`n" }
     @{ Nombre = 'un bloque con mergePullRequest'; Clave = 'no-fusiona'
