@@ -34,8 +34,8 @@ function Test-GitHooks([string] $command, [string] $dir) {
     if ($command -cmatch '\bcommit\b[^;&|\n]*\s-(?!-)[abd-ln-zABDEG-Z]*n') { return 'omitir los hooks de git con commit -n' }
     # En git am, -n y cualquier prefijo de --no-verify desde --no-v (am no tiene otra opción --no-v…) omiten
     # pre-applypatch (R2 en am). am tiene que ser el subcomando de git, que puede ir con su ruta, como git.exe y con
-    # opciones globales antes (-C, -c, --no-pager, -P).
-    if ($command -cmatch ($GitInvocation + '(?:\s+(?:-[Cc]\s*(?:"[^"]*"|''[^'']*''|\S+)|--?[A-Za-z][^\s;&|]*))*\s+am\b[^;&|\n]*\s(?:-(?!-)[A-Za-z0-9]*n|--no-v)')) { return 'omitir los hooks de git con am -n o --no-verify' }
+    # opciones globales antes (-C, -c, --no-pager, -P, y --git-dir, --work-tree o --namespace con el valor separado).
+    if ($command -cmatch ($GitInvocation + '(?:\s+(?:-[Cc]\s*(?:"[^"]*"|''[^'']*''|\S+)|--(?:git-dir|work-tree|namespace)\s+(?:"[^"]*"|''[^'']*''|\S+)|--?[A-Za-z][^\s;&|]*))*\s+am\b[^;&|\n]*\s(?:-(?!-)[A-Za-z0-9]*n|--no-v)')) { return 'omitir los hooks de git con am -n o --no-verify' }
     # Cada comando que nombra core.hooksPath tiene que ser solo activarlo (.githooks) o leerlo (--get, --get-all).
     foreach ($segment in ($command -split '&&|\|\||[;|\n]')) {
         if ($segment -match 'core\.hookspath' -and $segment -notmatch $HooksPathAllowed) { return 'cambio a core.hooksPath' }
@@ -167,7 +167,7 @@ function Test-RepoSettings([string] $command) {
 
 $ProtectedPathPattern = '(^|/)\.github/workflows/|(^|/)\.claude/|(^|/)\.githooks/|(^|/)CLAUDE\.md$|(^|/)\.mcp\.json$|(^|/)CODEOWNERS$'
 $ProtectedInCommandPattern = '\.github[\\/]workflows|\.github[\\/]?([\s''";&|)]|$)|\.claude/|\.claude\\|\.githooks|CLAUDE\.md|\.mcp\.json|CODEOWNERS'
-$WriteIndicator = '>|\btee\b|\bsed\b[^;&|\n]*\s-i|\b(mv|cp|rm|truncate|touch|chmod|ln|dd|install|rsync)\b|' + $GitInvocation + '(?:\s+(?:-[Cc]\s*(?:"[^"]*"|''[^'']*''|\S+)|--?[A-Za-z][^\s;&|]*))*\s+(rm|mv|checkout|restore|apply)\b|\b(python3?|perl|ruby|node|deno|pwsh|powershell)\b|Set-Content|Add-Content|Out-File|Remove-Item|Move-Item|Copy-Item|New-Item'
+$WriteIndicator = '>|\btee\b|\bsed\b[^;&|\n]*\s-i|\b(mv|cp|rm|truncate|touch|chmod|ln|dd|install|rsync)\b|' + $GitInvocation + '(?:\s+(?:-[Cc]\s*(?:"[^"]*"|''[^'']*''|\S+)|--(?:git-dir|work-tree|namespace)\s+(?:"[^"]*"|''[^'']*''|\S+)|--?[A-Za-z][^\s;&|]*))*\s+(rm|mv|checkout|restore|apply)\b|\b(python3?|perl|ruby|node|deno|pwsh|powershell)\b|Set-Content|Add-Content|Out-File|Remove-Item|Move-Item|Copy-Item|New-Item'
 
 function Get-RepoRoot([string] $dir) {
     $root = (& git -C $dir rev-parse --show-toplevel 2>$null)
@@ -216,7 +216,7 @@ function Get-CommandTargetDirs([string] $command, [string] $dir) {
     $cdPaths = [System.Collections.Generic.List[object]]::new()
     $paths = [System.Collections.Generic.List[string]]::new()
     # git con su ruta o como git.exe, y opciones globales antes de -C, como en Get-TargetRepoRoots.
-    foreach ($m in [regex]::Matches($command, $GitInvocation + '(?:\s+(?:-c\s*\S+|--?[A-Za-z][^\s;&|]*))*?\s+-C\s*' + $token)) { $cdPaths.Add(@($m.Index, $m.Groups[1].Value)) }
+    foreach ($m in [regex]::Matches($command, $GitInvocation + '(?:\s+(?:-c\s*\S+|--(?:git-dir|work-tree|namespace)\s+(?:"[^"]*"|''[^'']*''|\S+)|--?[A-Za-z][^\s;&|]*))*?\s+-C\s*' + $token)) { $cdPaths.Add(@($m.Index, $m.Groups[1].Value)) }
     # Los cmdlets y alias de PowerShell no distinguen mayúsculas.
     foreach ($m in [regex]::Matches($command, '(?i)(?<![\w.-])(?:cd|chdir|pushd|sl|Set-Location|Push-Location)\s+(?:(?:-[A-Za-z@]+|--)\s+)*' + $token)) { $cdPaths.Add(@($m.Index, $m.Groups[1].Value)) }
     # Una ruta pegada a una opción: dd of=<ruta>, --output=<ruta>.

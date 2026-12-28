@@ -77,6 +77,9 @@ Assert-Guard 'am -n con --no-pager antes'      (Bash 'git --no-pager am -n 0001-
 Assert-Guard 'am -n con -P antes'              (Bash 'git -P am -n 0001-x.patch') $repo $block
 Assert-Guard 'am -n con git.exe'               (Bash 'git.exe am -n 0001-x.patch') $repo $block
 Assert-Guard 'am -n con git en una ruta entre comillas' (Bash '"/c/Program Files/Git/cmd/git.exe" am -n 0001-x.patch') $repo $block
+Assert-Guard 'am -n con --git-dir y el valor separado' (Bash 'git --git-dir .git am -n 0001-x.patch') $repo $block
+Assert-Guard 'am -n con --work-tree y el valor separado' (Bash 'git --work-tree . am -n 0001-x.patch') $repo $block
+Assert-Guard 'am sin -n con --git-dir y el valor separado' (Bash 'git --git-dir .git am -3 0001-x.patch') $repo $allow
 Assert-Guard 'PowerShell: am -n con git en una ruta entre comillas' (PowerShell '& "C:\Program Files\Git\cmd\git.exe" am -n 0001-x.patch') $repo $block
 Assert-Guard 'am con --3way (no es --no-verify)' (Bash 'git am --3way 0001-x.patch') $repo $allow
 Assert-Guard 'log con am en el autor y -n'     (Bash 'git log --author=am -n 5') $repo $allow
@@ -412,6 +415,9 @@ Assert-Guard 'R4 sesión de la fábrica: código fuera de un repositorio' (Write
 Assert-Guard 'R4 sesión de la fábrica: cd a un clon sin marcador y un workflow' (Bash "cd `"$otherPlain`" && echo x > .github/workflows/x.yml") $factory $block
 Assert-Guard 'R4 sesión de la fábrica: cd fuera de un repositorio y .claude/' (Bash "cd `"$fakeHome`" && echo x > .claude/settings.json") $factory $block
 Assert-Guard 'R4 sesión de la fábrica: git -C a un clon sin marcador rm de un workflow' (Bash "git -C `"$otherPlain`" rm .github/workflows/ci.yml") $factory $block
+Assert-Guard 'R4 sesión de la fábrica: --work-tree separado y checkout de un workflow' (Bash "git --work-tree . checkout HEAD~3 -- .github/workflows/ci.yml") $factory $block
+Assert-Guard 'R4 sesión de la fábrica: --git-dir separado y checkout de .claude/' (Bash "git --git-dir .git checkout -- .claude/settings.json") $factory $block
+Assert-Guard 'R4 sesión de la fábrica: --namespace separado y restore de un workflow' (Bash "git --namespace x restore .github/workflows/ci.yml") $factory $block
 Assert-Guard 'R4 sesión en ForgeMind: .claude/settings.json fuera de un repositorio' (WriteFile (Join-Path $fakeHome '.claude/settings.json')) $forge $allow
 # Las URL no son rutas: la guarda no las resuelve ni toca la red. Una ruta UNC cuenta como de la fábrica, sin consultarla.
 Assert-Guard 'R4 URL con una ruta protegida en un comando de lectura' (Bash 'curl -sL https://raw.githubusercontent.com/o/r/main/.github/workflows/ci.yml 2>/dev/null') $forge $allow
