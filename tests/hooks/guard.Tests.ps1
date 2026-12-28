@@ -484,6 +484,14 @@ Assert-Guard 'Leer core.hooksPath con una sustitución de procesos en -C' (Bash 
 Assert-Guard 'Leer core.hooksPath con --get-all' (Bash 'git config --get-all core.hooksPath') $repo $allow
 Assert-Guard 'Leer core.hooksPath con -C y --get-all' (Bash "git -C `"$repo`" config --get-all core.hooksPath") $repo $allow
 Assert-Guard 'Leer con --get-all y luego cambiar core.hooksPath' (Bash 'git config --get-all core.hooksPath && git config core.hooksPath /tmp/x') $repo $block
+# El valor .githooks distingue mayúsculas (en Linux, .GITHOOKS es otra carpeta); la clave no.
+Assert-Guard 'core.hooksPath a .GITHOOKS'      (Bash 'git config core.hooksPath .GITHOOKS') $repo $block
+Assert-Guard 'activar con la clave en mayúsculas' (Bash 'git config CORE.HOOKSPATH .githooks') $repo $allow
+$upperHooks = New-Repo 'feature'
+New-Item -ItemType Directory (Join-Path $upperHooks '.githooks') | Out-Null
+Set-Content (Join-Path $upperHooks '.githooks/pre-commit') '#!/bin/sh'
+git -C $upperHooks config core.hooksPath .GITHOOKS
+Assert-Guard 'hooks apuntados a .GITHOOKS cuentan como inactivos' (Bash 'git commit -m x') $upperHooks $block $inactive
 
 # Falla cerrado
 $script:count++

@@ -20,9 +20,10 @@
 # Es una segunda barrera: lee el texto del comando y no ve lo que lanza un script. La primera es GitHub.
 
 $ErrorActionPreference = 'Stop'
+# La clave core.hooksPath no distingue mayúsculas, pero el valor .githooks sí (en Linux, .GITHOOKS es otra carpeta).
 # El argumento de -C no puede llevar $, acento grave, <( ni >(: bash expandiría ahí una sustitución que cambie la
 # clave. Sin comillas, solo caracteres de ruta.
-$HooksPathAllowed = '^\s*git\s+(-C\s+("[^"$`]*"|''[^'']*''|[\w./~:\\-]+)\s+)?config\s+(--local\s+)?(core\.hooksPath\s+\.githooks|(--get|--get-all)\s+core\.hooksPath)\s*$'
+$HooksPathAllowed = '^\s*git\s+(-C\s+("[^"$`]*"|''[^'']*''|[\w./~:\\-]+)\s+)?config\s+(--local\s+)?((?i:core\.hooksPath)\s+\.githooks|(--get|--get-all)\s+(?i:core\.hooksPath))\s*$'
 
 # Una invocación de git: con su ruta (también entre comillas, como "C:\Program Files\Git\cmd\git.exe"), como git.exe
 # y sin distinguir mayúsculas en el nombre. Es la misma forma que reconoce Get-TargetRepoRoots.
@@ -38,7 +39,7 @@ function Test-GitHooks([string] $command, [string] $dir) {
     if ($command -cmatch ($GitInvocation + '(?:\s+(?:-[Cc]\s*(?:"[^"]*"|''[^'']*''|\S+)|--(?:git-dir|work-tree|namespace)\s+(?:"[^"]*"|''[^'']*''|\S+)|--?[A-Za-z][^\s;&|]*))*\s+am\b[^;&|\n]*\s(?:-(?!-)[A-Za-z0-9]*n|--no-v)')) { return 'omitir los hooks de git con am -n o --no-verify' }
     # Cada comando que nombra core.hooksPath tiene que ser solo activarlo (.githooks) o leerlo (--get, --get-all).
     foreach ($segment in ($command -split '&&|\|\||[;|\n]')) {
-        if ($segment -match 'core\.hookspath' -and $segment -notmatch $HooksPathAllowed) { return 'cambio a core.hooksPath' }
+        if ($segment -match 'core\.hookspath' -and $segment -cnotmatch $HooksPathAllowed) { return 'cambio a core.hooksPath' }
     }
     if ($command -cmatch '\bGIT_CONFIG_(PARAMETERS|COUNT|KEY_|VALUE_|GLOBAL|SYSTEM|NOSYSTEM)') { return 'configuración de git por variables de entorno' }
     # am, merge y pull también crean commits; R2 corre en ellos con pre-applypatch y pre-merge-commit.
@@ -47,7 +48,7 @@ function Test-GitHooks([string] $command, [string] $dir) {
         if ($null -eq $roots) { return 'commit, push, am, merge o pull en un repositorio que no se pudo resolver (ruta en variable, de red, inexistente o fuera de git)' }
         foreach ($root in $roots) {
             $hasHooks = Test-Path (Join-Path $root '.githooks/pre-commit')
-            if ($hasHooks -and (& git -C $root config --get core.hooksPath 2>$null) -ne '.githooks') {
+            if ($hasHooks -and (& git -C $root config --get core.hooksPath 2>$null) -cne '.githooks') {
                 return 'commit, push, am, merge o pull con los hooks de git inactivos; actívalos con: git config core.hooksPath .githooks'
             }
         }

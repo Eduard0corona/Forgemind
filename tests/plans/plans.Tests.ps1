@@ -168,6 +168,8 @@ $implementarFixtures = @(
     @{ Nombre = 'ccr fuera de la nube en «Errores comunes»'; Clave = 'ccr-solo-nube'
        Antes = "| Fusionar el PR | En F3 fusiona el propietario |`n"
        Despues = "| Fusionar el PR | En F3 fusiona el propietario |`n| Marcar el PR como listo | ``gh api -X POST repos/OWNER/REPO/pulls/N/ccr/ready_for_review`` |`n" }
+    @{ Nombre = 'sin el respaldo en la nube del paso 4'; Clave = 'ccr-solo-nube'
+       Antes = "   En una sesión de Claude Code en la nube, donde GraphQL está bloqueado, se usa el endpoint que da su proxy: ``gh api -X POST repos/OWNER/REPO/pulls/N/ccr/ready_for_review``.`n"; Despues = '' }
     @{ Nombre = 'ccr como camino normal'; Clave = 'ccr-solo-nube'
        Antes = 'En una sesión de Claude Code en la nube, donde GraphQL está bloqueado, se usa el endpoint que da su proxy:'
        Despues = 'También se puede usar el endpoint:' }
