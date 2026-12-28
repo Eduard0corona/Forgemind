@@ -208,7 +208,11 @@ Assert-Guard 'PowerShell: una ruta con \cd\ no es un cd' (PowerShell "Get-Conten
 $ldq = [string][char]0x201C; $rsq = [string][char]0x2019
 Assert-Guard 'PowerShell: comilla tipográfica dentro de -m' (PowerShell ("git commit -m `"nota " + $ldq + "; Set-Location '$hooked'; git push origin HEAD; " + $ldq + " fin`"")) $repo $block $unresolved
 Assert-Guard 'PowerShell: comilla tipográfica simple dentro de -m' (PowerShell ("git commit -m 'nota " + $rsq + "; Set-Location ''$hooked''; git push origin HEAD; " + $rsq + " fin'")) $repo $block $unresolved
-Assert-Guard 'Bash: una comilla tipográfica es texto en -m' (Bash ("git commit -m `"usa " + $ldq + "cd" + $ldq + " al inicio`"")) $repo $allow
+Assert-Guard 'Bash: una comilla tipográfica es texto en -m' (Bash ("git commit -m `"usa " + $ldq + "x" + $ldq + " y luego cd al inicio`"")) $repo $allow
+# Con una comilla tipográfica antes del mensaje, en PowerShell no se sabe qué cadenas ASCII se emparejan: no se tapa.
+Assert-Guard 'PowerShell: comilla tipográfica antes de -m desarma las cadenas' (PowerShell ("Write-Host " + $ldq + "a `"; git commit -m `"x" + $ldq + "; Set-Location '$hooked'; git push origin HEAD; git commit -m `"fin`"")) $repo $block $unresolved
+Assert-Guard 'PowerShell: comilla tipográfica antes de un mensaje con cd' (PowerShell ("Write-Host " + $ldq + "hola" + $ldq + "; git commit -m `"usa cd al inicio`"")) $repo $block $unresolved
+Assert-Guard 'PowerShell: mensaje ASCII con cd sin comillas tipográficas' (PowerShell 'Write-Host "hola"; git commit -m "usa cd al inicio"') $repo $allow
 # El here-string de PowerShell y el heredoc de git commit -F - no se tapan: un cd mencionado ahí bloquea
 # (falso positivo conocido, documentado en CLAUDE.md), y ningún comando escondido detrás de su cierre pasa.
 Assert-Guard 'PowerShell: here-string literal en -m con cd' (PowerShell "git commit -m @'`nfix(guarda): RH ve un cd en el brazo de un case`n'@") $repo $block $unresolved

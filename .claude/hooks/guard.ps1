@@ -77,9 +77,9 @@ function Hide-MessageText([string] $command) {
         param($m)
         $v = $m.Groups['v']
         if (-not $v.Success) { return $m.Value }
-        # En PowerShell, las comillas tipográficas también abren y cierran cadenas: con una adentro no se sabe dónde
-        # termina el mensaje, así que no se tapa.
-        if ($script:tool -eq 'PowerShell' -and $v.Value -match '[\u201C\u201D\u201E\u2018\u2019\u201A\u201B]') { return $m.Value }
+        # En PowerShell, las comillas tipográficas también abren y cierran cadenas. Con una en el mensaje o antes de él
+        # (en el prefijo que decide el comando del segmento) no se sabe qué cadenas se emparejan: no se tapa.
+        if ($script:tool -eq 'PowerShell' -and $command.Substring(0, $m.Index + $m.Length) -match '[\u201C\u201D\u201E\u2018\u2019\u201A\u201B]') { return $m.Value }
         # Entre comillas dobles, bash expande $(...) y el acento grave, y PowerShell expande $(...): eso se ejecuta y
         # se revisa. Solo se tapa el heredoc de cat con la etiqueta entre comillas, cuyo cuerpo es texto.
         $expands = if ($script:tool -eq 'PowerShell') { '\$\(' } else { '\$\(|`' }
