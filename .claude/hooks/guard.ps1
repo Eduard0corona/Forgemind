@@ -88,7 +88,9 @@ function Hide-MessageText([string] $command) {
         # Una ruta entre comillas que termina en git o gh ("C:\Program Files\Git\cmd\git.exe") se lee como git; las
         # demás cadenas se vacían.
         $prefix = [regex]::Replace($command.Substring(0, $m.Index), '"[^"\n]*[/\\](?i:git|gh)(?:\.exe)?"|''[^''\n]*[/\\](?i:git|gh)(?:\.exe)?''', 'git')
-        $segment = (([regex]::Replace($prefix, $quoted, '""')) -split '[;&|\n`(]')[-1]
+        # Se corta al abrir y al cerrar una sustitución, una condición o un bloque: ( ) { }. Si el comando de la
+        # opción no es inequívocamente git o gh, el texto no se tapa y se revisa.
+        $segment = (([regex]::Replace($prefix, $quoted, '""')) -split '[;&|\n`(){}]')[-1]
         if ($m.Groups['o'].Value -cmatch '^-[asvq]+m$') {
             if ($segment -notmatch ($lead + 'git(?:\.exe)?[''"]?\s[^;&|\n]*\b(?:commit|tag|merge|stash)\b')) { return $m.Value }
         }

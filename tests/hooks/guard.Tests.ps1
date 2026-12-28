@@ -194,6 +194,12 @@ Assert-Guard 'PowerShell: git entre comillas con cd en el mensaje' (PowerShell '
 Assert-Guard 'PowerShell: $x = git commit -m con cd en el mensaje' (PowerShell '$x = git commit -m "usa cd al inicio"') $repo $allow
 Assert-Guard 'un programa entre comillas que no es git no tapa -m' (Bash "`"bash`" -c -m `"cd '$hooked' && git push origin HEAD`"") $repo $block $unresolved
 Assert-Guard 'sudo bash -c -m no es un mensaje' (Bash "sudo bash -c -m `"cd '$hooked' && git push origin HEAD`"") $repo $block $unresolved
+# Al cerrar una sustitución o una condición, el comando que sigue ya no es el git de adentro.
+Assert-Guard '$(git status) y luego bash -c -m' (Bash "`$(git status >/dev/null) bash -c -m `"cd '$hooked' && git push origin HEAD`"") $repo $block $unresolved
+Assert-Guard '$(git commit --dry-run) y luego bash -c -am' (Bash "`$(git commit --dry-run >/dev/null) bash -c -am `"cd '$hooked' && git push origin HEAD`"") $repo $block $unresolved
+Assert-Guard 'PowerShell: if (git status) { bash -c -m }' (PowerShell "if (git status) { bash -c -m `"cd '$hooked' && git push origin HEAD`" }") $repo $block $unresolved
+Assert-Guard 'case con git commit -m y cd en el mensaje' (Bash 'case x in x) git commit -m "usa cd al inicio";; esac') $repo $allow
+Assert-Guard 'PowerShell: if { git commit -m } con cd en el mensaje' (PowerShell 'if ($true) { git commit -m "usa cd al inicio" }') $repo $allow
 # -m, -b y -t sueltos son mensajes solo de git o gh: con bash -c, la cadena se ejecuta.
 Assert-Guard 'bash -c -m no es un mensaje'     (Bash "bash -c -m `"cd '$hooked' && git push origin HEAD`"") $repo $block $unresolved
 Assert-Guard 'bash -c -t no es un mensaje'     (Bash "bash -c -t `"cd '$hooked' && git push origin HEAD`"") $repo $block $unresolved
