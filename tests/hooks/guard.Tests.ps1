@@ -206,11 +206,9 @@ Assert-Guard 'PowerShell: here-string literal en -m con cd' (PowerShell "git com
 Assert-Guard 'PowerShell: here-string doble en -m con cd' (PowerShell "git commit -m @`"`nfix(guarda): RH ve un cd en el brazo de un case`n`"@") $repo $block $unresolved
 Assert-Guard 'PowerShell: here-string doble con $(cd …) se revisa' (PowerShell "git commit -m @`"`n`$(cd '$hooked'; git push origin HEAD)`n`"@") $repo $block $unresolved
 Assert-Guard 'PowerShell: comando después del here-string se revisa' (PowerShell "git commit -m @'`nmensaje`n'@; cd '$hooked'; git push origin HEAD") $repo $block $unresolved
-# Delimitadores completos: el cierre va al inicio de una línea y la apertura termina su línea. CRLF también vale.
-Assert-Guard 'PowerShell: here-string con CRLF y cd' (PowerShell "git commit -m @'`r`nfix(guarda): RH ve un cd en el brazo de un case`r`n'@") $repo $block $unresolved
-# Un cierre dentro del cuerpo ('@ a mitad de línea, o el de una continuación unida) hace ambiguo dónde termina:
-# el here-string no se tapa y se revisa (falla cerrado).
-Assert-Guard 'PowerShell: un cierre a mitad de línea hace ambiguo el here-string' (PowerShell "git commit -m @'`nmensaje '@; cd x`nfin`n'@") $repo $block $unresolved
+# Regresiones de la máscara que se quitó en fd465ed: un comando detrás del cierre de un here-string o de un heredoc,
+# de una continuación unida o de otro heredoc abierto se sigue revisando, y el heredoc de -m "$(cat …)" no se tapa
+# si su etiqueta aparece en el cuerpo.
 Assert-Guard 'PowerShell: acento grave al final del mensaje y otro here-string después' (PowerShell "git commit -m @'`nfix(guarda): corrige el caso de ``push```n'@`ngit -C '$hooked' push origin HEAD`ngh pr comment 32 --body @'`nCorregido.`n'@") $repo $block $inactive
 Assert-Guard 'otro heredoc antes de -F - en la misma línea' (Bash "bash <<'A' && git commit -F - <<'B'`ncd '$hooked' && git push origin HEAD`nA`nmensaje`nB") $repo $block $unresolved
 Assert-Guard 'continuación antes del cierre del heredoc de -F -' (Bash "git commit -F - <<'EOF'`nmensaje \`nEOF`ncd '$hooked' && git push origin HEAD`ngit commit -F - <<'EOF'`notro`nEOF") $repo $block $unresolved
@@ -219,7 +217,6 @@ Assert-Guard 'continuación antes del cierre del heredoc de -F - con -m después
 Assert-Guard 'continuación antes del cierre del heredoc de -m "$(cat …)"' (Bash "git commit -m `"`$(cat <<'EOF'`nmsg \`nEOF`ncd '$hooked' && git push origin HEAD`nEOF`n)`"") $repo $block $unresolved
 Assert-Guard 'heredoc de -m "$(cat …)" con cd en el cuerpo se sigue tapando' (Bash "git commit -m `"`$(cat <<'EOF'`nfix: usa cd al inicio`nEOF`n)`"") $repo $allow
 Assert-Guard 'PowerShell: el comando después del cierre real se revisa' (PowerShell "git commit -m @'`nmensaje '@; cd x`n'@; cd '$hooked'; git push origin HEAD") $repo $block $unresolved
-Assert-Guard 'PowerShell: texto después de la apertura no es here-string' (PowerShell "git commit -m @' x`ncd '$hooked'; git push origin HEAD`n'@") $repo $block $unresolved
 Assert-Guard 'git commit -F - con el cierre del heredoc sangrado se revisa' (Bash "git commit -F - <<'EOF'`nmensaje`n  EOF`ncd '$hooked' && git push origin HEAD") $repo $block $unresolved
 Assert-Guard 'git commit -F - con heredoc entre comillas y cd' (Bash "git commit -F - <<'EOF'`nfix(guarda): RH ve un cd en el brazo de un case`nEOF") $repo $block $unresolved
 Assert-Guard 'git commit -F - con heredoc sin comillas se revisa' (Bash "git commit -F - <<EOF`n`$(cd '$hooked' && git push origin HEAD)`nEOF") $repo $block $unresolved
