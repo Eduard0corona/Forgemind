@@ -80,7 +80,7 @@ function Resolve-CommandPath([string] $raw, [string] $base) {
 # cuerpo lleva comillas dobles. Lo que va entre comillas en otros lugares (bash -c "...") sí se revisa.
 function Hide-MessageText([string] $command) {
     $opt = '(?:^|(?<=\s))(?:-m|--message|--body|--title|-b|-t|--notes)(?:\s+|=)?'
-    $heredoc = "`"\`$\(cat\s*<<-?\s*(?<q>['`"])(?<t>[^'`"\s]+)\k<q>[ \t]*\n(?:(?!\n\t*\k<t>[ \t]*\n).)*?\n\t*\k<t>[ \t]*\n\s*\)`""
+    $heredoc = "`"\`$\(cat\s*<<-?\s*(?<q>['`"])(?<t>[^'`"\s]+)\k<q>[ \t]*(?:\n(?!\t*\k<t>[ \t]*\n)[^\n]*)+\n\t*\k<t>[ \t]*\n\s*\)`""
     # En PowerShell, \ no escapa: el escape es el acento grave y una comilla se duplica ("" o '').
     # Con el escape de bash, "C:\repo\" seguiría hasta la siguiente comilla y taparía el comando que sigue.
     $quoted = if ($script:tool -eq 'PowerShell') { "`"(?:[^`"``]|``.|`"`")*`"|'(?:[^']|'')*'" } else { "`"(?:[^`"\\]|\\.)*`"|'[^']*'" }

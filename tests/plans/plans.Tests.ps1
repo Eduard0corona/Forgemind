@@ -108,6 +108,7 @@ function Test-ImplementarText([string] $SkillText) {
     Add-Check 'tope-rondas' '/implementar, «PR» paso 5: tope de tres rondas con BLOCKER o MAJOR, y después se detiene sin pedir el merge' (
         $reviewStep -match '\*\*Tope de tres rondas\*\* de corrección con BLOCKER o MAJOR' -and
         $reviewStep -match 'se detiene y reporta el estado exacto[^\n]*\*\*sin pedir el merge\*\*' -and
+        $reviewStep -match 'se responde en el hilo por qué queda para después y se enlaza el issue que lo sigue' -and
         $reviewStep -match 'El contador vive en el PR \(un comentario con el head, los hallazgos y la ronda\), así que no se reinicia al relanzar la sesión, al cambiar de agente ni con otro push de la misma corrección')
 
     # Terminado: todos los checks en verde y la revisión completa antes de pedir el merge.
@@ -127,6 +128,7 @@ function Test-ImplementarText([string] $SkillText) {
         $protected -match 'corre la CI, marca el PR como listo \(paso 4\) y atiende la revisión del resto del diff \(paso 5\)' -and
         $protected -match 'Una edición del propietario invalida la CI y la revisión previas' -and
         $protected -match 'vuelve a comprobar las dependencias y compara el archivo agregado con el que propuso' -and
+        $protected -match 'Los hallazgos sobre la ruta protegida no los corrige: se los devuelve al propietario en el hilo' -and
         $protected -match 'Si el archivo agregado es el propio workflow de la revisión y `claude-review` no corre o queda incompleta, hace falta otra revisión independiente completa de ese head')
 
     # No fusiona: lo dice al inicio y ningún bloque de código fusiona.
@@ -201,6 +203,24 @@ $implementarFixtures = @(
        Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push -u origin tNN-tema-corto`n   gh api repos/OWNER/REPO/merges -f base=main -f head=tNN-tema-corto`n" }
     @{ Nombre = 'un bloque que fusiona con la mutación mergeBranch'; Clave = 'no-fusiona'
        Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push -u origin tNN-tema-corto`n   gh api graphql -f query='mutation { mergeBranch(input: {repositoryId: `"x`", base: `"main`", head: `"tNN`"}) { clientMutationId } }'`n" }
+    @{ Nombre = 'MINOR diferido sin issue'; Clave = 'tope-rondas'
+       Antes = ' y se enlaza el issue que lo sigue'; Despues = '' }
+    @{ Nombre = 'terminado con BLOCKER o MAJOR abiertos'; Clave = 'terminado-completo'
+       Antes = 'no quedan BLOCKER ni MAJOR abiertos. '; Despues = '' }
+    @{ Nombre = 'no marca el PR como listo al retomar'; Clave = 'retoma-head-nuevo'
+       Antes = 'marca el PR como listo (paso 4) y '; Despues = '' }
+    @{ Nombre = 'corrige los hallazgos de la ruta protegida'; Clave = 'retoma-head-nuevo'
+       Antes = 'Los hallazgos sobre la ruta protegida no los corrige: se los devuelve al propietario en el hilo'; Despues = 'Los hallazgos sobre la ruta protegida también los corrige' }
+    @{ Nombre = 'un bloque con gh pr merge'; Clave = 'no-fusiona'
+       Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push -u origin tNN-tema-corto`n   gh pr merge N --squash`n" }
+    @{ Nombre = 'un bloque con mergePullRequest'; Clave = 'no-fusiona'
+       Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push -u origin tNN-tema-corto`n   gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: `"x`"}) { clientMutationId } }'`n" }
+    @{ Nombre = 'un bloque con git merge'; Clave = 'no-fusiona'
+       Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push -u origin tNN-tema-corto`n   git checkout main && git merge tNN-tema-corto`n" }
+    @{ Nombre = 'un bloque con auto_merge'; Clave = 'no-fusiona'
+       Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push -u origin tNN-tema-corto`n   gh api -X PUT repos/OWNER/REPO/pulls/N/auto_merge -f merge_method=squash`n" }
+    @{ Nombre = 'un bloque con enablePullRequestAutoMerge'; Clave = 'no-fusiona'
+       Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push -u origin tNN-tema-corto`n   gh api graphql -f query='mutation { enablePullRequestAutoMerge(input: {pullRequestId: `"x`"}) { clientMutationId } }'`n" }
     @{ Nombre = 'sin «No fusiona»'; Clave = 'no-fusiona'
        Antes = '**No fusiona:** en F3 el merge lo hace el propietario (PLAN-003 §9).'; Despues = 'Después se fusiona.' }
 )

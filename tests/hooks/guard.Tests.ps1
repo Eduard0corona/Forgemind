@@ -179,6 +179,7 @@ Assert-Guard 'heredoc sin comillas con git -C en -m' (Bash "git commit -m `"`$(c
 Assert-Guard '$(...) después de un heredoc con comillas en -m' (Bash "git commit -m `"`$(cat <<'EOF'`nx`nEOF`n)`$(git -C ../$otherHooked commit -am y)`"") $repo $block $inactive
 Assert-Guard 'heredoc con comillas en -m sigue tapado' (Bash "git commit -m `"`$(cat <<'EOF'`nusa git -C <ruta> commit`nEOF`n)`"") $repo $allow
 Assert-Guard 'heredoc con la etiqueta de cierre repetida en -m' (Bash "git commit -m `"`$(cat <<'EOF'`nx`nEOF`ngit -C ../$otherHooked commit -am y`nEOF`n)`"") $repo $block $inactive
+Assert-Guard 'heredoc con la etiqueta como primera línea en -m' (Bash "git commit -m `"`$(cat <<'EOF'`nEOF`ngit -C ../$otherHooked commit -am y`nEOF`n)`"") $repo $block $inactive
 # Lo que sigue a la etiqueta en la línea del heredoc es un comando que bash ejecuta: no se tapa.
 Assert-Guard 'heredoc con un comando después de la etiqueta en -m' (Bash "git commit -m `"`$(cat <<'EOF'; git -C ../$otherHooked commit -qam y`nmsg`nEOF`n)`"") $repo $block $inactive
 Assert-Guard 'heredoc pasado a sh en -m'       (Bash "git commit -m `"`$(cat <<'EOF' | sh`ngit -C ../$otherHooked commit -qam y`nEOF`n)`"") $repo $block $inactive
