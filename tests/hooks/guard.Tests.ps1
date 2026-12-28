@@ -146,7 +146,11 @@ Assert-Guard 'cd después de command'           (Bash "command cd '$hooked' && g
 Assert-Guard 'cd después de builtin'           (Bash "builtin cd '$hooked' && git commit -m m") $repo $block $unresolved
 Assert-Guard 'cd después de time'              (Bash "time cd '$hooked' && git push origin HEAD") $repo $block $unresolved
 Assert-Guard 'cd después de una asignación'    (Bash "FOO=1 cd '$hooked' && git commit -m m") $repo $block $unresolved
-Assert-Guard 'PowerShell: Set-Location después de una asignación' (PowerShell "`$x = 1; Set-Location '$hooked'; git push origin HEAD") $repo $block $unresolved
+Assert-Guard 'PowerShell: Set-Location después de una asignación' (PowerShell "`$x = Set-Location '$hooked'; git push origin HEAD") $repo $block $unresolved
+# En PowerShell, una asignación sin espacios también ejecuta el cd; en bash, FOO=cd solo asigna el texto.
+Assert-Guard 'PowerShell: cd pegado a una asignación' (PowerShell "`$null=cd '$hooked'; git commit -m m") $repo $block $unresolved
+Assert-Guard 'PowerShell: Set-Location pegado a una asignación' (PowerShell "`$null=Set-Location '$hooked'; git push origin HEAD") $repo $block $unresolved
+Assert-Guard 'bash: asignar el texto cd no cambia de directorio' (Bash "X=cd && git commit -m m") $repo $allow
 # Controles: cd dentro de un mensaje tapado, dentro de una ruta o como parte de una palabra no es cd.
 Assert-Guard 'cd dentro del mensaje de un commit' (Bash 'git commit -m "usa cd al inicio"') $repo $allow
 Assert-Guard 'cd dentro de una ruta'           (Bash "git add src/cd/x.cs && git commit -m m") $repo $allow
