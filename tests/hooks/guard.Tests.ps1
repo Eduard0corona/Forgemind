@@ -160,7 +160,10 @@ Assert-Guard 'cd en el mensaje de commit -sam'  (Bash "git commit -sam 'usa cd a
 # La máscara de las opciones combinadas no tapa la cadena que bash ejecuta (bash -cm, bash -em).
 Assert-Guard 'bash -cm no es un mensaje'       (Bash "bash -cm `"cd '$hooked' && git push origin HEAD`"") $repo $block $unresolved
 Assert-Guard 'bash -em no es un mensaje'       (Bash "bash -em `"cd '$hooked' && git push origin HEAD`"") $repo $block $unresolved
-Assert-Guard 'bash -cm con git -C sí se revisa' (Bash "bash -cm `"git -C '$hooked' commit -m x`"") $repo $block
+Assert-Guard 'bash -cm con git -C sí se revisa' (Bash "bash -cm `"git -C '$hooked' commit -m x`"") $repo $block $inactive
+Assert-Guard 'bash -cm con git -C hacia hooks activos' (Bash "bash -cm `"git -C '$repo' commit -m x`"") $hooked $allow
+Assert-Guard 'bash -c -am no es un mensaje'    (Bash "bash -c -am `"cd '$hooked' && git push origin HEAD`"") $repo $block $unresolved
+Assert-Guard 'bash -c -vm con git -C sí se revisa' (Bash "bash -c -vm `"git -C '$hooked' commit -m x`"") $repo $block $inactive
 # La opción combinada se tapa solo como mensaje de git commit, tag, merge o stash; en otro comando se revisa.
 Assert-Guard 'bash -vm no es un mensaje de git' (Bash "bash -vm `"cd '$hooked' && git push origin HEAD`"") $repo $block $unresolved
 Assert-Guard 'otro comando con -am y $(git -C …)' (Bash "foo -am `"`$(git -C '$hooked' commit -m x)`"") $repo $block
