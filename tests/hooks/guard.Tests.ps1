@@ -188,6 +188,12 @@ Assert-Guard 'git commit con dos -m y ; en el primero' (Bash 'git commit -m "a; 
 Assert-Guard 'A=git B=commit bash -c -am no es un mensaje' (Bash "A=git B=commit bash -c -am `"cd '$hooked' && git push origin HEAD`"") $repo $block $unresolved
 Assert-Guard 'A=git bash -c -m no es un mensaje' (Bash "A=git bash -c -m `"cd '$hooked' && git push origin HEAD`"") $repo $block $unresolved
 Assert-Guard 'asignación antes de git commit -m con cd en el mensaje' (Bash 'LANG=C git commit -m "usa cd al inicio"') $repo $allow
+Assert-Guard 'else git commit -m con cd en el mensaje' (Bash 'if git diff --cached --quiet; then true; else git commit -m "usa cd al inicio"; fi') $repo $allow
+Assert-Guard 'sudo git commit -m con cd en el mensaje' (Bash 'sudo git commit -m "usa cd al inicio"') $repo $allow
+Assert-Guard 'PowerShell: git entre comillas con cd en el mensaje' (PowerShell '& "C:\Program Files\Git\cmd\git.exe" commit -m "usa cd al inicio"') $repo $allow
+Assert-Guard 'PowerShell: $x = git commit -m con cd en el mensaje' (PowerShell '$x = git commit -m "usa cd al inicio"') $repo $allow
+Assert-Guard 'un programa entre comillas que no es git no tapa -m' (Bash "`"bash`" -c -m `"cd '$hooked' && git push origin HEAD`"") $repo $block $unresolved
+Assert-Guard 'sudo bash -c -m no es un mensaje' (Bash "sudo bash -c -m `"cd '$hooked' && git push origin HEAD`"") $repo $block $unresolved
 # -m, -b y -t sueltos son mensajes solo de git o gh: con bash -c, la cadena se ejecuta.
 Assert-Guard 'bash -c -m no es un mensaje'     (Bash "bash -c -m `"cd '$hooked' && git push origin HEAD`"") $repo $block $unresolved
 Assert-Guard 'bash -c -t no es un mensaje'     (Bash "bash -c -t `"cd '$hooked' && git push origin HEAD`"") $repo $block $unresolved

@@ -79,12 +79,16 @@ function Hide-MessageText([string] $command) {
         $expands = if ($script:tool -eq 'PowerShell') { '\$\(' } else { '\$\(|`' }
         if ($v.Value[0] -eq [char]34 -and -not $m.Groups['q'].Success -and $v.Value -match $expands) { return $m.Value }
         # Una sustitución ($(…), acento grave, paréntesis) abre otro comando: no hereda el contexto del git anterior.
-        # git o gh tienen que ser el comando del segmento: al inicio, después de las asignaciones de variables
-        # (A=git bash -c -am "…" no es un mensaje de git), y con su ruta si la llevan.
-        $lead = '(?i)^\s*(?:\w+=\S*\s+)*(?:[\w./\\:~-]*[/\\])?'
+        # git o gh tienen que ser el comando del segmento: al inicio, después de asignaciones de variables, de una
+        # palabra reservada o de un prefijo que lanza el comando siguiente (then, else, sudo, time, $x = …), y con su
+        # ruta si la llevan. A=git bash -c -am "…" o sudo bash -c -m "…" no son mensajes de git.
+        $lead = '(?i)^\s*(?:\w+=\S*\s+|\$\w+\s*=\s*|(?:then|do|else|if|while|until|elif|time|command|builtin|sudo|exec|nohup)\s+|[!{&]\s*)*(?:[\w./\\:~-]*[/\\])?'
         # El segmento se mide sin las cadenas entre comillas de antes: un ( o un ; dentro de un mensaje anterior
         # (--title "fix(x): …", -m "a; b") no corta el comando.
-        $segment = (([regex]::Replace($command.Substring(0, $m.Index), $quoted, '""')) -split '[;&|\n`(]')[-1]
+        # Una ruta entre comillas que termina en git o gh ("C:\Program Files\Git\cmd\git.exe") se lee como git; las
+        # demás cadenas se vacían.
+        $prefix = [regex]::Replace($command.Substring(0, $m.Index), '"[^"\n]*[/\\](?i:git|gh)(?:\.exe)?"|''[^''\n]*[/\\](?i:git|gh)(?:\.exe)?''', 'git')
+        $segment = (([regex]::Replace($prefix, $quoted, '""')) -split '[;&|\n`(]')[-1]
         if ($m.Groups['o'].Value -cmatch '^-[asvq]+m$') {
             if ($segment -notmatch ($lead + 'git(?:\.exe)?[''"]?\s[^;&|\n]*\b(?:commit|tag|merge|stash)\b')) { return $m.Value }
         }
