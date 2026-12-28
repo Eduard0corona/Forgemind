@@ -179,7 +179,11 @@ Assert-Guard 'git commit -m con $(git -C … commit)'   (Bash "git commit -m `"`
 Assert-Guard 'git commit -am con comillas simples y $(…) es texto' (Bash "git commit -am 'usa `$(cd x) en el mensaje'") $repo $allow
 Assert-Guard 'git commit -m con acento grave'    (Bash "git commit -m `"``cd '$hooked' && git push origin HEAD```"") $repo $block $unresolved
 Assert-Guard 'PowerShell: git commit -m con $(…)' (PowerShell "git commit -m `"`$(cd '$hooked'; git push origin HEAD)`"") $repo $block $unresolved
-Assert-Guard 'PowerShell: mensaje con acento grave de escape es texto' (PowerShell 'git commit -m "usa `"cd`" aquí"') $repo $allow
+Assert-Guard 'PowerShell: mensaje con acento grave de escape es texto' (PowerShell 'git commit -m "usa `"x`" y luego cd aquí"') $repo $allow
+# Un separador dentro de un mensaje anterior (fix(x): …, a; b) no corta el segmento de la opción siguiente.
+Assert-Guard 'gh pr create con título con paréntesis y cd en el cuerpo' (Bash "gh pr create --title `"fix(guarda): RH ve un cd`" --body `"usa cd al inicio`" && git push origin HEAD") $repo $allow
+Assert-Guard 'git commit con dos -m y paréntesis en el primero' (Bash 'git commit -m "fix(x): a" -m "usa cd al inicio"') $repo $allow
+Assert-Guard 'git commit con dos -m y ; en el primero' (Bash 'git commit -m "a; b" -m "usa cd al inicio"') $repo $allow
 # -m, -b y -t sueltos son mensajes solo de git o gh: con bash -c, la cadena se ejecuta.
 Assert-Guard 'bash -c -m no es un mensaje'     (Bash "bash -c -m `"cd '$hooked' && git push origin HEAD`"") $repo $block $unresolved
 Assert-Guard 'bash -c -t no es un mensaje'     (Bash "bash -c -t `"cd '$hooked' && git push origin HEAD`"") $repo $block $unresolved

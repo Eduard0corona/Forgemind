@@ -79,7 +79,9 @@ function Hide-MessageText([string] $command) {
         $expands = if ($script:tool -eq 'PowerShell') { '\$\(' } else { '\$\(|`' }
         if ($v.Value[0] -eq [char]34 -and -not $m.Groups['q'].Success -and $v.Value -match $expands) { return $m.Value }
         # Una sustitución ($(…), acento grave, paréntesis) abre otro comando: no hereda el contexto del git anterior.
-        $segment = ($command.Substring(0, $m.Index) -split '[;&|\n`(]')[-1]
+        # El segmento se mide sin las cadenas entre comillas de antes: un ( o un ; dentro de un mensaje anterior
+        # (--title "fix(x): …", -m "a; b") no corta el comando.
+        $segment = (([regex]::Replace($command.Substring(0, $m.Index), $quoted, '""')) -split '[;&|\n`(]')[-1]
         if ($m.Groups['o'].Value -cmatch '^-[asvq]+m$') {
             if ($segment -notmatch '(?i)(?<![\w.-])git(?:\.exe)?[''"]?\s[^;&|\n]*\b(?:commit|tag|merge|stash)\b') { return $m.Value }
         }
