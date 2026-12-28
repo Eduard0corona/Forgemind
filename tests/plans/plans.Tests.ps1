@@ -3,7 +3,8 @@
 # - Trazabilidad: cada criterio AC- de la spec tiene al menos una tarea, cada tarea cita criterios que existen
 #   (o es habilitadora), las dependencias existen y no forman ciclos, y cada tarea tiene su issue (/tasking).
 # - Las reglas de contenido viven en Test-PlanText, que recibe el texto del plan y el de la spec. Los planes inválidos
-#   de tests/plans/fixtures/ prueban que cada regla falla en su caso, y solo en él.
+#   de tests/plans/fixtures/ prueban que cada una de las quince reglas falla en su caso, y solo en las reglas que
+#   el caso declara.
 # Uso, desde la raíz del repositorio: pwsh -NoProfile -File tests/plans/plans.Tests.ps1
 # No usa red: los issues se comprueban por su enlace en el plan. Sale con 1 si algún caso falla.
 $ErrorActionPreference = 'Stop'
@@ -169,7 +170,10 @@ foreach ($plan in $plans) {
 }
 
 # Planes inválidos de ejemplo: cada fixture es una copia de valido.md con un solo cambio, y tiene que fallar
-# exactamente en la comprobación de su caso (y en ninguna otra, para que el caso no pase por un error ajeno).
+# exactamente en las reglas de su caso (y en ninguna otra, para que el caso no pase por un error ajeno). Dos casos
+# fallan en dos reglas porque el cambio arrastra a la segunda: sin «Repositorio:» ningún enlace de issue es del
+# repositorio del plan, y una tarea repetida deja la trazabilidad con los criterios de la última fila.
+# Cada regla de Test-PlanText tiene al menos un fixture que la hace fallar; lo comprueba el caso siguiente.
 $fixtures = Join-Path $PSScriptRoot 'fixtures'
 $fixtureSpec = Get-Content -Raw -Encoding utf8 (Join-Path $fixtures 'spec.md')
 $fixtureCases = [ordered]@{
@@ -182,9 +186,21 @@ $fixtureCases = [ordered]@{
     'issue-repetido.md'          = 'issues-unicos'
     'numero-distinto.md'         = 'issues-formato'
     'repositorio-ajeno.md'       = 'issues-formato'
+    'secciones-en-desorden.md'   = 'secciones'
+    'seccion-vacia.md'           = 'secciones-vacias'
+    'sin-repositorio.md'         = 'repositorio,issues-formato'
+    'decision-sin-alternativas.md' = 'decisiones'
+    'riesgo-sin-mitigacion.md'   = 'riesgos'
+    'fila-cinco-celdas.md'       = 'tareas'
+    'tarea-repetida.md'          = 'tareas-unicas,trazabilidad-coherente'
+    'trazabilidad-incoherente.md' = 'trazabilidad-coherente'
 }
 $orphans = @(Get-ChildItem $fixtures -Filter '*.md' -File | Where-Object { $_.Name -ne 'spec.md' -and -not $fixtureCases.Contains($_.Name) } | ForEach-Object Name)
 Assert-True 'Cada fixture de tests/plans/fixtures tiene su caso esperado' ($orphans.Count -eq 0) ($orphans -join ', ')
+$allKeys = @(Test-PlanText -PlanText '' -SpecText '' | ForEach-Object Clave)
+$coveredKeys = @($fixtureCases.Values | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
+$uncoveredKeys = @($allKeys | Where-Object { $_ -notin $coveredKeys })
+Assert-True 'Cada regla de Test-PlanText tiene un fixture que la hace fallar' ($uncoveredKeys.Count -eq 0) ($uncoveredKeys -join ', ')
 foreach ($case in $fixtureCases.GetEnumerator()) {
     $fixtureText = Get-Content -Raw -Encoding utf8 (Join-Path $fixtures $case.Key)
     $failed = @(Test-PlanText -PlanText $fixtureText -SpecText $fixtureSpec | Where-Object { -not $_.Ok } | ForEach-Object Clave)
