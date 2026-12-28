@@ -65,6 +65,9 @@ Invoke-Summary 'Rojo: un área que no corrió (cambio 3)' @($clean, @{ area = 'b
 Invoke-Summary 'Rojo: el resultado de un área no llegó' @($clean) 'a b' 1 'su revisión falló'
 Invoke-Summary 'Verde: un PR sin cambios que revisar' @(@{ area = 'a'; title = 'A'; status = 'empty' }) 'a' 0 'no tiene cambios'
 Invoke-Summary 'Rojo: sin áreas ni resultados (config falló)' @() '' 1 'no hay áreas'
+Invoke-Summary 'Rojo: resultado «reviewed» sin conteos' @(@{ area = 'a'; title = 'A'; status = 'reviewed' }) 'a' 1 'su revisión falló'
+Invoke-Summary 'Rojo: resultado con un conteo de texto' @(($clean.Clone()) | ForEach-Object { $_.blocker = '1'; $_ }) 'a' 1 'su revisión falló'
+Invoke-Summary 'Rojo: resultado con un estado desconocido' @(@{ area = 'a'; title = 'A'; status = 'raro' }) 'a' 1 'su revisión falló'
 
 # La configuración: validación y cobertura del diff, en un repositorio git temporal.
 $configScript = Join-Path $root '.github/scripts/claude-review-config.sh'
@@ -73,12 +76,16 @@ $git = (Get-Command git).Source
 $repoDir = Join-Path ([IO.Path]::GetTempPath()) ('review-cfg-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory $repoDir | Out-Null
 & $git -C $repoDir init -q -b main
-& $git -C $repoDir -c core.hooksPath=/dev/null -c user.name=t -c user.email=t@t commit -q --allow-empty -m base
+New-Item -ItemType Directory (Join-Path $repoDir 'old') | Out-Null
+Set-Content (Join-Path $repoDir 'old/legacy.sh') "echo uno`necho dos`necho tres"
+& $git -C $repoDir add -A
+& $git -C $repoDir -c core.hooksPath=/dev/null -c user.name=t -c user.email=t@t commit -q -m base
 $baseSha = (& $git -C $repoDir rev-parse HEAD).Trim()
 foreach ($f in 'src/a.cs', 'tests/a.cs', 'scripts/deploy.sh') {
     New-Item -ItemType Directory -Force (Split-Path (Join-Path $repoDir $f)) | Out-Null
     Set-Content (Join-Path $repoDir $f) 'x'
 }
+& $git -C $repoDir mv old/legacy.sh src/legacy.sh
 & $git -C $repoDir add -A
 & $git -C $repoDir -c core.hooksPath=/dev/null -c user.name=t -c user.email=t@t commit -q -m head
 
@@ -98,6 +105,7 @@ function Invoke-Config([string] $name, [string] $json, [int] $expected, [string]
 $common = '"project": "P", "rules": "README.md", "hunt": "h", "report": "r", "blocker": "b"'
 Invoke-Config 'Configuración que cubre todo el diff: válida y con salidas' ('{' + $common + ', "areas": [{"area": "code", "title": "Código", "paths": "src tests", "focus": "f"}, {"area": "rest", "title": "Lo demás", "paths": ". :(exclude)src :(exclude)tests", "focus": "f"}]}') 0 'area_ids=code rest'
 Invoke-Config 'Rojo: un archivo del diff fuera de todas las áreas (M1)' ('{' + $common + ', "areas": [{"area": "code", "title": "Código", "paths": "src tests", "focus": "f"}]}') 1 'scripts/deploy.sh'
+Invoke-Config 'Rojo: un renombre esconde el borrado de una ruta sin área' ('{' + $common + ', "areas": [{"area": "code", "title": "Código", "paths": "src tests scripts", "focus": "f"}]}') 1 'old/legacy.sh'
 Invoke-Config 'Rojo: configuración sin áreas' ('{' + $common + ', "areas": []}') 1
 Invoke-Config 'Rojo: ids de área repetidos' ('{' + $common + ', "areas": [{"area": "a", "title": "A", "paths": ".", "focus": "f"}, {"area": "a", "title": "B", "paths": ".", "focus": "f"}]}') 1
 Invoke-Config 'Rojo: falta un campo' ('{"project": "P", "areas": [{"area": "a", "title": "A", "paths": ".", "focus": "f"}]}') 1
@@ -114,6 +122,13 @@ Assert-True 'El diff de cada área parte del SHA de la base del evento' ($wf -ma
 function Get-Step([string] $title) { [regex]::Match($wf, '(?ms)^      - name: ' + [regex]::Escape($title) + '\r?\n(.*?)(?=^      - name: |\z)').Groups[1].Value }
 $noReview = Get-Step 'Sin revisión posible'
 Assert-True 'Forks y Dependabot terminan en rojo (cambio 4)' ($noReview -match "head\.repo\.full_name != github\.repository" -and $noReview -match "github\.actor == 'dependabot\[bot\]'" -and $noReview -match '(?m)^\s+exit 1\s*$')
+$reviewJob = [regex]::Match($wf, '(?ms)^  claude-review:\r?\n(.*?)(?=^    steps:)').Groups[1].Value
+Assert-True 'El job claude-review corre aunque config o las áreas fallen (no se omite)' ($reviewJob -match '(?m)^    if: \$\{\{ !cancelled\(\) \}\}\s*$')
+$save = Get-Step "Save the area's result"
+Assert-True 'Una área sin archivo de ejecución queda «not-run», no «empty»' ($save -match '(?m)^\s+status=not-run\s*$' -and ([regex]::Matches($save, 'status=empty')).Count -eq 1 -and $save -match '"\$EMPTY" = true \]; then\s+status=empty')
+Assert-True 'Solo un resultado con el esquema completo cuenta como «reviewed»' ($save -match '\.blocker, \.major, \.minor' -and $save -match '\.incomplete \| type == "boolean"')
+$publish = Get-Step 'Publish review summary'
+Assert-True 'El resumen se publica también si config falló (no queda el comentario viejo)' ($publish -match '(?m)^        if: >-\s+always\(\) &&')
 $badConfig = Get-Step 'Configuración no disponible'
 Assert-True 'Un job config fallido deja el check en rojo (B1)' ($badConfig -match "needs\.config\.result != 'success'" -and $badConfig -match '(?m)^\s+exit 1\s*$')
 Assert-True 'La matriz de áreas sale de la configuración' ($wf -match 'fromJSON\(needs\.config\.outputs\.areas\)')

@@ -243,7 +243,9 @@ jobs:
           echo "::$stop::"
 
       # Un archivo por área para el job claude-review. La action termina sin correr Claude, y sin archivo de ejecución,
-      # cuando el PR cambia este workflow (debe coincidir con el de main): eso es "not-run", no una falla.
+      # cuando el PR cambia este workflow (debe coincidir con el de main): eso es "not-run", y pone el check en rojo
+      # porque el PR necesita una revisión independiente (PLAN-003 §6, cambio 3). Un resultado que no cumple el esquema
+      # cuenta como "failed".
       - name: Save the area's result
         if: always()
         env:
@@ -258,7 +260,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/claude-review-result"
           if [ "$EMPTY" = true ]; then
             status=empty
-          elif [ -n "$RESULT" ] && jq -e 'type == "object"' <<<"$RESULT" > /dev/null 2>&1; then
+          elif [ -n "$RESULT" ] && jq -e '
+              type == "object"
+              and ([.blocker, .major, .minor] | all(type == "number" and . >= 0 and . == floor))
+              and (.incomplete | type == "boolean") and (.skipped | type == "array") and (.summary | type == "string")' \
+              <<<"$RESULT" > /dev/null 2>&1; then
             status=reviewed
           elif [ "$OUTCOME" = success ] && [ -z "$EXECUTION_FILE" ]; then
             status=not-run
@@ -346,6 +352,13 @@ jobs:
       # .github/scripts/claude-review-summary.sh de la rama base: rojo con BLOCKER, con MAJOR, con la revisión
       # incompleta o con un área en la que Claude no corrió (PLAN-003 §5, condición 2, y §6, cambio 3).
       - name: Publish review summary
+        # También después de «Configuración no disponible»: el resumen dice entonces «Revisión no realizada» y no queda
+        # a la vista el de un commit anterior. En borradores, forks y Dependabot no se publica.
+        if: >-
+          always() &&
+          github.event.pull_request.draft == false &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.actor != 'dependabot[bot]'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

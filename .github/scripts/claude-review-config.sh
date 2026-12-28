@@ -21,12 +21,13 @@ if ! jq -e '
   exit 1
 fi
 
-# Cobertura: cada archivo que cambia el PR tiene que caer en al menos un área.
+# Cobertura: cada archivo que cambia el PR tiene que caer en al menos un área. Sin detección de renombres, el origen
+# de un archivo movido aparece como borrado y también tiene que estar cubierto.
 base=$(git merge-base "$BASE_SHA" HEAD)
-changed=$(git diff --name-only "$base" HEAD | sort -u)
+changed=$(git diff --no-renames --name-only "$base" HEAD | sort -u)
 covered=$(jq -r '.areas[].paths' "$CONFIG_FILE" | while IFS= read -r paths; do
   read -ra spec <<<"$paths"
-  git diff --name-only "$base" HEAD -- "${spec[@]}"
+  git diff --no-renames --name-only "$base" HEAD -- "${spec[@]}"
 done | sort -u)
 uncovered=$(comm -23 <(printf '%s\n' "$changed" | sed '/^$/d') <(printf '%s\n' "$covered" | sed '/^$/d'))
 if [ -n "$uncovered" ]; then

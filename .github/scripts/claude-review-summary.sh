@@ -36,10 +36,17 @@ RESULT=$(for area in "${areas[@]}"; do
   fi
 done | jq -s '.')
 
-# Lo que quede en skipped hace incompleta el área, diga lo que diga la bandera. Un área fallida hace incompleta toda
-# la revisión.
+# Un resultado «reviewed» que no cumple el esquema, o un estado que no se conoce, cuenta como área fallida: el
+# veredicto falla cerrado. Lo que quede en skipped hace incompleta el área, diga lo que diga la bandera. Un área
+# fallida hace incompleta toda la revisión.
 RESULT=$(jq '
-  map(if .status == "reviewed" then
+  def count: type == "number" and . >= 0 and . == floor;
+  def valid: (.blocker | count) and (.major | count) and (.minor | count)
+    and (.incomplete | type == "boolean") and (.skipped | type == "array") and (.summary | type == "string");
+  map(if (.status == "reviewed" and (valid | not))
+         or ([.status] | inside(["reviewed", "empty", "not-run", "failed"]) | not)
+      then {area, title: (.title // .area), status: "failed"} else . end)
+  | map(if .status == "reviewed" then
         .incomplete = ((.skipped // [] | length) > 0 or .incomplete)
       else . end)
   | {
