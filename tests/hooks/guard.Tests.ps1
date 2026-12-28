@@ -349,6 +349,17 @@ $commonParent = Split-Path $otherFactory -Parent
 Assert-Guard 'R4 otro clon: cd .. y cd al clon'          (Bash "cd .. && cd $otherLeaf && echo x > .github/workflows/x.yml") $forge $block
 Assert-Guard 'R4 otro clon: cd al padre y cp relativo'   (Bash "cd `"$commonParent`" && cp /tmp/ci.yml $otherLeaf/.github/workflows/ci.yml") $forge $block
 Assert-Guard 'R4 clon sin marcador: cd .. y cd al clon'  (Bash "cd .. && cd $plainLeafEarly && echo x > .github/workflows/x.yml") $forge $allow
+# Un cd sin argumento va al home, y env -C o env --chdir cambian el directorio del comando que lanzan. El home de
+# la guarda se apunta a la carpeta de los clones de prueba (HOME en Linux, USERPROFILE en Windows).
+$savedHome = $env:HOME; $savedProfile = $env:USERPROFILE
+$env:HOME = $commonParent; $env:USERPROFILE = $commonParent
+Assert-Guard 'R4 otro clon: cd sin argumento y cp relativo' (Bash "cd && cp /tmp/ci.yml $otherLeaf/.github/workflows/ci.yml") $forge $block
+Assert-Guard 'R4 otro clon: cd; sin argumento y redirección' (Bash "cd; echo x > $otherLeaf/.github/workflows/x.yml") $forge $block
+Assert-Guard 'R4 clon sin marcador: cd sin argumento y cp relativo' (Bash "cd && cp /tmp/ci.yml $plainLeafEarly/.github/workflows/ci.yml") $forge $allow
+$env:HOME = $savedHome; $env:USERPROFILE = $savedProfile
+Assert-Guard 'R4 otro clon: env -C y rm de un workflow' (Bash "env -C ../$otherLeaf rm .github/workflows/ci.yml") $forge $block
+Assert-Guard 'R4 otro clon: env --chdir= y un workflow' (Bash "env --chdir=../$otherLeaf sh -c 'echo x > .github/workflows/x.yml'") $forge $block
+Assert-Guard 'R4 clon sin marcador: env -C y rm de un workflow' (Bash "env -C ../$plainLeafEarly rm .github/workflows/ci.yml") $forge $allow
 # Una ruta entre comillas con espacios es un solo token (C:\Users\Ana Ruiz\…, /home/u/mis repos/…).
 $spaced = Join-Path ([IO.Path]::GetTempPath()) ("guard spaced " + [guid]::NewGuid().ToString('N'))
 $spacedFactory = Join-Path $spaced 'mis repos/clon'

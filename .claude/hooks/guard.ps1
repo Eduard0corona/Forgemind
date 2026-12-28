@@ -233,6 +233,10 @@ function Get-CommandTargetDirs([string] $command, [string] $dir) {
     }
     # Los cmdlets y alias de PowerShell no distinguen mayúsculas.
     foreach ($m in [regex]::Matches($command, '(?i)(?<![\w.-])(?:cd|chdir|pushd|sl|Set-Location|Push-Location)\s+(?:(?:-[A-Za-z@]+|--)\s+)*' + $token)) { $cdPaths.Add(@($m.Index, $m.Groups[1].Value)) }
+    # Un cd, chdir o pushd sin argumento va al home (cd && …, cd; …).
+    foreach ($m in [regex]::Matches($command, '(?i)(?<![\w.-])(?:cd|chdir|pushd)(?=\s*(?:$|[;&|\n)]))')) { $cdPaths.Add(@($m.Index, '~')) }
+    # env -C <ruta> y env --chdir <ruta> cambian el directorio del comando que lanzan.
+    foreach ($m in [regex]::Matches($command, '\benv\b[^;&|\n]*?\s(?:-C\s*|--chdir(?:\s+|=))' + $token)) { $cdPaths.Add(@($m.Index, $m.Groups[1].Value)) }
     # Una ruta pegada a una opción: dd of=<ruta>, --output=<ruta>.
     foreach ($m in [regex]::Matches($command, '(?:^|\s)(?:--?[\w-]+|[A-Za-z]\w*)=(?<p>[^\s;&|<>()''"]+)')) { $paths.Add($m.Groups['p'].Value) }
     foreach ($m in [regex]::Matches($command, '(?<![\w.~/\\:-])(?:/|~/|[A-Za-z]:[\\/])[^\s;&|<>()''"]*')) { $paths.Add($m.Value) }
