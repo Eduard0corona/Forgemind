@@ -362,6 +362,8 @@ $env:HOME = $savedHome; $env:USERPROFILE = $savedProfile
 Assert-Guard 'R4 otro clon: env -C y rm de un workflow' (Bash "cd .. && env -C $otherLeaf rm .github/workflows/ci.yml") $forge $block
 Assert-Guard 'R4 otro clon: env --chdir= y un workflow' (Bash "cd .. && env --chdir=$otherLeaf sh -c 'echo x > .github/workflows/x.yml'") $forge $block
 Assert-Guard 'R4 clon sin marcador: env -C y rm de un workflow' (Bash "cd .. && env -C $plainLeafEarly rm .github/workflows/ci.yml") $forge $allow
+Assert-Guard 'R4 otro clon: env --chdir separado y rm de un workflow' (Bash "cd .. && env --chdir $otherLeaf rm .github/workflows/ci.yml") $forge $block
+Assert-Guard 'R4 clon sin marcador: env --chdir separado y rm de un workflow' (Bash "cd .. && env --chdir $plainLeafEarly rm .github/workflows/ci.yml") $forge $allow
 # Una ruta entre comillas con espacios es un solo token (C:\Users\Ana Ruiz\…, /home/u/mis repos/…).
 $spaced = Join-Path ([IO.Path]::GetTempPath()) ("guard spaced " + [guid]::NewGuid().ToString('N'))
 $spacedFactory = Join-Path $spaced 'mis repos/clon'
@@ -426,6 +428,16 @@ Assert-Guard 'R4 then unlink'                  (Bash 'if [ -f .claude/settings.j
 Assert-Guard 'R4 do shred'                     (Bash 'for f in .claude/hooks/*; do shred -u "$f"; done') $factory $block
 Assert-Guard 'R4 else rmdir'                   (Bash 'if false; then true; else rmdir .claude/skills/x; fi') $factory $block
 Assert-Guard 'R4 unlink entre acentos graves'  (Bash 'echo `unlink .claude/settings.json`') $factory $block
+# Un comodín que se expande a una ruta protegida también la nombra.
+Assert-Guard 'R4 rm -rf .github/*'             (Bash 'rm -rf .github/*') $factory $block
+Assert-Guard 'R4 Remove-Item .github\*'        (PowerShell 'Remove-Item .github\* -Recurse -Force') $factory $block
+Assert-Guard 'R4 rm .github/workflow*'         (Bash 'rm .github/workflow*') $factory $block
+Assert-Guard 'R4 rm .github/{workflows,x}'     (Bash 'rm -rf .github/{workflows,x}') $factory $block
+Assert-Guard 'R4 rm -rf .claude*'              (Bash 'rm -rf .claude*') $factory $block
+Assert-Guard 'R4 rm CLAUDE.*'                  (Bash 'rm CLAUDE.*') $factory $block
+Assert-Guard 'R4 ls .github/* no escribe'      (Bash 'ls .github/*') $factory $allow
+Assert-Guard 'R4 otro clon: rm -rf .github/* relativo' (Bash "rm -rf ../$otherLeaf/.github/*") $forge $block
+Assert-Guard 'R4 clon sin marcador: rm -rf .github/* relativo' (Bash "rm -rf ../$plainLeafEarly/.github/*") $forge $allow
 # sed -i dentro de un grupo de opciones o como --in-place, y los métodos de escritura de [IO.File].
 Assert-Guard 'R4 sed -Ei en un workflow'        (Bash "sed -Ei 's/ubuntu-latest/self-hosted/' .github/workflows/ci.yml") $factory $block
 Assert-Guard 'R4 sed -ri en CLAUDE.md'          (Bash "sed -ri 's/a/b/' CLAUDE.md") $factory $block
