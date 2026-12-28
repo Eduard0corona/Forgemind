@@ -415,6 +415,15 @@ Assert-Guard 'R4 robocopy a los workflows'     (PowerShell 'robocopy C:\tmp .git
 Assert-Guard 'R4 patch de CLAUDE.md'           (Bash 'patch CLAUDE.md /tmp/x.diff') $factory $block
 Assert-Guard 'R4 otro clon: copy a un workflow' (PowerShell "copy /tmp/ci.yml ../$otherLeaf/.github/workflows/ci.yml") $forge $block
 Assert-Guard 'R4 clon sin marcador: copy a un workflow' (PowerShell "copy /tmp/ci.yml ../$plainLeafEarly/.github/workflows/ci.yml") $forge $allow
+# sed -i dentro de un grupo de opciones o como --in-place, y los métodos de escritura de [IO.File].
+Assert-Guard 'R4 sed -Ei en un workflow'        (Bash "sed -Ei 's/ubuntu-latest/self-hosted/' .github/workflows/ci.yml") $factory $block
+Assert-Guard 'R4 sed -ri en CLAUDE.md'          (Bash "sed -ri 's/a/b/' CLAUDE.md") $factory $block
+Assert-Guard 'R4 sed --in-place en .claude'     (Bash "sed --in-place 's/a/b/' .claude/settings.json") $factory $block
+Assert-Guard 'R4 sed -E sin -i no escribe'      (Bash "sed -E 's/a/b/' .github/workflows/ci.yml") $factory $allow
+Assert-Guard 'R4 [IO.File]::WriteAllText en .claude' (PowerShell "[IO.File]::WriteAllText('.claude/settings.json', '{}')") $factory $block
+Assert-Guard 'R4 [System.IO.File]::Delete de un workflow' (PowerShell "[System.IO.File]::Delete('.github/workflows/ci.yml')") $factory $block
+Assert-Guard 'R4 [IO.File]::AppendAllText a CLAUDE.md' (PowerShell "[IO.File]::AppendAllText('CLAUDE.md', 'x')") $factory $block
+Assert-Guard 'R4 [IO.File]::ReadAllText no escribe' (PowerShell "[IO.File]::ReadAllText('.claude/settings.json')") $factory $allow
 # Un texto con dos barras al inicio cuenta como ruta de red solo con forma de //servidor/recurso.
 Assert-Guard 'R4 sin marcador: grep con \d+ hacia un archivo' (Bash 'grep -P "\\d+" CLAUDE.md > /tmp/out') $forge $allow
 Assert-Guard 'R4 sin marcador: comentario // en CLAUDE.md' (Bash "echo '// nota' >> CLAUDE.md") $forge $allow
