@@ -74,6 +74,10 @@ function Hide-MessageText([string] $command) {
         param($m)
         $v = $m.Groups['v']
         if (-not $v.Success) { return $m.Value }
+        # Entre comillas dobles, bash expande $(...) y el acento grave, y PowerShell expande $(...): eso se ejecuta y
+        # se revisa. Solo se tapa el heredoc de cat con la etiqueta entre comillas, cuyo cuerpo es texto.
+        $expands = if ($script:tool -eq 'PowerShell') { '\$\(' } else { '\$\(|`' }
+        if ($v.Value[0] -eq [char]34 -and -not $m.Groups['q'].Success -and $v.Value -match $expands) { return $m.Value }
         if ($m.Groups['o'].Value -cmatch '^-[asvq]+m$') {
             # Una sustitución ($(…), acento grave, paréntesis) abre otro comando: no hereda el contexto del git anterior.
             $segment = ($command.Substring(0, $m.Index) -split '[;&|\n`(]')[-1]
