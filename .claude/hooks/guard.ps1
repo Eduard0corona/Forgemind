@@ -173,10 +173,18 @@ $ProtectedPathPattern = '(^|/)\.github/workflows/|(^|/)\.claude/|(^|/)\.githooks
 $ProtectedInCommandPattern = '\.github(?:[\\/]+\.(?=[\\/]))*[\\/]+workflows|\.github(?:[\\/]+\.(?=[\\/]))*[\\/]*([\s''";&|),}]|$)|\.github(?:[\\/]+\.(?=[\\/]))*[\\/]+[^\s''";&|]*[*?\[{]|\.github[*?\[{]|\.claude([\\/]|[\s''";&|),}*?\[{]|$)|\.githooks|CLAUDE\.(md|[*?\[{])|\.mcp\.json|CODEOWNERS'
 # Un comodín después de un prefijo de dos o más caracteres de un nombre protegido (.githoo*, .git*, CLAUDE*,
 # CLAUDE?md, .mcp*, CODEOWN*) se puede expandir a él.
-$ProtectedGlobPrefixes = foreach ($name in '.github', '.githooks', '.claude', 'CLAUDE.md', '.mcp.json', 'CODEOWNERS') {
+$ProtectedGlobPrefixes = foreach ($name in '.github', '.githooks', '.claude', '.mcp.json') {
     for ($i = 2; $i -le $name.Length; $i++) { [regex]::Escape($name.Substring(0, $i)) }
 }
 $ProtectedInCommandPattern += '|(?<![\w.-])(?:' + (($ProtectedGlobPrefixes | Sort-Object -Unique) -join '|') + ')[*?\[{]'
+# CLAUDE.md y CODEOWNERS se escriben en mayúsculas: sus prefijos distinguen mayúsculas en cualquier posición (code[0-9]+
+# de una regex no cuenta). En minúsculas (en Windows, claude* se expande a CLAUDE.md) cuentan solo como argumento
+# entero y sin comillas.
+$UpperGlobPrefixes = @(foreach ($name in 'CLAUDE.md', 'CODEOWNERS') {
+    for ($i = 2; $i -le $name.Length; $i++) { [regex]::Escape($name.Substring(0, $i)) }
+}) | Sort-Object -Unique
+$ProtectedInCommandPattern += '|(?<![\w.-])(?-i:' + ($UpperGlobPrefixes -join '|') + ')[*?\[{]'
+$ProtectedInCommandPattern += '|(?<=^|[\s;&|])(?:' + ($UpperGlobPrefixes -join '|') + ')[*?\[{][^\s;&|)''"]*(?=$|[\s;&|)])'
 # Con un solo carácter (.* o C*), solo como argumento entero: dentro de una regex o de un filtro de jq (s/a.*b/,
 # '.[0]') no es una ruta.
 $ProtectedInCommandPattern += '|(?<=^|[\s;&|(''"])(?:\.|C)[*?](?=$|[\s;&|)''"])'
@@ -285,6 +293,8 @@ function Get-CommandTargetDirs([string] $command, [string] $dir) {
         # \\?\C:\… y \\.\C:\… de Windows son rutas locales con prefijo; otro texto con dos barras al inicio no es
         # una ruta, y no se resuelve (en Windows sería una consulta de red).
         $p = $p.Trim().Trim([char]39, [char]34) -replace '^\\\\[?.]\\', ''
+        # Tres o más barras al inicio (///home/…): en Linux equivalen a /. No se resuelve, y cuenta como de la fábrica.
+        if ($p -match '^[\\/]{3}') { if (-not $dirs.Contains('unc:')) { $dirs.Add('unc:') }; return }
         if ($p -match '^[\\/]{2}') { return }
         foreach ($b in @($bases)) {
             $d = Get-ExistingDir (Resolve-TargetPath $p $b)

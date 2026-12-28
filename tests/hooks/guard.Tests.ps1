@@ -328,6 +328,8 @@ Assert-Guard 'R4 otro clon: cd sin comillas y sed -i'         (Bash "cd $otherFa
 Assert-Guard 'R4 otro clon: git -C rm de un workflow'         (Bash "git -C `"$otherFactory`" rm .github/workflows/ci.yml") $forge $block
 Assert-Guard 'R4 otro clon: git -C checkout de .claude/'      (Bash "git -C '$otherFactory' checkout -- .claude/settings.json") $forge $block
 Assert-Guard 'R4 otro clon: redirección a una ruta absoluta'  (Bash "echo x > `"$wf`"") $forge $block
+# Tres o más barras al inicio: en Linux equivalen a /, y no se resuelven (cuentan como de la fábrica, igual que UNC).
+Assert-Guard 'R4 otro clon: ruta con tres barras al inicio' (Bash "echo x > ///$($otherFactory.TrimStart('/'))/.github/workflows/ci.yml") $forge $block
 # Dos saltos con la misma forma (pushd .. && pushd <clon>, git -C .. -C <clon>), desde ForgeMind: así decide el
 # análisis de cada forma de cd, de env -C y de git -C. Sin esa forma no hay ninguna base, y el nombre suelto, resuelto
 # desde la sesión, no es un clon.
@@ -484,6 +486,11 @@ Assert-Guard 'R4 mv C* como argumento'         (Bash 'mv C* /tmp/') $factory $bl
 Assert-Guard 'R4 sed -i con .* en la regex'    (Bash "sed -i 's/^version = .*/version = `"1.2.0`"/' pyproject.toml") $factory $allow
 Assert-Guard 'R4 jq con .[ y una redirección' (Bash "gh api repos/OWNER/REPO/pulls --jq '.[0].number' > /tmp/n") $factory $allow
 Assert-Guard 'R4 python3 -c con .* en una regex' (Bash "python3 -c `"import re; print(re.sub(r'.*x', '', s))`"") $factory $allow
+# Los prefijos de CLAUDE.md y CODEOWNERS distinguen mayúsculas; en minúsculas, solo como argumento entero sin comillas.
+Assert-Guard 'R4 grep con code[0-9]+ y una redirección' (Bash 'grep -E "code[0-9]+" src/app.ts > /tmp/m.txt') $factory $allow
+Assert-Guard 'R4 python3 -c con code[0]'       (Bash 'python3 -c "print(code[0])"') $factory $allow
+Assert-Guard 'R4 node -e con code?.y'          (Bash 'node -e "const x = code?.y"') $factory $allow
+Assert-Guard 'R4 rm claude* como argumento'    (PowerShell 'Remove-Item claude*') $factory $block
 Assert-Guard 'R4 curl a la API de github.com con query' (Bash 'curl -s "https://api.github.com/repos/o/r/actions/runs?status=failure" > /tmp/runs.json') $factory $allow
 Assert-Guard 'R4 curl a raw.githubusercontent.com con query' (Bash 'curl -sL "https://raw.githubusercontent.com/o/r/main/x.sh?v=1" > /tmp/x.sh') $factory $allow
 Assert-Guard 'R4 otro clon: rm -rf .github/* relativo' (Bash "rm -rf ../$otherLeaf/.github/*") $forge $block
