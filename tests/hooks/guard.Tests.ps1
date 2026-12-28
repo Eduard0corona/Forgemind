@@ -353,6 +353,24 @@ Assert-Guard 'R4 sesión de la fábrica: workflow de un clon sin marcador' (Writ
 $fakeHome = Join-Path ([IO.Path]::GetTempPath()) ("guard-home-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory (Join-Path $fakeHome '.claude') | Out-Null
 Assert-Guard 'R4 sesión de la fábrica: .claude/settings.json fuera de un repositorio' (WriteFile (Join-Path $fakeHome '.claude/settings.json')) $factory $block
+# Si la carpeta protegida, o una de sus subcarpetas, es la raíz de un repositorio (~/.claude versionado, o un
+# marketplace de plugins clonado bajo ~/.claude/plugins/), la ruta relativa a esa raíz pierde el prefijo protegido.
+$gitHome = Join-Path ([IO.Path]::GetTempPath()) ("guard-githome-" + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory (Join-Path $gitHome '.claude/plugins/marketplaces/m') | Out-Null
+git -C (Join-Path $gitHome '.claude') init -q
+git -C (Join-Path $gitHome '.claude/plugins/marketplaces/m') init -q
+Assert-Guard 'R4 sesión de la fábrica: .claude/ que es la raíz de un repositorio' (WriteFile (Join-Path $gitHome '.claude/settings.json')) $factory $block
+Assert-Guard 'R4 sesión de la fábrica: un repositorio clonado bajo .claude/' (WriteFile (Join-Path $gitHome '.claude/plugins/marketplaces/m/hooks/hooks.json')) $factory $block
+Assert-Guard 'R4 sesión de la fábrica: código de otro repositorio sin ruta protegida' (WriteFile (Join-Path $otherPlain 'src/App.cs')) $factory $allow
+Assert-Guard 'R4 sesión en ForgeMind: .claude/ que es la raíz de un repositorio' (WriteFile (Join-Path $gitHome '.claude/settings.json')) $forge $allow
+# Un worktree de la fábrica en .claude/worktrees/ (donde los crea Claude Code), con la sesión adentro, edita su código
+# y sigue sin poder editar sus propias rutas protegidas.
+git -C $factory add .claude/fabrica.json
+git -C $factory commit -q -m marcador
+$wt = Join-Path $factory '.claude/worktrees/w'
+git -C $factory worktree add -q $wt -b wt-guard
+Assert-Guard 'R4 worktree de la fábrica en .claude/worktrees/: editar código' (WriteFile (Join-Path $wt 'src/App.cs')) $wt $allow
+Assert-Guard 'R4 worktree de la fábrica en .claude/worktrees/: editar un workflow' (WriteFile (Join-Path $wt '.github/workflows/ci.yml')) $wt $block
 Assert-Guard 'R4 sesión de la fábrica: código fuera de un repositorio' (WriteFile (Join-Path $fakeHome 'notas.md')) $factory $allow
 Assert-Guard 'R4 sesión en ForgeMind: .claude/settings.json fuera de un repositorio' (WriteFile (Join-Path $fakeHome '.claude/settings.json')) $forge $allow
 # Las URL no son rutas: la guarda no las resuelve ni toca la red. Una ruta UNC cuenta como de la fábrica, sin consultarla.

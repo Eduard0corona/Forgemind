@@ -285,7 +285,14 @@ try {
             # Fuera de un repositorio, Get-RepoRoot devuelve la misma carpeta; ahí se revisa la ruta completa.
             $root = (& git -C $targetDir rev-parse --show-toplevel 2>$null)
             $rel = if ($LASTEXITCODE -eq 0 -and $root) { Get-RelativePath $target $root } else { $target -replace '\\', '/' }
-            if (((Test-FactoryProject $targetDir) -or (Test-FactoryProject $dir)) -and $rel -match $ProtectedPathPattern) {
+            # Con la sesión en la fábrica también se revisa la ruta relativa a la raíz de la sesión, como antes de medirla
+            # contra el repositorio del archivo: si esa raíz queda dentro de una ruta protegida (~/.claude versionado, un
+            # clon bajo ~/.claude/plugins/), la relativa al archivo pierde el prefijo, y la de la sesión lo conserva
+            # (fuera de la sesión queda la ruta completa). Un worktree en .claude/worktrees/ con la sesión adentro sigue
+            # editándose, porque la raíz de la sesión es el worktree.
+            $sessionRel = Get-RelativePath $target (Get-RepoRoot $dir)
+            if (((Test-FactoryProject $dir) -and ($rel -match $ProtectedPathPattern -or $sessionRel -match $ProtectedPathPattern)) -or
+                ((Test-FactoryProject $targetDir) -and $rel -match $ProtectedPathPattern)) {
                 $reason = "edición de una ruta protegida: $path"
             }
         }
