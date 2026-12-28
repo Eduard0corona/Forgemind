@@ -15,6 +15,13 @@ set -euo pipefail
 
 marker='<!-- claude-code-review -->'
 read -ra areas <<<"${REVIEW_AREAS:-}"
+# Sin áreas configuradas (el job config falló o no corrió) no hubo revisión: nunca cuenta como «sin cambios».
+if [ "${#areas[@]}" -eq 0 ]; then
+  printf '%s\n%s\n\n%s\n' "$marker" "**Revisión no realizada**: no hay áreas de revisión (el job \`config\` falló o no corrió)." \
+    "Commit evaluado: \`${HEAD_SHA:-}\`" > "$BODY_FILE"
+  echo "::error::No hay áreas de revisión: el job config falló o no corrió, así que el PR no se revisó"
+  exit 1
+fi
 # Un resultado de un área que no está en la configuración se publica igual; la lista es lo que detecta uno faltante.
 for file in "$RESULTS_DIR"/*.json; do
   [ -e "$file" ] || continue

@@ -3,7 +3,9 @@
 # - El veredicto (.github/scripts/claude-review-summary.sh) pone el check en rojo con BLOCKER, con MAJOR, con la
 #   revisión incompleta, con un área que no corrió o con un resultado que falta; y en verde solo con una revisión
 #   completa sin BLOCKER ni MAJOR.
-# - El workflow lee la configuración y el script desde la rama base, no desde la cabeza del PR.
+# - La configuración se valida y sus áreas tienen que cubrir todo el diff (.github/scripts/claude-review-config.sh).
+# - El workflow lee la configuración y los scripts desde el SHA de la base del evento, no desde la cabeza del PR, y
+#   un job config fallido deja el check en rojo.
 # Uso, desde la raíz del repositorio: pwsh -NoProfile -File tests/review/review.Tests.ps1
 # Requiere bash y jq. Sale con 1 si algún caso falla.
 $ErrorActionPreference = 'Stop'
@@ -62,14 +64,60 @@ Invoke-Summary 'Rojo: archivos sin revisar aunque incomplete diga false' @(($cle
 Invoke-Summary 'Rojo: un área que no corrió (cambio 3)' @($clean, @{ area = 'b'; title = 'B'; status = 'not-run' }) 'a b' 1 'Claude no corrió en'
 Invoke-Summary 'Rojo: el resultado de un área no llegó' @($clean) 'a b' 1 'su revisión falló'
 Invoke-Summary 'Verde: un PR sin cambios que revisar' @(@{ area = 'a'; title = 'A'; status = 'empty' }) 'a' 0 'no tiene cambios'
+Invoke-Summary 'Rojo: sin áreas ni resultados (config falló)' @() '' 1 'no hay áreas'
+
+# La configuración: validación y cobertura del diff, en un repositorio git temporal.
+$configScript = Join-Path $root '.github/scripts/claude-review-config.sh'
+Assert-True 'El script de la configuración existe' (Test-Path $configScript)
+$git = (Get-Command git).Source
+$repoDir = Join-Path ([IO.Path]::GetTempPath()) ('review-cfg-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory $repoDir | Out-Null
+& $git -C $repoDir init -q -b main
+& $git -C $repoDir -c core.hooksPath=/dev/null -c user.name=t -c user.email=t@t commit -q --allow-empty -m base
+$baseSha = (& $git -C $repoDir rev-parse HEAD).Trim()
+foreach ($f in 'src/a.cs', 'tests/a.cs', 'scripts/deploy.sh') {
+    New-Item -ItemType Directory -Force (Split-Path (Join-Path $repoDir $f)) | Out-Null
+    Set-Content (Join-Path $repoDir $f) 'x'
+}
+& $git -C $repoDir add -A
+& $git -C $repoDir -c core.hooksPath=/dev/null -c user.name=t -c user.email=t@t commit -q -m head
+
+function Invoke-Config([string] $name, [string] $json, [int] $expected, [string] $mustSay = '') {
+    $cfgFile = Join-Path $repoDir '..' ('cfg-' + [guid]::NewGuid().ToString('N') + '.json')
+    $outFile = "$cfgFile.out"
+    Set-Content -Encoding utf8 $cfgFile $json
+    $env:CONFIG_FILE = $cfgFile; $env:BASE_SHA = $baseSha; $env:OUTPUT_FILE = $outFile
+    Push-Location $repoDir
+    try { $out = if (Test-Path $configScript) { (& bash $configScript 2>&1) -join "`n" } else { 'sin script' }; $code = if (Test-Path $configScript) { $LASTEXITCODE } else { -1 } }
+    finally { Pop-Location }
+    $written = if (Test-Path $outFile) { Get-Content -Raw $outFile } else { '' }
+    Remove-Item -Force $cfgFile, $outFile -ErrorAction SilentlyContinue
+    Assert-True $name ($code -eq $expected -and ($mustSay -eq '' -or ($out + $written) -match [regex]::Escape($mustSay))) "código $code; $out"
+}
+
+$common = '"project": "P", "rules": "README.md", "hunt": "h", "report": "r", "blocker": "b"'
+Invoke-Config 'Configuración que cubre todo el diff: válida y con salidas' ('{' + $common + ', "areas": [{"area": "code", "title": "Código", "paths": "src tests", "focus": "f"}, {"area": "rest", "title": "Lo demás", "paths": ". :(exclude)src :(exclude)tests", "focus": "f"}]}') 0 'area_ids=code rest'
+Invoke-Config 'Rojo: un archivo del diff fuera de todas las áreas (M1)' ('{' + $common + ', "areas": [{"area": "code", "title": "Código", "paths": "src tests", "focus": "f"}]}') 1 'scripts/deploy.sh'
+Invoke-Config 'Rojo: configuración sin áreas' ('{' + $common + ', "areas": []}') 1
+Invoke-Config 'Rojo: ids de área repetidos' ('{' + $common + ', "areas": [{"area": "a", "title": "A", "paths": ".", "focus": "f"}, {"area": "a", "title": "B", "paths": ".", "focus": "f"}]}') 1
+Invoke-Config 'Rojo: falta un campo' ('{"project": "P", "areas": [{"area": "a", "title": "A", "paths": ".", "focus": "f"}]}') 1
+Invoke-Config 'Rojo: no es JSON' 'esto no es json' 1
+Remove-Item -Recurse -Force $repoDir
 
 # El workflow
 $wf = Get-Content -Raw -Encoding utf8 (Join-Path $root '.github/workflows/claude-code-review.yml')
-Assert-True 'El workflow lee la configuración desde la rama base' ($wf -match 'git show "origin/\$BASE_REF:\.github/claude-review\.json"')
-Assert-True 'El workflow lee el script del veredicto desde la rama base' ($wf -match 'git show "origin/\$BASE_REF:\.github/scripts/claude-review-summary\.sh"')
+Assert-True 'El workflow lee la configuración desde el SHA de la base' ($wf -match 'git show "\$BASE_SHA:\.github/claude-review\.json"')
+Assert-True 'El workflow lee el script de la configuración desde el SHA de la base' ($wf -match 'git show "\$BASE_SHA:\.github/scripts/claude-review-config\.sh"')
+Assert-True 'El workflow lee el script del veredicto desde el SHA de la base' ($wf -match 'git show "\$BASE_SHA:\.github/scripts/claude-review-summary\.sh"')
+Assert-True 'El diff de cada área parte del SHA de la base del evento' ($wf -match 'git merge-base "\$BASE_SHA" HEAD' -and $wf -notmatch 'origin/\$BASE_REF')
+# Pasos en rojo: cada uno con su condición y terminando en exit 1 (no solo su nombre).
+function Get-Step([string] $title) { [regex]::Match($wf, '(?ms)^      - name: ' + [regex]::Escape($title) + '\r?\n(.*?)(?=^      - name: |\z)').Groups[1].Value }
+$noReview = Get-Step 'Sin revisión posible'
+Assert-True 'Forks y Dependabot terminan en rojo (cambio 4)' ($noReview -match "head\.repo\.full_name != github\.repository" -and $noReview -match "github\.actor == 'dependabot\[bot\]'" -and $noReview -match '(?m)^\s+exit 1\s*$')
+$badConfig = Get-Step 'Configuración no disponible'
+Assert-True 'Un job config fallido deja el check en rojo (B1)' ($badConfig -match "needs\.config\.result != 'success'" -and $badConfig -match '(?m)^\s+exit 1\s*$')
 Assert-True 'La matriz de áreas sale de la configuración' ($wf -match 'fromJSON\(needs\.config\.outputs\.areas\)')
 Assert-True 'El prompt no tiene texto propio de ForgeMind' ($wf -notmatch 'SPEC-001|PLAN-001|ForgeMind is a')
-Assert-True 'Dependabot y forks terminan en rojo, no omitidos (cambio 4)' ($wf -match 'Sin revisión posible')
 
 Write-Host ""
 Write-Host "$($count - $failures) de $count casos correctos"

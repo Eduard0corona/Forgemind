@@ -7,8 +7,10 @@ name: Claude Code Review
 # vuelve obligatorio en main, el check omitido de un run en borrador podría dejar fusionar un PR recién marcado como
 # listo mientras la revisión aún corre. Un check rojo viejo, en cambio, bloquea hasta que lo reemplaza el nuevo.
 # Dependabot y los forks no reciben secretos: su check termina en ROJO («sin revisión posible»), no omitido, para
-# que no cuenten como revisados (PLAN-003 §6, cambio 4). Las áreas, las reglas y la escala del proyecto salen de
-# .github/claude-review.json, leído desde la rama base (§6, cambio 2).
+# que no cuenten como revisados (PLAN-003 §6, cambio 4). Las áreas, la lista de documentos de reglas y la escala del
+# proyecto salen de .github/claude-review.json, leído desde el SHA de la base del evento (§6, cambio 2). El contenido
+# de esos documentos, en cambio, Claude lo lee del checkout del PR: que un PR no los cambie a su favor lo cuidan
+# CODEOWNERS y el ruleset (§5, condición 4).
 on:
   pull_request:
     types: [opened, synchronize, ready_for_review, reopened]
@@ -20,9 +22,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # La configuración de la revisión del proyecto, leída desde la rama base y no desde la cabeza del PR: un PR no puede
-  # cambiar las áreas, las reglas ni la escala con que lo revisa su propio revisor (PLAN-003 §5, condición 4, y §6,
-  # cambio 2). Si falta o le falta un campo, este job falla y el check claude-review queda en rojo.
+  # La configuración de la revisión del proyecto, leída desde el SHA de la base del evento y no desde la cabeza del PR:
+  # un PR no puede cambiar las áreas, la lista de reglas ni la escala con que lo revisa su propio revisor (PLAN-003 §5,
+  # condición 4, y §6, cambio 2). El script de la base la valida y exige que sus áreas cubran todo el diff; si no, este
+  # job falla y el check claude-review queda en rojo (paso «Configuración no disponible»).
   config:
     if: >-
       github.event.pull_request.head.repo.full_name == github.repository &&
@@ -45,34 +48,18 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Read the review configuration from the base branch
+      - name: Read the review configuration from the base
         id: read
         env:
-          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          cfg=$(git show "origin/$BASE_REF:.github/claude-review.json")
-          jq -e '
-            ([.project, .rules, .hunt, .report, .blocker] | all(type == "string" and test("\\S")))
-            and (.areas | type == "array" and length > 0)
-            and (.areas | all(.area | type == "string" and test("^[a-z0-9-]+$")))
-            and (.areas | all((.title, .paths, .focus) | type == "string" and test("\\S")))
-            and ([.areas[].area] | length == (unique | length))' <<<"$cfg" > /dev/null \
-            || { echo "::error::.github/claude-review.json de la rama base no es válido"; exit 1; }
-          {
-            echo "areas=$(jq -c '.areas' <<<"$cfg")"
-            echo "area_ids=$(jq -r '[.areas[].area] | join(" ")' <<<"$cfg")"
-            echo "count=$(jq '.areas | length' <<<"$cfg")"
-            for key in project rules hunt report blocker; do
-              delimiter=$(uuidgen)
-              echo "$key<<$delimiter"
-              jq -r --arg key "$key" '.[$key]' <<<"$cfg"
-              echo "$delimiter"
-            done
-          } >> "$GITHUB_OUTPUT"
-          jq -r '.areas[] | "- \(.area): \(.paths)"' <<<"$cfg"
+          git show "$BASE_SHA:.github/claude-review.json" > "$RUNNER_TEMP/claude-review.json"
+          git show "$BASE_SHA:.github/scripts/claude-review-config.sh" > "$RUNNER_TEMP/claude-review-config.sh"
+          CONFIG_FILE="$RUNNER_TEMP/claude-review.json" OUTPUT_FILE="$GITHUB_OUTPUT" bash "$RUNNER_TEMP/claude-review-config.sh"
 
   # Un revisor por área del diff, en paralelo. Una sola sesión para un PR completo lee el diff superficialmente y no
   # reporta nada; una revisión por área encuentra errores reales en el mismo código. Son jobs separados, no subagentes:
@@ -119,10 +106,10 @@ jobs:
         id: diff
         env:
           AREA_PATHS: ${{ matrix.paths }}
-          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           mkdir -p .claude-review
-          base=$(git merge-base "origin/$BASE_REF" HEAD)
+          base=$(git merge-base "$BASE_SHA" HEAD)
           read -ra paths <<<"$AREA_PATHS"
           git diff --find-renames "$base" HEAD -- "${paths[@]}" > .claude-review/diff.patch
           git diff --find-renames --numstat "$base" HEAD -- "${paths[@]}" > .claude-review/files.txt
@@ -331,7 +318,15 @@ jobs:
           echo "::error::Este PR viene de un fork o de Dependabot: la revisión de Claude no recibe secretos y no corre. Necesita una revisión independiente (CONTRIBUTING.md, paso 4)."
           exit 1
 
-      # El script del veredicto se lee de la rama base, como la configuración.
+      # Sin configuración válida no hay revisión: el check queda en rojo, nunca en «sin cambios» (PLAN-003 §5,
+      # condición 2).
+      - name: Configuración no disponible
+        if: needs.config.result != 'success'
+        run: |
+          echo "::error::El job config no terminó bien (resultado: ${{ needs.config.result }}): la configuración de la revisión falta, no es válida o sus áreas no cubren todo el diff. El PR no se revisó."
+          exit 1
+
+      # El script del veredicto se lee del SHA de la base, como la configuración.
       - name: Checkout repository
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -355,14 +350,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
-          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           # El commit que revisaron los jobs de área: queda en el resumen como registro (CONTRIBUTING.md, paso 4).
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           # Las áreas de la configuración, en el mismo orden.
           REVIEW_AREAS: ${{ needs.config.outputs.area_ids }}
         run: |
           marker='<!-- claude-code-review -->'
-          git show "origin/$BASE_REF:.github/scripts/claude-review-summary.sh" > "$RUNNER_TEMP/claude-review-summary.sh"
+          git show "$BASE_SHA:.github/scripts/claude-review-summary.sh" > "$RUNNER_TEMP/claude-review-summary.sh"
           export RESULTS_DIR="$RUNNER_TEMP/claude-review-results" BODY_FILE="$RUNNER_TEMP/claude-review-body.md"
           mkdir -p "$RESULTS_DIR"
           status=0
