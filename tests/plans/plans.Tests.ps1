@@ -27,7 +27,7 @@ function Get-TableRows([string] $section) {
 }
 
 # Las skills
-foreach ($skillName in 'plan', 'tasking') {
+foreach ($skillName in 'plan', 'tasking', 'implementar') {
     $skill = Join-Path $root ".claude/skills/$skillName/SKILL.md"
     $text = if (Test-Path $skill) { Get-Content -Raw -Encoding utf8 $skill } else { '' }
     $front = [regex]::Match($text, '\A---\r?\n(?<f>(?:.*\r?\n)*?)---\r?\n').Groups['f'].Value
