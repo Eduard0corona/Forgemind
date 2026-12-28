@@ -90,10 +90,11 @@ function Get-TargetRepoRoots([string] $command, [string] $dir) {
         $rest = $command.Substring($Matches[0].Length)
     }
     elseif ($command -match '^\s*cd\b') { return $null }
-    # Separadores tras los que empieza un comando: ; & | ( { ` ! salto de línea, $(, las palabras then, do, else,
+    # Separadores tras los que empieza un comando: ; & | ( ) { ` ! salto de línea, $(, las palabras then, do, else,
     # las que abren una condición (if, while, until, elif) y una comilla (bash -c "cd ...", sh -c 'cd ...'); lo
-    # tapado de los mensajes ya no tiene comillas internas. Después del cd, también . y \ (cd.. y cd\ de PowerShell).
-    if ($rest -match '(?:^|[;&|({`!\n"'']|\$\(|\b(?:then|do|else|if|while|until|elif)\s)\s*(?:cd|chdir|pushd|popd|Set-Location|Push-Location|Pop-Location|sl)(?:\s|$|;|\.|\\)') { return $null }
+    # tapado de los mensajes ya no tiene comillas internas. ) cubre el brazo de un case (x) cd …); también bloquea un
+    # cd después de una subshell, que es fallar cerrado. Después del cd, también . y \ (cd.. y cd\ de PowerShell).
+    if ($rest -match '(?:^|[;&|(){`!\n"'']|\$\(|\b(?:then|do|else|if|while|until|elif)\s)\s*(?:cd|chdir|pushd|popd|Set-Location|Push-Location|Pop-Location|sl)(?:\s|$|;|\.|\\)') { return $null }
     # env -C <ruta> / env --chdir=<ruta> (GNU) también corre el comando en otro directorio.
     if ($rest -match '\benv\b[^;&|\n]*\s(?:-C|--chdir)\b') { return $null }
     $roots = @()

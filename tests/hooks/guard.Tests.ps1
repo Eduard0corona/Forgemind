@@ -137,6 +137,9 @@ Assert-Guard 'PowerShell: cd\ a mitad del comando'  (PowerShell 'git status; cd\
 Assert-Guard 'condición de if sin cd no bloquea' (Bash "if git diff --quiet; then git commit -m x; fi") $repo $allow
 Assert-Guard 'while sin cd no bloquea'         (Bash "while false; do git push origin HEAD; done") $repo $allow
 Assert-Guard 'una palabra que empieza con cd no es cd' (Bash "if cdk synth; then git commit -m x; fi") $repo $allow
+# El brazo de un case: el cd va justo después de ).
+Assert-Guard 'cd en el brazo de un case'       (Bash "case x in x) cd '$hooked' && git commit -m m;; esac") $repo $block $unresolved
+Assert-Guard 'case sin cd no bloquea'          (Bash "case x in x) git commit -m m;; esac") $repo $allow
 # Un cd justo después de una comilla (bash -c "cd ...", sh -c 'cd ...', pwsh -c "Set-Location ...").
 Assert-Guard 'cd dentro de bash -c'            (Bash "bash -c `"cd '$repo' && git push origin HEAD`"") $hooked $block $unresolved
 Assert-Guard 'cd dentro de sh -c con comillas simples' (Bash "sh -c 'cd $repo; git commit -m y'") $hooked $block $unresolved
