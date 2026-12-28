@@ -254,6 +254,8 @@ function Get-CommandTargetDirs([string] $command, [string] $dir) {
     # env -C <ruta> y env --chdir <ruta> cambian el directorio del comando que lanzan.
     foreach ($m in [regex]::Matches($command, '\benv\b[^;&|\n]*?\s(?:-C\s*|--chdir(?:\s+|=))' + $token)) { $cdPaths.Add(@($m.Index, $m.Groups[1].Value)) }
     # Una ruta pegada a una opción: dd of=<ruta>, --output=<ruta>.
+    # También con : en PowerShell (-Path:<ruta>, -Destination:<ruta>) y en -t<dir> de cp, mv e install.
+    foreach ($m in [regex]::Matches($command, '(?:^|\s)-[A-Za-z][\w-]*:(?<p>[^\s;&|<>()''"]+)|(?:^|\s)-t(?<p>[^\s;&|<>()''"-][^\s;&|<>()''"]*)')) { $paths.Add($m.Groups['p'].Value) }
     foreach ($m in [regex]::Matches($command, '(?:^|\s)(?:--?[\w-]+|[A-Za-z]\w*)=(?<p>[^\s;&|<>()''"]+)')) { $paths.Add($m.Groups['p'].Value) }
     foreach ($m in [regex]::Matches($command, '(?<![\w.~/\\:-])(?:/|~/|[A-Za-z]:[\\/])[^\s;&|<>()''"]*')) { $paths.Add($m.Value) }
     foreach ($m in [regex]::Matches($command, '[^\s;&|<>()''"]+')) { if ($m.Value -match $ProtectedInCommandPattern) { $paths.Add($m.Value) } }

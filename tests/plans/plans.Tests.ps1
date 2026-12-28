@@ -141,7 +141,7 @@ function Test-ImplementarText([string] $SkillText) {
     Add-Check 'cuerpo-en-archivo' '/implementar: las respuestas y los reportes en el PR llevan el cuerpo en un archivo (-F body=@archivo)' (
         $protected -match 'se los devuelve al propietario en el hilo, con el cuerpo en un archivo \(`-F body=@archivo`' -and
         $reviewStep -match 'Ese comentario y los reportes en el PR llevan el cuerpo en un archivo \(`-F body=@archivo`\)' -and
-        @(Get-CodeBlocks $text | ForEach-Object { [regex]::Matches($_, '(?m)^.*\bgh\b.*(?:-f|--raw-field|-F|--field)(?:\s+|=)[''"]?body=(?!@).*$') }).Count -eq 0)
+        @(Get-CodeBlocks $text | ForEach-Object { [regex]::Matches($_, '(?m)^.*\bgh\b.*(?:(?:-[fF]\s*|--(?:raw-)?field(?:\s+|=))[''"]?body=(?!@)|\s(?:--body|-b)(?:\s|=)).*$') }).Count -eq 0)
 
     # No fusiona: lo dice al inicio y ningún bloque de código fusiona.
     Add-Check 'no-fusiona' '/implementar: no fusiona, y ningún bloque de código hace merge' (
@@ -251,6 +251,10 @@ $implementarFixtures = @(
        Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push -u origin tNN-tema-corto`n   gh api repos/OWNER/REPO/pulls/N/comments/ID/replies -f `"body=El cambio queda para el propietario`"`n" }
     @{ Nombre = 'un bloque con --field=body= en línea'; Clave = 'cuerpo-en-archivo'
        Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push -u origin tNN-tema-corto`n   gh api repos/OWNER/REPO/issues/N/comments --field=body=listo`n" }
+    @{ Nombre = 'un bloque con -fbody= pegado'; Clave = 'cuerpo-en-archivo'
+       Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push -u origin tNN-tema-corto`n   gh api repos/OWNER/REPO/pulls/N/comments/ID/replies -fbody=`"queda para el propietario`"`n" }
+    @{ Nombre = 'un bloque con gh issue comment --body'; Clave = 'cuerpo-en-archivo'
+       Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push -u origin tNN-tema-corto`n   gh issue comment N --body `"queda para el propietario`"`n" }
     @{ Nombre = 'un bloque con gh pr merge'; Clave = 'no-fusiona'
        Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push -u origin tNN-tema-corto`n   gh pr merge N --squash`n" }
     @{ Nombre = 'un bloque con mergePullRequest'; Clave = 'no-fusiona'

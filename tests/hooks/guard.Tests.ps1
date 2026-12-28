@@ -321,6 +321,8 @@ Assert-Guard 'R4 otro clon: escribir un workflow con Write'   (WriteFile $wf) $f
 Assert-Guard 'R4 otro clon: editar un workflow con Edit'      (Edit $wf) $forge $block
 Assert-Guard 'R4 otro clon: editar .claude/settings.json'     (Edit (Join-Path $otherFactory '.claude/settings.json')) $forge $block
 Assert-Guard 'R4 otro clon: ruta relativa desde la sesión'    (WriteFile ([IO.Path]::GetRelativePath($forge, $wf))) $forge $block
+Assert-Guard 'R4 clon sin marcador: Write de un workflow con ruta absoluta' (WriteFile (Join-Path $otherPlain '.github/workflows/x.yml')) $forge $allow
+Assert-Guard 'R4 clon sin marcador: Write de un workflow con ruta relativa' (WriteFile ([IO.Path]::GetRelativePath($forge, (Join-Path $otherPlain '.github/workflows/x.yml')))) $forge $allow
 Assert-Guard 'R4 otro clon: cd y redirección a un workflow'   (Bash "cd `"$otherFactory`" && echo x > .github/workflows/x.yml") $forge $block
 Assert-Guard 'R4 otro clon: cd sin comillas y sed -i'         (Bash "cd $otherFactory && sed -i 's/a/b/' CLAUDE.md") $forge $block
 Assert-Guard 'R4 otro clon: git -C rm de un workflow'         (Bash "git -C `"$otherFactory`" rm .github/workflows/ci.yml") $forge $block
@@ -395,6 +397,12 @@ Assert-Guard 'R4 clon sin marcador: rm -rf de .claude relativo' (Bash "rm -rf ..
 Assert-Guard 'R4 otro clon: cp de CLAUDE.md a la carpeta del clon' (Bash "cp CLAUDE.md ../$otherLeaf/") $forge $block
 Assert-Guard 'R4 otro clon: cp -r de .github a la carpeta del clon' (Bash "cp -r .github ../$otherLeaf/") $forge $block
 Assert-Guard 'R4 clon sin marcador: cp de CLAUDE.md a la carpeta del clon' (Bash "cp CLAUDE.md ../$plainLeafEarly/") $forge $allow
+# Una ruta pegada a una opción sin = (-Path:…, -Destination:… de PowerShell; cp -t<dir> de GNU).
+Assert-Guard 'R4 otro clon: Set-Content -Path:…' (PowerShell "Set-Content -Path:../$otherLeaf/CLAUDE.md -Value x") $forge $block
+Assert-Guard 'R4 otro clon: Copy-Item -Destination:…' (PowerShell "Copy-Item CLAUDE.md -Destination:../$otherLeaf/") $forge $block
+Assert-Guard 'R4 otro clon: cp -t pegado' (Bash "cp -t../$otherLeaf CLAUDE.md") $forge $block
+Assert-Guard 'R4 clon sin marcador: Set-Content -Path:…' (PowerShell "Set-Content -Path:../$plainLeafEarly/CLAUDE.md -Value x") $forge $allow
+Assert-Guard 'R4 clon sin marcador: cp -t pegado' (Bash "cp -t../$plainLeafEarly CLAUDE.md") $forge $allow
 # Después de un cd, un destino escrito como nombre suelto (sin barra) también se resuelve desde esa base.
 $forgeLeaf = Split-Path $forge -Leaf
 Assert-Guard 'R4 otro clon: cd .. y cp -r a un nombre suelto' (Bash "cd .. && cp -r $forgeLeaf/.github $otherLeaf") $forge $block
