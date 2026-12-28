@@ -100,6 +100,14 @@ Assert-Guard 'cd al inicio con comillas dobles, hooks activos' (Bash "cd `"$repo
 Assert-Guard 'cd al inicio con comillas simples, hooks activos' (Bash "cd '$repo' && git add . && git commit -m x") $hooked $allow
 Assert-Guard 'git -C relativo hacia los hooks inactivos' (Bash "git -C ../$(Split-Path $hooked -Leaf) commit -m x") $repo $block $inactive
 Assert-Guard 'git -C relativo hacia los hooks activos' (Bash "git -C ../$(Split-Path $repo -Leaf) commit -m x") $hooked $allow
+# Una ruta de red (//servidor/recurso) en git -C o cd no se resuelve: RH se detiene con «no se pudo resolver» sin
+# consultarla. En Linux, //tmp/x es la misma carpeta que /tmp/x: si la guarda resolviera el cd, $repo (hooks activos)
+# se permitiría; que se bloquee prueba que no tocó el sistema de archivos. (git -C //tmp/x ya se bloqueaba por otra
+# causa después de resolverla, así que ese caso solo fija el motivo.) En Windows se usa un host .invalid.
+$netRepo = if ($IsWindows) { '//servidor.invalid/recurso/repo' } else { '/' + ($repo -replace '\\', '/') }
+Assert-Guard 'RH git -C con una ruta de red'   (Bash "git -C $netRepo commit -m x") $repo $block $unresolved
+Assert-Guard 'RH cd a una ruta de red'         (Bash "cd $netRepo && git commit -m x") $repo $block $unresolved
+Assert-Guard 'RH git -C con la ruta local equivalente' (Bash "git -C `"$repo`" commit -m x") $repo $allow
 Assert-Guard 'git -C de otra invocación no cambia la raíz del commit' (Bash "git -C '$repo' status && git commit -m x") $hooked $block $inactive
 Assert-Guard 'git invocado por su ruta' (Bash "`"$((Get-Command git).Source)`" -C '$hooked' commit -m x") $repo $block $inactive
 Assert-Guard 'git invocado por su ruta, hooks activos' (Bash "`"$((Get-Command git).Source)`" -C '$repo' commit -m x") $hooked $allow
@@ -322,6 +330,9 @@ Assert-Guard 'R4 URL en un grep sobre CLAUDE.md'   (Bash 'grep -n "https://examp
 Assert-Guard 'R4 ruta UNC a un workflow'           (Bash 'echo x > //servidor/recurso/repo/.github/workflows/x.yml') $forge $block
 Assert-Guard 'R4 cd a una ruta UNC'                (Bash 'cd "//servidor/recurso/repo" && echo x > .github/workflows/x.yml') $forge $block
 Assert-Guard 'R4 Edit de una ruta UNC protegida'   (WriteFile '//servidor/recurso/repo/.claude/settings.json') $forge $block
+$netPlain = if ($IsWindows) { '//servidor.invalid/recurso/repo' } else { '/' + ($otherPlain -replace '\\', '/') }
+Assert-Guard 'R4 cd a la ruta de red de un clon sin marcador' (Bash "cd $netPlain && echo x > .github/workflows/x.yml") $forge $block
+Assert-Guard 'R4 cd a la ruta local del mismo clon'          (Bash "cd `"$otherPlain`" && echo x > .github/workflows/x.yml") $forge $allow
 Assert-Guard 'R4 sesión de la fábrica: su propio workflow sigue bloqueado' (WriteFile (Join-Path $factory '.github/workflows/x.yml')) $factory $block
 
 # core.hooksPath: leerlo no lo cambia.

@@ -37,7 +37,7 @@ function Test-GitHooks([string] $command, [string] $dir) {
     # am, merge y pull también crean commits; R2 corre en ellos con pre-applypatch y pre-merge-commit.
     if ($command -match '\bgit\b' -and $command -match '\b(commit|push|am|merge|pull)\b') {
         $roots = Get-TargetRepoRoots $command $dir
-        if ($null -eq $roots) { return 'commit, push, am, merge o pull en un repositorio que no se pudo resolver (ruta en variable, inexistente o fuera de git)' }
+        if ($null -eq $roots) { return 'commit, push, am, merge o pull en un repositorio que no se pudo resolver (ruta en variable, de red, inexistente o fuera de git)' }
         foreach ($root in $roots) {
             $hasHooks = Test-Path (Join-Path $root '.githooks/pre-commit')
             if ($hasHooks -and (& git -C $root config --get core.hooksPath 2>$null) -ne '.githooks') {
@@ -55,6 +55,8 @@ function Resolve-CommandPath([string] $raw, [string] $base) {
     if ($p -match '^''([^'']*)''$') { $p = $Matches[1] }
     elseif ($p -match '^"([^"]*)"$') { $p = $Matches[1] }
     if (-not $p -or $p -match '[$`%*?\[\]{}()<>!"'']') { return $null }
+    # Una ruta de red (//servidor/recurso, \\servidor\recurso) no se resuelve: en Windows, Test-Path abriría SMB o WebDAV.
+    if (Test-UncPath $p) { return $null }
     # Git Bash en Windows escribe C:\x como /c/x; para .NET, /c/x sería C:\c\x.
     if ($IsWindows) { $p = $p -replace '^/([a-zA-Z])(/|$)', '$1:/' }
     if ($p -eq '~' -or $p.StartsWith('~/')) { $p = $HOME + $p.Substring(1) }
