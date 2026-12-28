@@ -33,21 +33,21 @@ Alternativas: PostgreSQL o SQL Server, más cercanos a producción, pero sus pru
 
 ### D03 Cuentas con ASP.NET Core Identity y cookie
 
-Registro con nombre, correo y contraseña; la sesión es una cookie HTTP-only. La misma cuenta compra y vende (AC-001). La métrica del piloto la ve solo una cuenta con el rol `Propietario`, que se asigna por configuración al correo que el propietario ponga en su entorno, nunca en el repositorio.
+Registro con nombre, un contacto y contraseña. El contacto es un correo o un teléfono de México a 10 dígitos (SPEC-002, Entidades; AC-001), y sirve también como identificador para iniciar sesión. La sesión es una cookie HTTP-only. La misma cuenta compra y vende (AC-001). La métrica del piloto la ve solo una cuenta con el rol `Propietario`, que se asigna por configuración al correo que el propietario ponga en su entorno, nunca en el repositorio.
 
-Alternativas: inicio de sesión por teléfono con código, más natural para productores, pero requiere un proveedor de SMS con costo y credenciales; queda para la fase 2. Un proveedor externo de identidad agrega una dependencia y credenciales sin necesidad en la fase 1.
+Alternativas: verificar el correo o el teléfono con un código, que requiere un proveedor de correo o de SMS con costo y credenciales; en la fase 1 el contacto se valida por formato y la verificación queda para la fase 2. Un proveedor externo de identidad agrega una dependencia y credenciales sin necesidad en la fase 1.
 
 ### D04 Provisional: procesador de pagos detrás de un puerto, con un adaptador falso
 
-`Application` define el puerto `IPaymentProcessor`: crear una sesión de pago con vencimiento, recibir la confirmación o el rechazo, y pedir un reembolso. La fase 1 usa un adaptador falso que simula el procesador y sus webhooks. La plataforma nunca recibe datos de tarjetas. La comisión es un porcentaje configurable (SPEC-002, Reglas) con valor provisional de 0 % hasta que el propietario lo fije.
+`Application` define el puerto `IPaymentProcessor`: crear una sesión de pago con vencimiento, verificar la firma de un aviso del procesador, recibir la confirmación o el rechazo, y pedir un reembolso. La fase 1 usa un adaptador falso que simula el procesador y sus webhooks. La plataforma nunca recibe datos de tarjetas. La comisión es un porcentaje configurable (SPEC-002, Reglas) con valor provisional de 0 % hasta que el propietario lo fije.
 
 Alternativas: integrar ya un procesador real en modo de prueba. Se descarta mientras el propietario no lo elija («Por validar» de SPEC-002); cuando lo elija, su adaptador es una tarea nueva y el falso se queda para las pruebas.
 
 ### D05 Tiempo inyectado con TimeProvider
 
-Los vencimientos de 15 minutos (AC-013) y la ventana de tres meses de la métrica (AC-009) usan `TimeProvider` de .NET, así que las pruebas avanzan el reloj sin esperar. Un `BackgroundService` revisa cada minuto las ventas pendientes vencidas.
+Los vencimientos de 15 minutos (AC-013) y la ventana de tres meses de la métrica (AC-009) usan `TimeProvider` de .NET, así que las pruebas avanzan el reloj sin esperar. Una venta `Pendiente` cuyo vencimiento ya pasó cuenta como vencida en cuanto se consulta: la compra, el conteo de pendientes y la búsqueda la vencen dentro de su misma transacción antes de decidir. Además, un `BackgroundService` vence cada minuto las que nadie consultó, para que la oferta vuelva a la búsqueda sin esperar una compra. Así el plazo es de 15 minutos exactos, no de 15 a 16.
 
-Alternativas: vencer las ventas al consultarlas, sin proceso de fondo. Es más simple, pero una oferta agotada por un apartado vencido no volvería a la búsqueda hasta que alguien tocara esa venta (AC-006).
+Alternativas: solo el barrido de fondo, que deja una ventana de hasta un minuto en que una venta vencida bloquea la cuarta compra y oculta la oferta (AC-006, AC-013); o solo vencer al consultar, sin barrido, que deja ofertas agotadas hasta que alguien las toque.
 
 ## Arquitectura
 
@@ -59,7 +59,7 @@ Alternativas: vencer las ventas al consultarlas, sin proceso de fondo. Es más s
 **Flujo de compra:**
 1. El comprador pide una cotización: total, comisión y monto para el vendedor (AC-004).
 2. Al confirmar, en una sola transacción se comprueban sus ventas pendientes (máximo 3), se aparta la cantidad con el `UPDATE` condicional y se crea la venta `Pendiente` con vencimiento a 15 minutos. Después se crea la sesión de pago en el procesador.
-3. El procesador avisa por webhook. Una confirmación cierra la venta; un rechazo la deja fallida y devuelve la cantidad. Un webhook repetido no cambia nada (idempotencia por referencia de sesión).
+3. El procesador avisa por webhook. El webhook verifica primero la firma del aviso con el secreto del procesador (en la fase 1, el del adaptador falso, puesto por configuración); un aviso sin firma válida se rechaza sin cambiar nada. Una confirmación cierra la venta; un rechazo la deja fallida y devuelve la cantidad. Un webhook repetido no cambia nada (idempotencia por referencia de sesión). Cada transición es un `UPDATE` condicional sobre el estado de origen, así que el vencimiento y la confirmación de la misma venta no pueden aplicarse los dos.
 4. El proceso de fondo deja fallidas las pendientes vencidas y devuelve su cantidad.
 5. Una confirmación que llega para una venta fallida vuelve a apartar la cantidad si está disponible y cierra la venta; si no, pide el reembolso y la deja `Reembolsada` (AC-012).
 
@@ -72,10 +72,11 @@ Alternativas: vencer las ventas al consultarlas, sin proceso de fondo. Es más s
 | ID | Riesgo | Mitigación |
 |---|---|---|
 | R01 | El procesador real se comporta distinto del adaptador falso (formatos, reintentos de webhooks, tiempos de vencimiento) | El puerto se diseña con lo común a los procesadores (sesión, webhook, reembolso) y el adaptador falso prueba reintentos y webhooks tardíos (T10); el adaptador real llega con sus propias pruebas de contrato |
-| R02 | Carreras entre el webhook, el vencimiento y una compra nueva sobre la misma oferta | Todas las transiciones de la venta y los cambios de cantidad van en transacciones con `UPDATE` condicional; T04, T10 y T11 tienen pruebas de concurrencia |
+| R02 | Carreras entre el webhook, el vencimiento y una compra nueva sobre la misma oferta | Todas las transiciones de la venta y los cambios de cantidad van en transacciones con `UPDATE` condicional sobre el estado de origen; T04, T10 y T11 piden pruebas de concurrencia en «Terminada cuando» |
 | R03 | SQLite no sirve para usuarios reales en red | El acceso a datos va solo por EF Core en `Infrastructure`; cambiar de proveedor es una tarea de la fase 2, decidida junto con Q4 |
-| R04 | Varias cuentas apartan cantidad sin pagar (SPEC-002, Puntos ciegos) | Los límites de la spec (15 minutos, 3 pendientes) en T04, T09 y T11; la métrica deja ver ventas fallidas para detectar el abuso |
-| R05 | La comisión provisional de 0 % oculta errores de cálculo | Las pruebas de T03 y T09 usan comisiones distintas de cero |
+| R04 | Varias cuentas apartan cantidad sin pagar (SPEC-002, Puntos ciegos) | Los límites de la spec (15 minutos, 3 pendientes) en T04, T09 y T11. Detectar el abuso entre varias cuentas queda fuera de la fase 1: la métrica de AC-009 cuenta solo ventas cerradas, y una vista de ventas fallidas sería una tarea nueva si el piloto lo muestra necesario |
+| R05 | La comisión provisional de 0 % oculta errores de cálculo | T03 y T09 piden en «Terminada cuando» pruebas con una comisión distinta de cero |
+| R06 | Un aviso falso al webhook cierra una venta sin pago e infla la métrica (AC-005, AC-009) | El webhook verifica la firma del aviso antes de cambiar nada (T08 y T10) |
 
 ## Tareas
 
@@ -85,13 +86,13 @@ Alternativas: vencer las ventas al consultarlas, sin proceso de fondo. Es más s
 | T02 | Dominio de la oferta: validación y disponibilidad | AC-003, AC-008 | T01 | Pruebas unitarias en verde: cada campo inválido se rechaza con su nombre y una oferta con cantidad cero queda agotada | [#2](https://github.com/Eduard0corona/agro-culiacan/issues/2) |
 | T03 | Dominio de la venta: desglose y transiciones de estado | AC-004, AC-006, AC-012 | T01 | Pruebas unitarias en verde del desglose con comisión distinta de cero y de cada transición, incluida la confirmación tardía con y sin cantidad | [#3](https://github.com/Eduard0corona/agro-culiacan/issues/3) |
 | T04 | Persistencia con SQLite: apartado atómico y tope de pendientes | AC-011, AC-013 | T02, T03 | Pruebas de integración en verde: dos compras simultáneas de 6 sobre 10 dejan una pendiente y la otra rechazada sin disponible negativo, y una cuarta pendiente se rechaza sin apartar | [#4](https://github.com/Eduard0corona/agro-culiacan/issues/4) |
-| T05 | Registro e inicio de sesión con una sola cuenta | AC-001 | T01 | Pruebas de API en verde: tras registrarse, la cuenta inicia sesión y puede publicar y comprar; un contacto inválido se rechaza | [#5](https://github.com/Eduard0corona/agro-culiacan/issues/5) |
+| T05 | Registro e inicio de sesión con una sola cuenta | AC-001 | T01 | Pruebas de API en verde: tras registrarse con un correo o con un teléfono de 10 dígitos, la cuenta inicia sesión con ese contacto y puede publicar y comprar; un contacto que no es correo ni teléfono válido se rechaza | [#5](https://github.com/Eduard0corona/agro-culiacan/issues/5) |
 | T06 | Publicar ofertas por la API | AC-002, AC-003 | T04, T05 | Pruebas de API en verde: una oferta válida queda activa con sus datos y una inválida se rechaza indicando el campo | [#6](https://github.com/Eduard0corona/agro-culiacan/issues/6) |
 | T07 | Buscar ofertas activas por producto | AC-002, AC-008 | T06 | Pruebas de API en verde: la búsqueda filtra por producto y no devuelve ofertas agotadas | [#7](https://github.com/Eduard0corona/agro-culiacan/issues/7) |
-| T08 | Puerto del procesador de pagos y adaptador falso en modo de prueba | AC-010 | T01 | Pruebas en verde: el adaptador falso crea sesiones, emite confirmaciones, rechazos y reembolsos, y la aplicación no acepta una configuración que no sea de prueba | [#8](https://github.com/Eduard0corona/agro-culiacan/issues/8) |
-| T09 | Cotizar e iniciar una compra | AC-004, AC-007, AC-011, AC-013 | T04, T07, T08 | Pruebas de API en verde: el desglose es correcto, se rechazan la oferta propia, la cantidad mayor a la disponible y la cuarta pendiente, y una compra válida deja una venta pendiente con su sesión de 15 minutos | [#9](https://github.com/Eduard0corona/agro-culiacan/issues/9) |
-| T10 | Webhook del procesador: confirmación, rechazo y confirmación tardía | AC-005, AC-006, AC-012 | T09 | Pruebas de integración en verde: la confirmación cierra la venta, el rechazo devuelve la cantidad, un webhook repetido no cambia nada y la confirmación tardía cierra o reembolsa según la cantidad | [#10](https://github.com/Eduard0corona/agro-culiacan/issues/10) |
-| T11 | Vencimiento de ventas pendientes a los 15 minutos | AC-006, AC-013 | T09 | Pruebas de integración en verde con `TimeProvider` falso: a los 15 minutos la venta queda fallida, la cantidad vuelve y la oferta agotada reaparece en la búsqueda | [#11](https://github.com/Eduard0corona/agro-culiacan/issues/11) |
+| T08 | Puerto del procesador de pagos y adaptador falso en modo de prueba | AC-010 | T01 | Pruebas en verde: el adaptador falso crea sesiones, emite confirmaciones, rechazos y reembolsos firmados, rechaza la verificación de un aviso sin firma o con firma inválida, y la aplicación no acepta una configuración que no sea de prueba | [#8](https://github.com/Eduard0corona/agro-culiacan/issues/8) |
+| T09 | Cotizar e iniciar una compra | AC-004, AC-007, AC-011, AC-013 | T04, T07, T08 | Pruebas de API en verde: el desglose es correcto con una comisión distinta de cero, se rechazan la oferta propia, la cantidad mayor a la disponible y la cuarta pendiente (sin contar las vencidas), y una compra válida deja una venta pendiente con su sesión de 15 minutos | [#9](https://github.com/Eduard0corona/agro-culiacan/issues/9) |
+| T10 | Webhook del procesador: confirmación, rechazo y confirmación tardía | AC-005, AC-006, AC-012 | T09 | Pruebas de integración en verde: la confirmación cierra la venta, el rechazo devuelve la cantidad, un webhook repetido o sin firma válida no cambia nada, la confirmación tardía cierra o reembolsa según la cantidad, y una confirmación concurrente con el vencimiento de la misma venta nunca deja la cantidad vendida por encima de la disponible | [#10](https://github.com/Eduard0corona/agro-culiacan/issues/10) |
+| T11 | Vencimiento de ventas pendientes a los 15 minutos | AC-006, AC-013 | T09 | Pruebas de integración en verde con `TimeProvider` falso y la venta creada a mitad de un ciclo del barrido: a los 15 minutos exactos la venta cuenta como fallida para la búsqueda y para el tope de pendientes, la cantidad vuelve, la oferta agotada reaparece, y el vencimiento concurrente con una confirmación aplica solo una de las dos transiciones | [#11](https://github.com/Eduard0corona/agro-culiacan/issues/11) |
 | T12 | Historial de compras y de ventas | AC-005 | T10 | Pruebas de API en verde: una venta cerrada aparece en el historial del comprador y en el del vendedor | [#12](https://github.com/Eduard0corona/agro-culiacan/issues/12) |
 | T13 | Métrica del piloto | AC-009 | T10 | Pruebas de API en verde: cuenta solo ventas cerradas contra la meta de 50 en tres meses, da el precio por unidad por producto y responde 403 a una cuenta sin el rol `Propietario` | [#13](https://github.com/Eduard0corona/agro-culiacan/issues/13) |
 | T14 | Web: registro, publicación y búsqueda | AC-001, AC-002, AC-003, AC-008 | T05, T07 | Pruebas de componentes en verde de cada formulario y de la búsqueda, con la API simulada | [#14](https://github.com/Eduard0corona/agro-culiacan/issues/14) |

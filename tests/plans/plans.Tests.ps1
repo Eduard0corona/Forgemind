@@ -58,6 +58,8 @@ foreach ($plan in $plans) {
     $specRel = [regex]::Match((Get-Section $text 'Origen y alcance'), '(?m)^Spec: `(?<p>docs/specs/SPEC-\d{3}-[A-Za-z0-9-]+\.md)`').Groups['p'].Value
     $specPath = if ($specRel) { Join-Path $root $specRel } else { '' }
     Assert-True "$name nombra su spec con «Spec: `docs/specs/…`» y la spec existe" ($specRel -and (Test-Path $specPath)) $specRel
+    $repo = [regex]::Match((Get-Section $text 'Origen y alcance'), '(?m)^Repositorio: (?<r>[\w.-]+/[\w.-]+)[ \t]*\r?$').Groups['r'].Value
+    Assert-True "$name nombra su repositorio con «Repositorio: owner/repo»" ($repo.Length -gt 0)
     $specAc = if ($specRel -and (Test-Path $specPath)) {
         @([regex]::Matches((Get-Content -Raw -Encoding utf8 $specPath), '(?m)^- (AC-\d{3}) ') | ForEach-Object { $_.Groups[1].Value })
     } else { @() }
@@ -76,6 +78,12 @@ foreach ($plan in $plans) {
     Assert-True "$name tiene tareas T01… con seis columnas" ($tasks.Count -gt 0 -and
         @($tasks | Where-Object { $_.Count -ne 6 -or $_[0] -notmatch '^T\d{2}$' -or $_[1].Length -eq 0 -or $_[4].Length -eq 0 }).Count -eq 0)
     Assert-True "$name no repite identificadores de tarea" ($ids.Count -eq @($ids | Select-Object -Unique).Count)
+
+    # Formato de las celdas: un error de escritura como «T7» o «AC-07» no se puede ignorar en silencio.
+    $badCells = @($tasks | Where-Object {
+        $_[2] -cnotmatch '^(Habilitadora|AC-\d{3}(, AC-\d{3})*)$' -or $_[3] -cnotmatch '^(—|T\d{2}(, T\d{2})*)$'
+    } | ForEach-Object { $_[0] })
+    Assert-True "${name}: «Criterios» y «Depende de» tienen el formato del contrato" ($badCells.Count -eq 0) ($badCells -join ', ')
 
     $taskAc = @{}
     $badAc = @()
@@ -104,11 +112,16 @@ foreach ($plan in $plans) {
     foreach ($n in $ids) { Visit $n }
     Assert-True "${name}: las dependencias no forman ciclos" (-not $script:cycle)
 
-    # Issues (/tasking): un enlace distinto por tarea.
-    $issues = @($tasks | ForEach-Object { $_[5] })
-    $badIssues = @($tasks | Where-Object { $_[5] -notmatch '^\[#\d+\]\(https://github\.com/[\w.-]+/[\w.-]+/issues/\d+\)$' } | ForEach-Object { $_[0] })
-    Assert-True "${name}: cada tarea tiene su issue «[#N](https://github.com/…/issues/N)»" ($badIssues.Count -eq 0) ($badIssues -join ', ')
-    Assert-True "$name no repite issues" ($issues.Count -eq @($issues | Select-Object -Unique).Count)
+    # Issues (/tasking): un issue distinto por tarea, del repositorio del plan, con el mismo número en el texto y en el enlace.
+    $issues = @()
+    $badIssues = @()
+    foreach ($t in $tasks) {
+        $m = [regex]::Match($t[5], '^\[#(?<n>\d+)\]\(https://github\.com/(?<r>[\w.-]+/[\w.-]+)/issues/(?<m>\d+)\)$')
+        if (-not $m.Success -or $m.Groups['n'].Value -ne $m.Groups['m'].Value -or $m.Groups['r'].Value -ne $repo) { $badIssues += $t[0] }
+        else { $issues += ($m.Groups['r'].Value + '#' + $m.Groups['m'].Value).ToLowerInvariant() }
+    }
+    Assert-True "${name}: cada tarea tiene su issue «[#N](https://github.com/<Repositorio>/issues/N)»" ($badIssues.Count -eq 0) ($badIssues -join ', ')
+    Assert-True "$name no repite issues" ($issues.Count -eq @($issues | Sort-Object -Unique).Count)
 
     # Trazabilidad: | Criterio | Tareas |, una fila por criterio de la spec, coherente con la tabla de tareas.
     $trace = @(Get-TableRows (Get-Section $text 'Trazabilidad'))
