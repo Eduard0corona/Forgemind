@@ -205,6 +205,12 @@ Assert-Guard 'PowerShell: here-string literal en -m con cd' (PowerShell "git com
 Assert-Guard 'PowerShell: here-string doble en -m con cd' (PowerShell "git commit -m @`"`nfix(guarda): RH ve un cd en el brazo de un case`n`"@") $repo $allow
 Assert-Guard 'PowerShell: here-string doble con $(cd …) se revisa' (PowerShell "git commit -m @`"`n`$(cd '$hooked'; git push origin HEAD)`n`"@") $repo $block $unresolved
 Assert-Guard 'PowerShell: comando después del here-string se revisa' (PowerShell "git commit -m @'`nmensaje`n'@; cd '$hooked'; git push origin HEAD") $repo $block $unresolved
+# Delimitadores completos: el cierre va al inicio de una línea y la apertura termina su línea. CRLF también vale.
+Assert-Guard 'PowerShell: here-string con CRLF y cd' (PowerShell "git commit -m @'`r`nfix(guarda): RH ve un cd en el brazo de un case`r`n'@") $repo $allow
+Assert-Guard 'PowerShell: un cierre a mitad de línea no termina el here-string' (PowerShell "git commit -m @'`nmensaje '@; cd x`nfin`n'@") $repo $allow
+Assert-Guard 'PowerShell: el comando después del cierre real se revisa' (PowerShell "git commit -m @'`nmensaje '@; cd x`n'@; cd '$hooked'; git push origin HEAD") $repo $block $unresolved
+Assert-Guard 'PowerShell: texto después de la apertura no es here-string' (PowerShell "git commit -m @' x`ncd '$hooked'; git push origin HEAD`n'@") $repo $block $unresolved
+Assert-Guard 'git commit -F - con el cierre del heredoc sangrado se revisa' (Bash "git commit -F - <<'EOF'`nmensaje`n  EOF`ncd '$hooked' && git push origin HEAD") $repo $block $unresolved
 Assert-Guard 'git commit -F - con heredoc entre comillas y cd' (Bash "git commit -F - <<'EOF'`nfix(guarda): RH ve un cd en el brazo de un case`nEOF") $repo $allow
 Assert-Guard 'git commit -F - con heredoc sin comillas se revisa' (Bash "git commit -F - <<EOF`n`$(cd '$hooked' && git push origin HEAD)`nEOF") $repo $block $unresolved
 Assert-Guard 'git commit -F - con un cd en la línea del heredoc' (Bash "git commit -F - <<'EOF' && cd '$hooked' && git push origin HEAD`nmensaje`nEOF") $repo $block $unresolved
