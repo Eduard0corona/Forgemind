@@ -4,11 +4,13 @@
 #
 # R1 (push a main) y R2 (secretos) los revisa git con los hooks de .githooks, que ven lo que de verdad se
 # confirma o se empuja. Esta guarda cuida que esos hooks estén activos y que no se omitan:
-#   RH commit o push con los hooks inactivos; --no-verify o commit -n; cambios a core.hooksPath;
+#   RH commit, push, am, merge o pull con los hooks inactivos en el repositorio del cwd, de git -C <ruta> o
+#      de un cd <ruta> && al inicio (si la ruta no se resuelve, o hay un cd en otra posición, se bloquea);
+#      --no-verify o commit -n; cambios a core.hooksPath;
 #      configuración de git por variables de entorno
 # Reglas siempre activas:
-#   R3 gh pr merge --admin; escrituras por gh api a rulesets, protección de rama, statuses, check runs,
-#      colaboradores, webhooks, refs, merges y contenido en main
+#   R3 gh pr merge --admin; escrituras por gh api (REST o mutaciones de GraphQL) a rulesets, protección de
+#      rama, statuses, check runs, colaboradores, webhooks, refs, merges y contenido en main
 # Regla activa solo en proyectos de la fábrica (.claude/fabrica.json con "proyectoFabrica": true):
 #   R4 edición de rutas protegidas (PLAN-003 §5, condición 4). El proyecto se decide por el repositorio del
 #      archivo destino, no por el directorio de la sesión: en Edit y Write, por la ruta del archivo; en un comando,
@@ -29,14 +31,96 @@ function Test-GitHooks([string] $command, [string] $dir) {
         if ($segment -match 'core\.hookspath' -and $segment -notmatch $HooksPathAllowed) { return 'cambio a core.hooksPath' }
     }
     if ($command -cmatch '\bGIT_CONFIG_(PARAMETERS|COUNT|KEY_|VALUE_|GLOBAL|SYSTEM|NOSYSTEM)') { return 'configuración de git por variables de entorno' }
-    if ($command -match '\bgit\b' -and $command -match '\b(commit|push)\b') {
-        $root = Get-RepoRoot $dir
-        $hasHooks = Test-Path (Join-Path $root '.githooks/pre-commit')
-        if ($hasHooks -and (& git -C $root config --get core.hooksPath 2>$null) -ne '.githooks') {
-            return 'commit o push con los hooks de git inactivos; actívalos con: git config core.hooksPath .githooks'
+    # am, merge y pull también crean commits; R2 corre en ellos con pre-applypatch y pre-merge-commit.
+    if ($command -match '\bgit\b' -and $command -match '\b(commit|push|am|merge|pull)\b') {
+        $roots = Get-TargetRepoRoots $command $dir
+        if ($null -eq $roots) { return 'commit, push, am, merge o pull en un repositorio que no se pudo resolver (ruta en variable, inexistente o fuera de git)' }
+        foreach ($root in $roots) {
+            $hasHooks = Test-Path (Join-Path $root '.githooks/pre-commit')
+            if ($hasHooks -and (& git -C $root config --get core.hooksPath 2>$null) -ne '.githooks') {
+                return 'commit, push, am, merge o pull con los hooks de git inactivos; actívalos con: git config core.hooksPath .githooks'
+            }
         }
     }
     return $null
+}
+
+# Quita comillas a una ruta del comando y la resuelve contra $base. Devuelve $null si no se puede resolver
+# sin ejecutar nada: variables, sustituciones, comodines o una ruta que no existe.
+function Resolve-CommandPath([string] $raw, [string] $base) {
+    $p = $raw
+    if ($p -match '^''([^'']*)''$') { $p = $Matches[1] }
+    elseif ($p -match '^"([^"]*)"$') { $p = $Matches[1] }
+    if (-not $p -or $p -match '[$`%*?\[\]{}()<>!"'']') { return $null }
+    # Git Bash en Windows escribe C:\x como /c/x; para .NET, /c/x sería C:\c\x.
+    if ($IsWindows) { $p = $p -replace '^/([a-zA-Z])(/|$)', '$1:/' }
+    if ($p -eq '~' -or $p.StartsWith('~/')) { $p = $HOME + $p.Substring(1) }
+    elseif ($p.StartsWith('~')) { return $null }
+    if (-not [IO.Path]::IsPathRooted($p)) { $p = Join-Path $base $p }
+    if (-not (Test-Path -LiteralPath $p -PathType Container)) { return $null }
+    return (Resolve-Path -LiteralPath $p).Path
+}
+
+# Tapa el texto de un mensaje (-m, --body...): no es una invocación, y un «git -C <ruta>» o un «cd» mencionado
+# ahí no debe contar. Recorre el comando de izquierda a derecha: cada cadena entre comillas se consume entera, y
+# solo se tapa la que abre el argumento de la opción; así la comilla que cierra una cadena terminada en -m (como
+# git config alias.ci "commit -m") nunca abre un mensaje. El argumento puede ser "$(cat <<'EOF' ... EOF)", cuyo
+# cuerpo lleva comillas dobles. Lo que va entre comillas en otros lugares (bash -c "...") sí se revisa.
+function Hide-MessageText([string] $command) {
+    $opt = '(?:^|(?<=\s))(?:-m|--message|--body|--title|-b|-t|--notes)(?:\s+|=)?'
+    $heredoc = "`"\`$\(cat\s*<<-?\s*(?<q>['`"])(?<t>[^'`"\s]+)\k<q>[^\n]*\n.*?\n\t*\k<t>[ \t]*\n\s*\)`""
+    # En PowerShell, \ no escapa: el escape es el acento grave y una comilla se duplica ("" o '').
+    # Con el escape de bash, "C:\repo\" seguiría hasta la siguiente comilla y taparía el comando que sigue.
+    $quoted = if ($script:tool -eq 'PowerShell') { "`"(?:[^`"``]|``.|`"`")*`"|'(?:[^']|'')*'" } else { "`"(?:[^`"\\]|\\.)*`"|'[^']*'" }
+    $evaluator = {
+        param($m)
+        $v = $m.Groups['v']
+        if (-not $v.Success) { return $m.Value }
+        $m.Value.Substring(0, $v.Index - $m.Index) + [string]$v.Value[0] + ('x' * ($v.Length - 2)) + [string]$v.Value[-1]
+    }
+    return [regex]::Replace($command, "(?s)$opt(?<v>$heredoc|$quoted)|$quoted", $evaluator)
+}
+
+# Raíces de los repositorios donde el comando confirmaría o empujaría: la de cada git -C <ruta> y, si no
+# hay, la del directorio actual o la de un cd <ruta> && al inicio. Devuelve $null si alguna no se resuelve,
+# también si hay un cd (o pushd, Set-Location) en otra posición: cambiaría el repositorio a mitad del comando.
+function Get-TargetRepoRoots([string] $command, [string] $dir) {
+    $base = $dir
+    $pathToken = '''[^'']*''|"[^"]*"|[^\s;&|]+'
+    $command = Hide-MessageText $command
+    $rest = $command
+    if ($command -match "^\s*cd\s+(?<p>$pathToken)\s*(&&|;)") {
+        $base = Resolve-CommandPath $Matches['p'] $dir
+        if (-not $base) { return $null }
+        $rest = $command.Substring($Matches[0].Length)
+    }
+    elseif ($command -match '^\s*cd\b') { return $null }
+    # Separadores tras los que empieza un comando: ; & | ( { ` ! salto de línea, $(, las palabras then, do, else,
+    # y una comilla (bash -c "cd ...", sh -c 'cd ...'); lo tapado de los mensajes ya no tiene comillas internas.
+    if ($rest -match '(?:^|[;&|({`!\n"'']|\$\(|\b(?:then|do|else)\s)\s*(?:cd|chdir|pushd|popd|Set-Location|Push-Location|Pop-Location|sl)(?:\s|$|;)') { return $null }
+    # env -C <ruta> / env --chdir=<ruta> (GNU) también corre el comando en otro directorio.
+    if ($rest -match '\benv\b[^;&|\n]*\s(?:-C|--chdir)\b') { return $null }
+    $roots = @()
+    $usesBase = $false
+    # Solo las opciones globales, antes del subcomando: commit -C <commit> es otra cosa.
+    # git puede ir con su ruta (/usr/bin/git, "C:\Program Files\Git\cmd\git.exe") o como git.exe.
+    $globalOpts = "(?:\s+(?:-C\s*(?:$pathToken)|-c\s*(?:$pathToken)|--?[A-Za-z][^\s;&|]*))*"
+    $gitCmd = '(?<![\w./\\:-])(?:"[^"\n]*[/\\]|''[^''\n]*[/\\]|[\w./\\:~-]*[/\\])?(?i:git(?:\.exe)?)[''"]?(?![\w.-])'
+    # El nombre no distingue mayúsculas (Git, GIT.EXE resuelven a git.exe en Windows); -C y -c sí.
+    foreach ($m in [regex]::Matches($command, "$gitCmd(?<opts>$globalOpts)")) {
+        $paths = [regex]::Matches($m.Groups['opts'].Value, "(?:^|\s)-C\s*(?<p>$pathToken)")
+        if ($paths.Count -eq 0) { $usesBase = $true; continue }
+        $current = $base
+        foreach ($c in $paths) {
+            $current = Resolve-CommandPath $c.Groups['p'].Value $current
+            if (-not $current) { return $null }
+        }
+        $root = (& git -C $current rev-parse --show-toplevel 2>$null)
+        if ($LASTEXITCODE -ne 0 -or -not $root) { return $null }
+        $roots += $root
+    }
+    if ($usesBase -or $roots.Count -eq 0) { $roots += Get-RepoRoot $base }
+    return $roots
 }
 
 function Test-RepoSettings([string] $command) {
@@ -45,9 +129,11 @@ function Test-RepoSettings([string] $command) {
     if ($command -match '\bgh\s+(secret|variable)\s+(set|delete|remove)\b|\bgh\s+repo\s+deploy-key\s+(add|delete)\b|\bgh\s+workflow\s+(disable|enable)\b') {
         return 'cambio a secretos, variables, deploy keys o workflows del repositorio con gh'
     }
-    if ($command -match '\bgh\s+api\s+graphql\b' -and $command -match '\bmutation\b' -and
-        $command -match 'BranchProtectionRule|Ruleset|CheckRun|CheckSuite|Collaborator|Bypass|updateRepository|deleteRepository|archiveRepository') {
-        return 'mutación de GraphQL sobre la configuración o los checks del repositorio'
+    if ($command -match '\bgh\s+api\b[^;&|\n]*\bgraphql\b' -and $command -match '\bmutation\b' -and
+        $command -match 'BranchProtectionRule|Ruleset|CheckRun|CheckSuite|Collaborator|Bypass|updateRepository|deleteRepository|archiveRepository|createCommitOnBranch|mergeBranch|updateRefs?|createRef|deleteRef|updateTeamsRepository|Environment') {
+        # createCommitOnBranch, mergeBranch y las de refs equivalen a /contents/, /merges y /git/refs por REST;
+        # updateTeamsRepository y create/update/deleteEnvironment, a /teams y /environments.
+        return 'mutación de GraphQL sobre la configuración, los checks o las ramas del repositorio'
     }
     foreach ($m in [regex]::Matches($command, '\bgh\s+api\b([^;&|\n]*)')) {
         $a = $m.Groups[1].Value

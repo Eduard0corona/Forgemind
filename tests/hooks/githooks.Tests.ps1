@@ -116,6 +116,43 @@ $m = New-HookedRepo 'main'
 New-Remote $m
 Assert-Git 'pre-push rechaza push -u origin HEAD estando en main' $m @('push', '-q', '-u', 'origin', 'HEAD') $false
 Assert-Git 'pre-push rechaza push origin main' $m @('push', '-q', 'origin', 'main') $false
+# Borrar main del remoto también es un push a main. El remoto necesita main antes: se prepara con un push
+# que no pasa por el hook, fuera de Assert-Git porque no es un caso.
+git -C $m push -q --no-verify origin main
+if ($LASTEXITCODE -ne 0) { throw 'no se pudo preparar main en el remoto' }
+Assert-Git 'pre-push rechaza push origin --delete main' $m @('push', '-q', 'origin', '--delete', 'main') $false
+Assert-Git 'pre-push rechaza push origin :main' $m @('push', '-q', 'origin', ':main') $false
+$count++
+if (git -C $m ls-remote --heads origin main) { Write-Host 'ok   main sigue en el remoto después de los intentos de borrado' }
+else { $failures++; Write-Host 'FAIL main ya no está en el remoto después de los intentos de borrado' }
+
+# R2 también en merge (pre-merge-commit) y en am (pre-applypatch). El commit con el secreto se arma en otra
+# rama sin pasar por el hook, como llegaría de un remoto.
+$g = New-HookedRepo
+git -C $g switch -q -c ajena
+Set-Content (Join-Path $g 'leak.cs') "var k = `"$token`";"
+git -C $g add leak.cs
+git -C $g commit -q --no-verify -m 'secreto'
+if ($LASTEXITCODE -ne 0) { throw 'no se pudo preparar la rama con el secreto' }
+$patch = Join-Path ([IO.Path]::GetTempPath()) ("githooks-patch-" + [guid]::NewGuid().ToString('N') + '.patch')
+git -C $g format-patch -1 --stdout | Set-Content $patch
+git -C $g switch -q feature
+Set-Content (Join-Path $g 'ok.cs') 'var x = 1;'
+git -C $g add ok.cs
+git -C $g commit -q -m 'avance'
+Assert-Git 'pre-merge-commit rechaza un merge que trae un secreto' $g @('merge', '-q', '--no-ff', '--no-edit', 'ajena') $false
+git -C $g merge --abort 2>$null
+Assert-Git 'pre-applypatch rechaza un parche con un secreto' $g @('am', '-q', $patch) $false
+git -C $g am --abort 2>$null
+$count++
+if (-not (Test-Path (Join-Path $g 'leak.cs'))) { Write-Host 'ok   el secreto no queda en feature después de los rechazos' }
+else { $failures++; Write-Host 'FAIL el secreto quedó en el árbol después de los rechazos' }
+git -C $g switch -q -c limpia
+Set-Content (Join-Path $g 'b.cs') 'var b = 2;'
+git -C $g add b.cs
+git -C $g commit -q -m 'b'
+git -C $g switch -q feature
+Assert-Git 'pre-merge-commit permite un merge normal' $g @('merge', '-q', '--no-ff', '--no-edit', 'limpia') $true
 
 # Fallan cerrado: sin pwsh en el PATH, el hook rechaza. En Windows, git arma su propio PATH para los
 # hooks, así que el caso corre solo donde se puede quitar pwsh del PATH sin quitar sh.
