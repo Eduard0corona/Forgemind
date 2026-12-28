@@ -171,6 +171,12 @@ $ProtectedPathPattern = '(^|/)\.github/workflows/|(^|/)\.claude/|(^|/)\.githooks
 # Un comodín (*, ?, [ o {) en una ruta de .github (con la barra: api.github.com/…?x es un dominio), o justo después de .claude o de CLAUDE., se puede expandir a una
 # ruta protegida y también cuenta.
 $ProtectedInCommandPattern = '\.github(?:[\\/]+\.(?=[\\/]))*[\\/]+workflows|\.github(?:[\\/]+\.(?=[\\/]))*[\\/]*([\s''";&|),}]|$)|\.github(?:[\\/]+\.(?=[\\/]))*[\\/]+[^\s''";&|]*[*?\[{]|\.github[*?\[{]|\.claude([\\/]|[\s''";&|),}*?\[{]|$)|\.githooks|CLAUDE\.(md|[*?\[{])|\.mcp\.json|CODEOWNERS'
+# Un comodín después de cualquier prefijo de un nombre protegido (.githoo*, .git*, CLAUDE*, CLAUDE?md, .mcp*, CODEOWN*)
+# se puede expandir a él.
+$ProtectedGlobPrefixes = foreach ($name in '.github', '.githooks', '.claude', 'CLAUDE.md', '.mcp.json', 'CODEOWNERS') {
+    for ($i = 1; $i -le $name.Length; $i++) { [regex]::Escape($name.Substring(0, $i)) }
+}
+$ProtectedInCommandPattern += '|(?<![\w.-])(?:' + (($ProtectedGlobPrefixes | Sort-Object -Unique) -join '|') + ')[*?\[{]'
 # Los alias cortos (del, ni, mi, copy…) cuentan solo en posición de comando: en un mensaje son palabras comunes.
 $WriteIndicator = '>|\btee\b|\bsed\b[^;&|\n]*\s(?:-[A-Za-z]*i|--in-place)|\[(?:System\.)?IO\.File\]::(?:Write|Append|Delete|Copy|Move|Replace|Create|Open|SetAttributes)|\b(mv|cp|rm|truncate|touch|chmod|ln|dd|install|rsync)\b|' + $GitInvocation + '(?:\s+(?:-[Cc]\s*(?:"[^"]*"|''[^'']*''|\S+)|--(?:git-dir|work-tree|namespace)\s+(?:"[^"]*"|''[^'']*''|\S+)|--?[A-Za-z][^\s;&|]*))*\s+(rm|mv|checkout|restore|apply)\b|\b(python3?|perl|ruby|node|deno|pwsh|powershell)\b|Set-Content|Add-Content|Out-File|Remove-Item|Move-Item|Copy-Item|New-Item|Rename-Item|Clear-Content|(?:^|[;&|(){\n=`]|\b(?:then|do|else|sudo|xargs|exec|command|nohup|time)\s)\s*(rmdir|rd|del|erase|ri|rni|ren|unlink|shred|copy|move|cpi|mi|ni|ac|xcopy|robocopy|patch)\b'
 
@@ -251,11 +257,10 @@ function Get-CommandTargetDirs([string] $command, [string] $dir) {
     # Cualquier argumento con forma de ruta (../clon/, x/y, ..): el destino de una copia casi nunca nombra la ruta
     # protegida, la nombra el origen (cp CLAUDE.md ../clon/).
     foreach ($m in [regex]::Matches($command, '[^\s;&|<>()''"]+')) { if ($m.Value -match '[\\/]|^\.\.$') { $paths.Add($m.Value) } }
-    # Después de un cd, pushd, env -C o git -C, un destino escrito como nombre suelto (cp -r x/.github clon) también
-    # puede ser otro clon: se resuelven desde cada base los argumentos que no son opciones.
-    if ($cdPaths.Count -gt 0) {
-        foreach ($m in [regex]::Matches($command, '(?<=^|[\s;&|()])[^\s;&|<>()''"=-][^\s;&|<>()''"=]*')) { $paths.Add($m.Value) }
-    }
+    # Un destino escrito como nombre suelto (cp -r x/.github clon) también puede ser otro clon: los argumentos que no
+    # son opciones se resuelven desde la sesión y desde cada base de un cd, pushd, env -C o git -C.
+    # Solo nombres de carpeta: sin :, [, ], comodines, $, llaves ni acento grave ([IO.File]::…, $x, *.tmp no lo son).
+    foreach ($m in [regex]::Matches($command, '(?<=^|[\s;&|()])[^\s;&|<>()''"=:\[\]*?$`{}-][^\s;&|<>()''"=:\[\]*?$`{}]*(?=$|[\s;&|<>()])')) { $paths.Add($m.Value) }
     # Una ruta entre comillas es un solo token, aunque tenga espacios (C:\Users\Ana Ruiz\…, /home/u/mis repos/…).
     foreach ($m in [regex]::Matches($command, '"(?<p>[^"\n]+)"|''(?<p>[^''\n]+)''')) {
         $q = $m.Groups['p'].Value
@@ -265,11 +270,13 @@ function Get-CommandTargetDirs([string] $command, [string] $dir) {
     $dirs.Add($dir)
     $bases = [System.Collections.Generic.List[string]]::new()
     $bases.Add($dir)
-    # Una URL no es una ruta. Una ruta UNC cuenta como de la fábrica sin consultarla (marca unc:).
+    # Una URL no es una ruta. Una ruta UNC o ~usuario/… cuentan como de la fábrica sin consultarlas (marca unc:).
     $add = {
         param([string] $p, [bool] $isBase)
         if ($p -match '://') { return }
         if (Test-UncPath $p) { if (-not $dirs.Contains('unc:')) { $dirs.Add('unc:') }; return }
+        # ~usuario/… es el home de otro usuario, que la guarda no resuelve: cuenta como de la fábrica, igual que UNC.
+        if ($p.Trim().Trim([char]39, [char]34) -match '^~[^\\/\s]') { if (-not $dirs.Contains('unc:')) { $dirs.Add('unc:') }; return }
         # \\?\C:\… y \\.\C:\… de Windows son rutas locales con prefijo; otro texto con dos barras al inicio no es
         # una ruta, y no se resuelve (en Windows sería una consulta de red).
         $p = $p.Trim().Trim([char]39, [char]34) -replace '^\\\\[?.]\\', ''
