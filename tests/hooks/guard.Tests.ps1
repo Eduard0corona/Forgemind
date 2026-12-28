@@ -353,6 +353,14 @@ Assert-Guard 'R4 otro clon: ruta absoluta entre comillas con espacios' (Bash "ec
 Assert-Guard 'R4 otro clon: ruta absoluta entre comillas simples con espacios' (Bash "cp /tmp/ci.yml '$(Join-Path $spacedFactory '.claude/settings.json')'") $forge $block
 Assert-Guard 'PowerShell: Set-Content -Path entre comillas con espacios' (PowerShell "Set-Content -Path `"$(Join-Path $spacedFactory '.github/workflows/ci.yml')`" -Value x") $forge $block
 Assert-Guard 'R4 clon sin marcador: ruta entre comillas con espacios' (Bash "echo x > `"$(Join-Path $spacedPlain '.github/workflows/ci.yml')`"") $forge $allow
+# La carpeta .github entera (rm -rf, cp -r) también es protegida en una ruta relativa.
+Assert-Guard 'R4 otro clon: rm -rf de .github relativo' (Bash "rm -rf ../$otherLeaf/.github") $forge $block
+Assert-Guard 'R4 otro clon: cp -r a .github relativo'   (Bash "cp -r /tmp/gh ../$otherLeaf/.github") $forge $block
+Assert-Guard 'R4 clon sin marcador: rm -rf de .github relativo' (Bash "rm -rf ../$plainLeafEarly/.github") $forge $allow
+# Las opciones de cd (-P, -L, --) no son la ruta.
+Assert-Guard 'R4 otro clon: cd -P relativo'             (Bash "cd -P ../$otherLeaf && echo x > .github/workflows/x.yml") $forge $block
+Assert-Guard 'R4 otro clon: cd -- relativo'             (Bash "cd -- ../$otherLeaf && echo x > .github/workflows/x.yml") $forge $block
+Assert-Guard 'R4 clon sin marcador: cd -P relativo'     (Bash "cd -P ../$plainLeafEarly && echo x > .github/workflows/x.yml") $forge $allow
 Assert-Guard 'R4 otro clon: git con su ruta -C rm'      (Bash "/usr/bin/git -C ../$otherLeaf rm .github/workflows/ci.yml") $forge $block
 Assert-Guard 'R4 otro clon: dd of= pegado a la opción'  (Bash "dd if=/tmp/x of=../$otherLeaf/.github/workflows/ci.yml") $forge $block
 Assert-Guard 'R4 otro clon: --target-directory= pegado a la opción' (Bash "cp --target-directory=../$otherLeaf/.github/workflows ci.yml") $forge $block
@@ -400,6 +408,10 @@ git -C $factory worktree add -q $wt -b wt-guard
 Assert-Guard 'R4 worktree de la fábrica en .claude/worktrees/: editar código' (WriteFile (Join-Path $wt 'src/App.cs')) $wt $allow
 Assert-Guard 'R4 worktree de la fábrica en .claude/worktrees/: editar un workflow' (WriteFile (Join-Path $wt '.github/workflows/ci.yml')) $wt $block
 Assert-Guard 'R4 sesión de la fábrica: código fuera de un repositorio' (WriteFile (Join-Path $fakeHome 'notas.md')) $factory $allow
+# Por comando, la sesión de la fábrica sigue contando aunque haya un cd o un git -C hacia otro lado.
+Assert-Guard 'R4 sesión de la fábrica: cd a un clon sin marcador y un workflow' (Bash "cd `"$otherPlain`" && echo x > .github/workflows/x.yml") $factory $block
+Assert-Guard 'R4 sesión de la fábrica: cd fuera de un repositorio y .claude/' (Bash "cd `"$fakeHome`" && echo x > .claude/settings.json") $factory $block
+Assert-Guard 'R4 sesión de la fábrica: git -C a un clon sin marcador rm de un workflow' (Bash "git -C `"$otherPlain`" rm .github/workflows/ci.yml") $factory $block
 Assert-Guard 'R4 sesión en ForgeMind: .claude/settings.json fuera de un repositorio' (WriteFile (Join-Path $fakeHome '.claude/settings.json')) $forge $allow
 # Las URL no son rutas: la guarda no las resuelve ni toca la red. Una ruta UNC cuenta como de la fábrica, sin consultarla.
 Assert-Guard 'R4 URL con una ruta protegida en un comando de lectura' (Bash 'curl -sL https://raw.githubusercontent.com/o/r/main/.github/workflows/ci.yml 2>/dev/null') $forge $allow

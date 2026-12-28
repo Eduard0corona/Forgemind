@@ -218,11 +218,11 @@ function Get-CommandTargetDirs([string] $command, [string] $dir) {
     # git con su ruta o como git.exe, y opciones globales antes de -C, como en Get-TargetRepoRoots.
     foreach ($m in [regex]::Matches($command, $GitInvocation + '(?:\s+(?:-c\s*\S+|--?[A-Za-z][^\s;&|]*))*?\s+-C\s*' + $token)) { $cdPaths.Add(@($m.Index, $m.Groups[1].Value)) }
     # Los cmdlets y alias de PowerShell no distinguen mayúsculas.
-    foreach ($m in [regex]::Matches($command, '(?i)(?<![\w.-])(?:cd|chdir|pushd|sl|Set-Location|Push-Location)\s+(?:-(?:Literal)?Path\s+)?' + $token)) { $cdPaths.Add(@($m.Index, $m.Groups[1].Value)) }
+    foreach ($m in [regex]::Matches($command, '(?i)(?<![\w.-])(?:cd|chdir|pushd|sl|Set-Location|Push-Location)\s+(?:(?:-[A-Za-z@]+|--)\s+)*' + $token)) { $cdPaths.Add(@($m.Index, $m.Groups[1].Value)) }
     # Una ruta pegada a una opción: dd of=<ruta>, --output=<ruta>.
     foreach ($m in [regex]::Matches($command, '(?:^|\s)(?:--?[\w-]+|[A-Za-z]\w*)=(?<p>[^\s;&|<>()''"]+)')) { $paths.Add($m.Groups['p'].Value) }
     foreach ($m in [regex]::Matches($command, '(?<![\w.~/\\:-])(?:/|~/|[A-Za-z]:[\\/])[^\s;&|<>()''"]*')) { $paths.Add($m.Value) }
-    foreach ($m in [regex]::Matches($command, '[^\s;&|<>()''"]*(?:\.github[\\/]workflows|\.claude[\\/]|\.githooks|CLAUDE\.md|\.mcp\.json|CODEOWNERS)[^\s;&|<>()''"]*')) { $paths.Add($m.Value) }
+    foreach ($m in [regex]::Matches($command, '[^\s;&|<>()''"]+')) { if ($m.Value -match $ProtectedInCommandPattern) { $paths.Add($m.Value) } }
     # Una ruta entre comillas es un solo token, aunque tenga espacios (C:\Users\Ana Ruiz\…, /home/u/mis repos/…).
     foreach ($m in [regex]::Matches($command, '"(?<p>[^"\n]+)"|''(?<p>[^''\n]+)''')) {
         $q = $m.Groups['p'].Value
