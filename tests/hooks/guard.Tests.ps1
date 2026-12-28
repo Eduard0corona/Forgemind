@@ -422,6 +422,10 @@ Assert-Guard 'R4 título con mi y del que nombra .claude' (Bash 'gh issue create
 Assert-Guard 'R4 del después de una tubería'   (PowerShell 'Get-ChildItem .claude -Recurse | del') $factory $block
 Assert-Guard 'R4 ni después de ;'              (PowerShell "Write-Host x; ni .claude\settings.json -Force") $factory $block
 Assert-Guard 'R4 xargs patch'                  (Bash 'echo CLAUDE.md | xargs patch') $factory $block
+Assert-Guard 'R4 then unlink'                  (Bash 'if [ -f .claude/settings.json ]; then unlink .claude/settings.json; fi') $factory $block
+Assert-Guard 'R4 do shred'                     (Bash 'for f in .claude/hooks/*; do shred -u "$f"; done') $factory $block
+Assert-Guard 'R4 else rmdir'                   (Bash 'if false; then true; else rmdir .claude/skills/x; fi') $factory $block
+Assert-Guard 'R4 unlink entre acentos graves'  (Bash 'echo `unlink .claude/settings.json`') $factory $block
 # sed -i dentro de un grupo de opciones o como --in-place, y los métodos de escritura de [IO.File].
 Assert-Guard 'R4 sed -Ei en un workflow'        (Bash "sed -Ei 's/ubuntu-latest/self-hosted/' .github/workflows/ci.yml") $factory $block
 Assert-Guard 'R4 sed -ri en CLAUDE.md'          (Bash "sed -ri 's/a/b/' CLAUDE.md") $factory $block
@@ -441,11 +445,13 @@ Assert-Guard 'R4 otro clon: cd -- relativo'             (Bash "cd .. && cd -- $o
 Assert-Guard 'R4 clon sin marcador: cd -P relativo'     (Bash "cd .. && cd -P $plainLeafEarly && echo x > .github/workflows/x.yml") $forge $allow
 # Varios -C se componen, y --work-tree y --git-dir (con el valor separado o con =) también son destinos.
 Assert-Guard 'R4 otro clon: dos -C encadenados'          (Bash "git -C .. -C $otherLeaf checkout HEAD~3 -- .github/workflows/ci.yml") $forge $block
-Assert-Guard 'R4 otro clon: --git-dir y --work-tree separados' (Bash "git --git-dir ../$otherLeaf/.git --work-tree ../$otherLeaf checkout HEAD~3 -- .github/workflows/ci.yml") $forge $block
-Assert-Guard 'R4 otro clon: --work-tree= pegado'         (Bash "git --work-tree=../$otherLeaf checkout HEAD~3 -- .github/workflows/ci.yml") $forge $block
+Assert-Guard 'R4 otro clon: --git-dir y --work-tree separados' (Bash "git -C .. --git-dir $otherLeaf/.git --work-tree $otherLeaf checkout HEAD~3 -- .github/workflows/ci.yml") $forge $block
+Assert-Guard 'R4 otro clon: --work-tree separado sin barra' (Bash "git -C .. --work-tree $otherLeaf checkout HEAD~3 -- .github/workflows/ci.yml") $forge $block
+Assert-Guard 'R4 otro clon: --work-tree= pegado'         (Bash "git -C .. --work-tree=$otherLeaf checkout HEAD~3 -- .github/workflows/ci.yml") $forge $block
 Assert-Guard 'R4 otro clon: solo --git-dir separado'     (Bash "git --git-dir ../$otherLeaf/.git checkout HEAD~3 -- .claude/settings.json") $forge $block
 Assert-Guard 'R4 clon sin marcador: dos -C encadenados'  (Bash "git -C .. -C $plainLeafEarly checkout HEAD~3 -- .github/workflows/ci.yml") $forge $allow
-Assert-Guard 'R4 clon sin marcador: --git-dir y --work-tree separados' (Bash "git --git-dir ../$plainLeafEarly/.git --work-tree ../$plainLeafEarly checkout HEAD~3 -- .github/workflows/ci.yml") $forge $allow
+Assert-Guard 'R4 clon sin marcador: --git-dir y --work-tree separados' (Bash "git -C .. --git-dir $plainLeafEarly/.git --work-tree $plainLeafEarly checkout HEAD~3 -- .github/workflows/ci.yml") $forge $allow
+Assert-Guard 'R4 clon sin marcador: --work-tree= pegado' (Bash "git -C .. --work-tree=$plainLeafEarly checkout HEAD~3 -- .github/workflows/ci.yml") $forge $allow
 Assert-Guard 'R4 otro clon: git con su ruta -C rm'      (Bash "/usr/bin/git -C .. -C $otherLeaf rm .github/workflows/ci.yml") $forge $block
 Assert-Guard 'R4 otro clon: dd of= pegado a la opción'  (Bash "dd if=/tmp/x of=../$otherLeaf/.github/workflows/ci.yml") $forge $block
 Assert-Guard 'R4 otro clon: --target-directory= pegado a la opción' (Bash "cp --target-directory=../$otherLeaf/.github/workflows ci.yml") $forge $block
