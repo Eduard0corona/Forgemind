@@ -166,7 +166,7 @@ function Test-RepoSettings([string] $command) {
 }
 
 $ProtectedPathPattern = '(^|/)\.github/workflows/|(^|/)\.claude/|(^|/)\.githooks/|(^|/)CLAUDE\.md$|(^|/)\.mcp\.json$|(^|/)CODEOWNERS$'
-$ProtectedInCommandPattern = '\.github[\\/]workflows|\.github[\\/]?([\s''";&|)]|$)|\.claude/|\.claude\\|\.githooks|CLAUDE\.md|\.mcp\.json|CODEOWNERS'
+$ProtectedInCommandPattern = '\.github[\\/]workflows|\.github[\\/]?([\s''";&|)]|$)|\.claude([\\/]|[\s''";&|)]|$)|\.githooks|CLAUDE\.md|\.mcp\.json|CODEOWNERS'
 $WriteIndicator = '>|\btee\b|\bsed\b[^;&|\n]*\s-i|\b(mv|cp|rm|truncate|touch|chmod|ln|dd|install|rsync)\b|' + $GitInvocation + '(?:\s+(?:-[Cc]\s*(?:"[^"]*"|''[^'']*''|\S+)|--(?:git-dir|work-tree|namespace)\s+(?:"[^"]*"|''[^'']*''|\S+)|--?[A-Za-z][^\s;&|]*))*\s+(rm|mv|checkout|restore|apply)\b|\b(python3?|perl|ruby|node|deno|pwsh|powershell)\b|Set-Content|Add-Content|Out-File|Remove-Item|Move-Item|Copy-Item|New-Item'
 
 function Get-RepoRoot([string] $dir) {

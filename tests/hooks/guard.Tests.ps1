@@ -291,6 +291,9 @@ Assert-Guard 'R4 editar código'                (Edit (Join-Path $factory 'src/A
 Assert-Guard 'R4 redirigir a un workflow'      (Bash 'echo x > .github/workflows/ci.yml') $factory $block
 Assert-Guard 'R4 sed -i sobre CLAUDE.md'       (Bash "sed -i 's/a/b/' CLAUDE.md") $factory $block
 Assert-Guard 'R4 borrar el marcador'           (Bash 'rm .claude/fabrica.json') $factory $block
+Assert-Guard 'R4 borrar la carpeta .claude'      (Bash 'rm -rf .claude') $factory $block
+Assert-Guard 'R4 mover la carpeta .claude'       (Bash 'mv .claude /tmp/x') $factory $block
+Assert-Guard 'R4 listar .claude'                 (Bash 'ls .claude') $factory $allow
 Assert-Guard 'R4 editar los hooks de git'      (Edit (Join-Path $factory '.githooks/pre-push')) $factory $block
 Assert-Guard 'R4 leer un workflow'             (Bash 'cat .github/workflows/ci.yml') $factory $allow
 Assert-Guard 'R4 python sobre CODEOWNERS'      (Bash "python3 -c `"open('CODEOWNERS','w').write('')`"") $factory $block
@@ -360,6 +363,9 @@ Assert-Guard 'R4 clon sin marcador: ruta entre comillas con espacios' (Bash "ech
 Assert-Guard 'R4 otro clon: rm -rf de .github relativo' (Bash "rm -rf ../$otherLeaf/.github") $forge $block
 Assert-Guard 'R4 otro clon: cp -r a .github relativo'   (Bash "cp -r /tmp/gh ../$otherLeaf/.github") $forge $block
 Assert-Guard 'R4 clon sin marcador: rm -rf de .github relativo' (Bash "rm -rf ../$plainLeafEarly/.github") $forge $allow
+# La carpeta .claude entera, sin barra final, también es protegida.
+Assert-Guard 'R4 otro clon: rm -rf de .claude relativo' (Bash "rm -rf ../$otherLeaf/.claude") $forge $block
+Assert-Guard 'R4 clon sin marcador: rm -rf de .claude relativo' (Bash "rm -rf ../$plainLeafEarly/.claude") $forge $allow
 # Las opciones de cd (-P, -L, --) no son la ruta.
 Assert-Guard 'R4 otro clon: cd -P relativo'             (Bash "cd -P ../$otherLeaf && echo x > .github/workflows/x.yml") $forge $block
 Assert-Guard 'R4 otro clon: cd -- relativo'             (Bash "cd -- ../$otherLeaf && echo x > .github/workflows/x.yml") $forge $block
