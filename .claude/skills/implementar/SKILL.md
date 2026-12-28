@@ -42,10 +42,12 @@ Las restricciones del plan siguen valiendo: sin Docker en pruebas ni en la CI, s
    gh api repos/OWNER/REPO/pulls -f title="TNN · Título" -f head=tNN-tema-corto -f base=main -F draft=true -F body=@/ruta/al/cuerpo.md --jq '.number'
    ```
 3. **Esperar la CI** del último commit. Si queda en rojo, lee el log del job, encuentra la causa, corrígela con su prueba y vuelve a empujar. Después de tres intentos sin verde, se detiene y reporta qué falla y por qué.
-4. **Listo para revisión** cuando la CI esté en verde:
+4. **Listo para revisión** cuando la CI esté en verde. La API REST de GitHub no tiene un endpoint para esto: se usa la mutación de GraphQL con el `node_id` del PR.
    ```bash
-   gh api -X POST repos/OWNER/REPO/pulls/N/ccr/ready_for_review
+   id=$(gh api repos/OWNER/REPO/pulls/N --jq .node_id)
+   gh api graphql -f query='mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) { pullRequest { isDraft } } }' -f id="$id"
    ```
+   En una sesión de Claude Code en la nube, donde GraphQL está bloqueado, se usa el endpoint que da su proxy: `gh api -X POST repos/OWNER/REPO/pulls/N/ccr/ready_for_review`.
 5. **Hallazgos de la revisión automática,** si el proyecto la tiene:
    - BLOCKER o MAJOR: se corrigen con su prueba, se responde en el hilo con el commit y se resuelve el hilo;
    - MINOR: se corrige si es pequeño y está dentro de la tarea; si no, se responde en el hilo por qué queda para después.
@@ -54,7 +56,7 @@ El PR queda terminado con la CI en verde, sin BLOCKER ni MAJOR abiertos. Entonce
 
 ## Rutas protegidas
 
-Si la tarea necesita tocar `.github/workflows/`, `.claude/`, `.githooks/`, `CLAUDE.md`, `.mcp.json` o `CODEOWNERS` (por ejemplo, la tarea que crea la CI), el PR lo dice en su primera línea. Un PR así lo fusiona el propietario, aunque el proyecto ya tenga merge automático (PLAN-003 §5, condición 4).
+Si la tarea necesita tocar `.github/workflows/`, `.claude/`, `.githooks/`, `CLAUDE.md`, `.mcp.json`, `CODEOWNERS` o la configuración de la revisión automática (por ejemplo, la tarea que crea la CI), el PR lo dice en su primera línea. Un PR así lo fusiona el propietario, aunque el proyecto ya tenga merge automático (PLAN-003 §5, condición 4).
 
 ## Errores comunes
 
