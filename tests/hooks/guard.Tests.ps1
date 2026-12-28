@@ -30,16 +30,19 @@ function Invoke-Guard([hashtable] $event, [string] $dir) {
     return $LASTEXITCODE
 }
 
-function Assert-Guard([string] $name, [hashtable] $event, [string] $dir, [int] $expected) {
+function Assert-Guard([string] $name, [hashtable] $event, [string] $dir, [int] $expected, [string] $because) {
     $script:count++
     $actual = Invoke-Guard $event $dir
     # Un bloqueo tiene que venir de una regla, no del error interno que también sale con 2.
     $byRule = $actual -ne 2 -or $script:lastOutput -match 'Bloqueado por la guarda'
+    # Con $because, el bloqueo tiene que venir de esa regla y no de otra (por ejemplo, «no resoluble»).
+    if ($because -and $actual -eq 2 -and $script:lastOutput -notmatch $because) { $byRule = $false }
     if ($actual -eq $expected -and $byRule) { Write-Host "ok   $name" }
     else { $script:failures++; Write-Host "FAIL $name (esperado $expected, obtenido $actual) $script:lastOutput" }
 }
 
 function Bash([string] $command) { @{ tool_name = 'Bash'; tool_input = @{ command = $command } } }
+function PowerShell([string] $command) { @{ tool_name = 'PowerShell'; tool_input = @{ command = $command } } }
 function Edit([string] $path) { @{ tool_name = 'Edit'; tool_input = @{ file_path = $path; old_string = 'a'; new_string = 'b' } } }
 
 $block = 2
@@ -77,6 +80,87 @@ Set-Content (Join-Path $hooked '.githooks/pre-commit') '#!/bin/sh'
 $script:projectDir = $plainRepo
 Assert-Guard 'Hooks inactivos en el directorio actual distinto del proyecto' (Bash 'git commit -m x') $hooked $block
 $script:projectDir = $null
+# El repositorio del commit o push se toma de cada git -C <ruta> o de un cd <ruta> && al inicio. Los casos que
+# bloquean comprueban el motivo: «hooks inactivos» y «no resoluble» no se confunden. Cada caso que bloquea
+# hacia $hooked tiene su par que permite hacia $repo, que solo pasa si la ruta se analiza bien.
+$inactive = 'hooks de git inactivos'
+$unresolved = 'no se pudo resolver'
+Assert-Guard 'git -C hacia un repositorio con los hooks inactivos' (Bash "git -C '$hooked' commit -m x") $repo $block $inactive
+Assert-Guard 'git -C hacia un repositorio con los hooks activos' (Bash "git -C '$repo' commit -m x") $hooked $allow
+Assert-Guard 'git -C sin comillas y con otra opción global' (Bash "git --no-pager -C $hooked push origin feature") $repo $block $inactive
+Assert-Guard 'git -C sin comillas y con otra opción global, hooks activos' (Bash "git --no-pager -C $repo push origin feature") $hooked $allow
+Assert-Guard 'cd al inicio con comillas dobles, hooks inactivos' (Bash "cd `"$hooked`" && git commit -m x") $repo $block $inactive
+Assert-Guard 'cd al inicio con comillas dobles, hooks activos' (Bash "cd `"$repo`" && git commit -m x") $hooked $allow
+Assert-Guard 'cd al inicio con comillas simples, hooks activos' (Bash "cd '$repo' && git add . && git commit -m x") $hooked $allow
+Assert-Guard 'git -C relativo hacia los hooks inactivos' (Bash "git -C ../$(Split-Path $hooked -Leaf) commit -m x") $repo $block $inactive
+Assert-Guard 'git -C relativo hacia los hooks activos' (Bash "git -C ../$(Split-Path $repo -Leaf) commit -m x") $hooked $allow
+Assert-Guard 'git -C de otra invocación no cambia la raíz del commit' (Bash "git -C '$repo' status && git commit -m x") $hooked $block $inactive
+Assert-Guard 'git invocado por su ruta' (Bash "`"$((Get-Command git).Source)`" -C '$hooked' commit -m x") $repo $block $inactive
+Assert-Guard 'git invocado por su ruta, hooks activos' (Bash "`"$((Get-Command git).Source)`" -C '$repo' commit -m x") $hooked $allow
+Assert-Guard 'git.exe con -C' (Bash "git.exe -C '$hooked' push origin feature") $repo $block $inactive
+Assert-Guard 'git -C con una ruta en variable no se resuelve' (Bash 'git -C "$REPO" commit -m x') $repo $block $unresolved
+Assert-Guard 'git -C con una ruta que no existe' (Bash 'git -C /no/existe/repo push origin feature') $repo $block $unresolved
+Assert-Guard 'cd al inicio con una ruta en variable no se resuelve' (Bash 'cd $(mktemp -d) && git commit -m x') $repo $block $unresolved
+Assert-Guard 'commit -C <commit> no es la opción global -C' (Bash 'git commit -C HEAD') $repo $allow
+# Un cd que no va al inicio cambia el repositorio a mitad del comando: no se sigue y se bloquea.
+# El costo conocido: un «&& cd ..» después del commit también se bloquea.
+Assert-Guard 'cd a mitad del comando'          (Bash "git status && cd '$repo' && git push origin HEAD") $hooked $block $unresolved
+Assert-Guard 'segundo cd en el comando'        (Bash "cd '$repo' && git commit -m x && cd '$hooked' && git push") $repo $block $unresolved
+Assert-Guard 'cd en otra línea'                (Bash "git status`ncd '$repo'`ngit push origin HEAD") $hooked $block $unresolved
+Assert-Guard 'cd dentro de un subshell'        (Bash "(cd '$repo' && git push origin HEAD)") $hooked $block $unresolved
+Assert-Guard 'pushd a mitad del comando'       (Bash "git status; pushd '$repo' && git push origin HEAD") $hooked $block $unresolved
+Assert-Guard 'cd sin commit ni push no se revisa' (Bash "git status && cd '$hooked' && ls") $repo $allow
+# En Windows, Git Bash escribe las rutas como /c/...; tienen que resolverse igual que C:/...
+if ($IsWindows) {
+    $msys = { param($p) '/' + $p.Substring(0, 1).ToLower() + ($p.Substring(2) -replace '\\', '/') }
+    Assert-Guard 'ruta MSYS hacia los hooks activos' (Bash "git -C $(& $msys $repo) commit -m x") $hooked $allow
+    Assert-Guard 'ruta MSYS hacia los hooks inactivos' (Bash "cd $(& $msys $hooked) && git commit -m x") $repo $block $inactive
+}
+# Un cd tras una palabra reservada, una llave o un acento grave también cambia el repositorio; env -C igual.
+Assert-Guard 'cd después de then'              (Bash "if [ -d '$repo' ]; then cd '$repo'; git commit -m x; fi") $hooked $block $unresolved
+Assert-Guard 'cd después de do'                (Bash "for d in a; do cd '$repo'; git push origin HEAD; done") $hooked $block $unresolved
+Assert-Guard 'cd después de else'              (Bash "if false; then true; else cd '$repo'; git push origin HEAD; fi") $hooked $block $unresolved
+Assert-Guard 'cd dentro de llaves'             (Bash "{ cd '$repo'; git push origin HEAD; }") $hooked $block $unresolved
+Assert-Guard 'cd dentro de acentos graves'     (Bash "x=``cd '$repo' && git push origin HEAD``") $hooked $block $unresolved
+Assert-Guard 'env -C cambia el directorio'     (Bash "env -C '$repo' git push origin HEAD") $hooked $block $unresolved
+Assert-Guard 'env --chdir cambia el directorio' (Bash "env --chdir='$repo' git commit -m x") $hooked $block $unresolved
+Assert-Guard 'palabras reservadas sin cd no bloquean' (Bash "if true; then git -C '$repo' commit -m x; fi") $hooked $allow
+# Un cd justo después de una comilla (bash -c "cd ...", sh -c 'cd ...', pwsh -c "Set-Location ...").
+Assert-Guard 'cd dentro de bash -c'            (Bash "bash -c `"cd '$repo' && git push origin HEAD`"") $hooked $block $unresolved
+Assert-Guard 'cd dentro de sh -c con comillas simples' (Bash "sh -c 'cd $repo; git commit -m y'") $hooked $block $unresolved
+Assert-Guard 'Set-Location dentro de pwsh -c'  (Bash "pwsh -c `"Set-Location '$repo'; git push origin HEAD`"") $hooked $block $unresolved
+# El nombre de git no distingue mayúsculas (Windows): Git, GIT.EXE.
+Assert-Guard 'Git -C con mayúscula'            (Bash "Git -C '$hooked' push origin feature") $repo $block $inactive
+Assert-Guard 'GIT.EXE -C en mayúsculas'        (Bash "GIT.EXE -C '$hooked' commit -m x") $repo $block $inactive
+Assert-Guard 'Git -C con mayúscula, hooks activos' (Bash "Git -C '$repo' push origin feature") $hooked $allow
+# Con la herramienta PowerShell, \ no escapa: "C:\repo\" es una cadena completa y lo que sigue se revisa.
+Assert-Guard 'PowerShell: mensaje que termina en \ no tapa el git -C que sigue' (PowerShell "git commit -m `"Corrige la ruta C:\repo\`" ; git -C `"$hooked`" push origin feature") $repo $block $inactive
+Assert-Guard 'PowerShell: mensaje que termina en \, hooks activos' (PowerShell "git -C `"$repo`" commit -m `"Corrige la ruta C:\repo\`" ; git -C `"$repo`" push origin feature") $hooked $allow
+Assert-Guard 'PowerShell: git -C mencionado en el mensaje' (PowerShell 'git commit -m "usa git -C <ruta> y ``"comillas``""') $repo $allow
+# Lo tapado de un mensaje termina en su comilla de cierre: lo que sigue sí se revisa.
+Assert-Guard 'git -C real después de un -m entre comillas' (Bash "git commit -m `"x`" && git -C `"$hooked`" push origin feature") $repo $block $inactive
+Assert-Guard 'git -C real después de --title y --body' (Bash "gh pr create --title `"a`" --body `"b`" && git -C `"$hooked`" push origin feature") $repo $block $inactive
+Assert-Guard 'git -C real después de un -m, hooks activos' (Bash "git -C `"$repo`" commit -m `"x`" && git -C `"$repo`" push origin feature") $hooked $allow
+# Mencionar git -C en el texto de un mensaje no es invocarlo; dentro de bash -c, sí.
+Assert-Guard 'git -C mencionado en el mensaje de un commit' (Bash 'git commit -m "la raíz se toma de git -C <ruta>"') $repo $allow
+Assert-Guard 'git -C mencionado en un heredoc dentro de -m' (Bash "git commit -m `"`$(cat <<'EOF'`nla raíz se toma de cada ``git -C <ruta>```nEOF`n)`"") $repo $allow
+Assert-Guard 'heredoc dentro de -m con comillas dobles adentro' (Bash "git commit -m `"`$(cat <<'EOF'`nusa `"git -C <ruta>`" y cd <otra> && git push`nEOF`n)`"") $repo $allow
+Assert-Guard 'git -C mencionado en el cuerpo de un PR' (Bash "gh pr create --title x --body 'el commit usa git -C <ruta>'") $repo $allow
+Assert-Guard 'git -C dentro de bash -c sí se revisa' (Bash "bash -c `"git -C '$hooked' commit -m x`"") $repo $block $inactive
+Assert-Guard 'git -C dentro de bash -c hacia los hooks activos' (Bash "bash -c `"git -C '$repo' commit -m x`"") $hooked $allow
+# Una cadena que termina en -m o --body no abre un mensaje: su comilla de cierre no debe tapar lo que sigue.
+Assert-Guard 'cadena que termina en -m no tapa el git -C que sigue' (Bash "git config alias.ci `"commit -m`" && git -C '$hooked' commit -m `"x`"") $repo $block $inactive
+Assert-Guard 'cadena que termina en -m, hooks activos' (Bash "git -C '$repo' config alias.ci `"commit -m`" && git -C '$repo' commit -m `"x`"") $hooked $allow
+Assert-Guard 'cadena que termina en --body no tapa el git -C que sigue' (Bash "echo 'usa --body' && git -C '$hooked' push origin feature && echo 'fin'") $repo $block $inactive
+Assert-Guard 'PowerShell: cadena que termina en -m no tapa el git -C que sigue' (PowerShell "git config alias.ci `"commit -m`" ; git -C `"$hooked`" commit -m `"x`"") $repo $block $inactive
+
+# am, merge y pull también crean commits: R2 corre en pre-applypatch y pre-merge-commit, que necesitan los hooks activos.
+Assert-Guard 'git am con los hooks inactivos'  (Bash "git -C '$hooked' am 0001-x.patch") $repo $block $inactive
+Assert-Guard 'git am con los hooks activos'    (Bash "git -C '$repo' am 0001-x.patch") $hooked $allow
+Assert-Guard 'git merge --no-ff con los hooks inactivos' (Bash "git -C '$hooked' merge --no-ff otra") $repo $block $inactive
+Assert-Guard 'git merge --no-ff con los hooks activos' (Bash "git -C '$repo' merge --no-ff otra") $hooked $allow
+Assert-Guard 'git pull con los hooks inactivos' (Bash 'git pull origin main') $hooked $block $inactive
+Assert-Guard 'git pull con los hooks activos'  (Bash 'git pull origin main') $repo $allow
 
 # R3 · configuración y checks del repositorio
 Assert-Guard 'R3 gh pr merge --admin'          (Bash 'gh pr merge 5 --squash --admin') $repo $block
@@ -104,7 +188,16 @@ Assert-Guard 'R3 permisos de Actions'          (Bash 'gh api -X PUT repos/o/r/ac
 Assert-Guard 'R3 configuración del repositorio' (Bash 'gh api -X PATCH repos/o/r -f allow_auto_merge=true') $repo $block
 Assert-Guard 'R3 gh repo edit'                 (Bash 'gh repo edit --default-branch dev') $repo $block
 Assert-Guard 'R3 mutación updateRepository'    (Bash "gh api graphql -f query='mutation { updateRepository(input:{repositoryId:\`"x\`"}) { clientMutationId } }'") $repo $block
-Assert-Guard 'R3 agregar una deploy key'       (Bash 'gh api repos/o/r/keys -f key=x -f title=x') $repo $block
+foreach ($mutation in @('createCommitOnBranch', 'mergeBranch', 'updateRef', 'updateRefs', 'createRef', 'deleteRef')) {
+    Assert-Guard "R3 mutación $mutation" (Bash "gh api graphql -f query='mutation { $mutation(input:{}) { clientMutationId } }'") $repo $block
+}
+foreach ($mutation in @('updateTeamsRepository', 'createEnvironment', 'updateEnvironment', 'deleteEnvironment')) {
+    Assert-Guard "R3 mutación $mutation" (Bash "gh api graphql -f query='mutation { $mutation(input:{}) { clientMutationId } }'") $repo $block
+}
+Assert-Guard 'R3 consulta GraphQL de entornos' (Bash "gh api graphql -f query='query { repository(owner:`"o`", name:`"r`") { environments(first:5) { totalCount } } }'") $repo $allow
+Assert-Guard 'R3 mutación GraphQL con -H antes de graphql' (Bash "gh api -H `"X-Github-Next-Global-ID: 1`" graphql -f query='mutation { createCommitOnBranch(input:{}) { clientMutationId } }'") $repo $block
+Assert-Guard 'R3 mutación GraphQL con --method antes de graphql' (Bash "gh api --method POST graphql -f query='mutation { updateRef(input:{}) { clientMutationId } }'") $repo $block
+Assert-Guard 'R3 agregar una deploy key'      (Bash 'gh api repos/o/r/keys -f key=x -f title=x') $repo $block
 Assert-Guard 'R3 permisos de un equipo'        (Bash 'gh api -X PUT orgs/o/teams/t/repos/o/r -f permission=admin') $repo $block
 Assert-Guard 'R3 leer el repositorio'          (Bash 'gh api repos/o/r') $repo $allow
 Assert-Guard 'R3 raíz del repositorio entre comillas' (Bash "gh api -X PATCH 'repos/o/r' -f default_branch=dev") $repo $block
