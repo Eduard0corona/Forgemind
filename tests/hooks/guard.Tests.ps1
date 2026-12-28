@@ -177,6 +177,15 @@ Assert-Guard 'bash -c -am en acentos graves después de git commit' (Bash "git c
 Assert-Guard 'git commit -am con $(cd … && git push)' (Bash "git commit -am `"`$(cd '$hooked' && git push origin HEAD)`"") $repo $block $unresolved
 Assert-Guard 'git commit -m con $(git -C … commit)'   (Bash "git commit -m `"`$(git -C '$hooked' commit -am y)`"") $repo $block $inactive
 Assert-Guard 'git commit -am con comillas simples y $(…) es texto' (Bash "git commit -am 'usa `$(cd x) en el mensaje'") $repo $allow
+Assert-Guard 'git commit -m con acento grave'    (Bash "git commit -m `"``cd '$hooked' && git push origin HEAD```"") $repo $block $unresolved
+Assert-Guard 'PowerShell: git commit -m con $(…)' (PowerShell "git commit -m `"`$(cd '$hooked'; git push origin HEAD)`"") $repo $block $unresolved
+Assert-Guard 'PowerShell: mensaje con acento grave de escape es texto' (PowerShell 'git commit -m "usa `"cd`" aquí"') $repo $allow
+# -m, -b y -t sueltos son mensajes solo de git o gh: con bash -c, la cadena se ejecuta.
+Assert-Guard 'bash -c -m no es un mensaje'     (Bash "bash -c -m `"cd '$hooked' && git push origin HEAD`"") $repo $block $unresolved
+Assert-Guard 'bash -c -t no es un mensaje'     (Bash "bash -c -t `"cd '$hooked' && git push origin HEAD`"") $repo $block $unresolved
+Assert-Guard 'gh pr create --body con cd es texto' (Bash "gh pr create --title x --body `"usa cd al inicio`" && git push origin HEAD") $repo $allow
+# Lo que sigue a la etiqueta en la línea del heredoc se ejecuta.
+Assert-Guard 'heredoc con comandos después de la etiqueta en -m' (Bash "git commit -m `"`$(cat <<'EOF' && cd '$hooked' && git push origin HEAD`nmsg`nEOF`n)`"") $repo $block $unresolved
 # Las formas de saltarse un alias (\cd, "cd", 'cd') y una redirección pegada (cd>/dev/null) también son cd.
 Assert-Guard 'bash: \cd a mitad del comando'   (Bash "git status; \cd '$hooked' && git push origin HEAD") $repo $block $unresolved
 Assert-Guard 'bash: "cd" entre comillas'       (Bash "git status; `"cd`" '$hooked' && git push origin HEAD") $repo $block $unresolved
