@@ -22,15 +22,19 @@ if [ "${#areas[@]}" -eq 0 ]; then
   echo "::error::No hay áreas de revisión: el job config falló o no corrió, así que el PR no se revisó"
   exit 1
 fi
-# Un resultado de un área que no está en la configuración se publica igual; la lista es lo que detecta uno faltante.
+# Solo cuentan los resultados de las áreas de la configuración. Un resultado de otra área no se suma: hace fallar la
+# revisión, porque no se sabe de dónde salió.
+extra=()
 for file in "$RESULTS_DIR"/*.json; do
   [ -e "$file" ] || continue
   area=$(basename "$file" .json)
-  [[ " ${areas[*]} " == *" $area "* ]] || areas+=("$area")
+  [[ " ${areas[*]} " == *" $area "* ]] || extra+=("$area")
 done
+# Un área sin resultado, con un archivo que no es JSON o cuyo campo area no coincide con su nombre cuenta como fallida.
 RESULT=$(for area in "${areas[@]}"; do
-  if [ -f "$RESULTS_DIR/$area.json" ]; then
-    cat "$RESULTS_DIR/$area.json"
+  file="$RESULTS_DIR/$area.json"
+  if [ -f "$file" ] && jq -e --arg area "$area" 'type == "object" and .area == $area' "$file" > /dev/null 2>&1; then
+    cat "$file"
   else
     jq -n --arg area "$area" '{area: $area, title: $area, status: "failed"}'
   fi
@@ -76,8 +80,15 @@ jq -r --arg m "$marker" --arg sha "${HEAD_SHA:-}" '
   + (if any(.areas[]; .status == "empty") and any(.areas[]; .status != "empty") then
       "\n\nSin cambios en: " + ([.areas[] | select(.status == "empty") | .title] | join(", ")) + "."
     else "" end)' <<<"$RESULT" > "$BODY_FILE"
+if [ "${#extra[@]}" -gt 0 ]; then
+  printf '\n\n**Revisión no confiable**: hay un resultado ajeno a la configuración (%s).\n' "${extra[*]}" >> "$BODY_FILE"
+fi
 
 status=0
+if [ "${#extra[@]}" -gt 0 ]; then
+  echo "::error::Hay un resultado ajeno a la configuración de la revisión: ${extra[*]}"
+  status=1
+fi
 if [ "$(jq '.blocker' <<<"$RESULT")" -gt 0 ]; then
   echo "::error::La revisión de Claude reportó hallazgos BLOCKER"
   status=1

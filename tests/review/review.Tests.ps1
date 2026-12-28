@@ -46,7 +46,11 @@ Assert-True 'El script del veredicto existe' (Test-Path $summary)
 function Invoke-Summary([string] $name, [hashtable[]] $results, [string] $areas, [int] $expected, [string] $mustSay = '') {
     $dir = Join-Path ([IO.Path]::GetTempPath()) ('review-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory $dir | Out-Null
-    foreach ($r in $results) { ($r | ConvertTo-Json -Compress) | Set-Content -Encoding utf8 (Join-Path $dir "$($r.area).json") }
+    foreach ($r in $results) {
+        $file = if ($r.ContainsKey('file')) { $r.file } else { $r.area }
+        $copy = $r.Clone(); $copy.Remove('file')
+        ($copy | ConvertTo-Json -Compress) | Set-Content -Encoding utf8 (Join-Path $dir "$file.json")
+    }
     $env:RESULTS_DIR = $dir; $env:REVIEW_AREAS = $areas; $env:HEAD_SHA = 'abc1234'; $env:BODY_FILE = Join-Path $dir 'body.md'
     $out = if (Test-Path $summary) { (& bash $summary 2>&1) -join "`n" } else { 'sin script' }
     $code = if (Test-Path $summary) { $LASTEXITCODE } else { -1 }
@@ -67,6 +71,8 @@ Invoke-Summary 'Verde: un PR sin cambios que revisar' @(@{ area = 'a'; title = '
 Invoke-Summary 'Rojo: sin áreas ni resultados (config falló)' @() '' 1 'no hay áreas'
 Invoke-Summary 'Rojo: resultado «reviewed» sin conteos' @(@{ area = 'a'; title = 'A'; status = 'reviewed' }) 'a' 1 'su revisión falló'
 Invoke-Summary 'Rojo: resultado con un conteo de texto' @(($clean.Clone()) | ForEach-Object { $_.blocker = '1'; $_ }) 'a' 1 'su revisión falló'
+Invoke-Summary 'Rojo: un resultado limpio de un área que no está en la configuración' @($clean, (($clean.Clone()) | ForEach-Object { $_.area = 'ajena'; $_.title = 'Ajena'; $_ })) 'a' 1 'resultado ajeno'
+Invoke-Summary 'Rojo: el área del resultado no coincide con su archivo' @((($clean.Clone()) | ForEach-Object { $_.area = 'otra'; $_.file = 'a'; $_ })) 'a' 1 'su revisión falló'
 Invoke-Summary 'Rojo: resultado con un estado desconocido' @(@{ area = 'a'; title = 'A'; status = 'raro' }) 'a' 1 'su revisión falló'
 
 # La configuración: validación y cobertura del diff, en un repositorio git temporal.
@@ -127,8 +133,14 @@ Assert-True 'El job claude-review corre aunque config o las áreas fallen (no se
 $save = Get-Step "Save the area's result"
 Assert-True 'Una área sin archivo de ejecución queda «not-run», no «empty»' ($save -match '(?m)^\s+status=not-run\s*$' -and ([regex]::Matches($save, 'status=empty')).Count -eq 1 -and $save -match '"\$EMPTY" = true \]; then\s+status=empty')
 Assert-True 'Solo un resultado con el esquema completo cuenta como «reviewed»' ($save -match '\.blocker, \.major, \.minor' -and $save -match '\.incomplete \| type == "boolean"')
+Assert-True 'Un resultado de una action fallida no cuenta como «reviewed»' ($save -match 'elif \[ "\$OUTCOME" = success \] && \[ -n "\$RESULT" \]')
 $publish = Get-Step 'Publish review summary'
 Assert-True 'El resumen se publica también si config falló (no queda el comentario viejo)' ($publish -match '(?m)^        if: >-\s+always\(\) &&')
+$checkout = [regex]::Match([regex]::Match($wf, '(?ms)^  claude-review:\r?\n(.*)\z').Groups[1].Value, '(?ms)^      - name: Checkout repository\r?\n(.*?)(?=^      - name: )').Groups[1].Value
+Assert-True 'El checkout del job claude-review también corre después de un paso en rojo' ($checkout -match '(?m)^        if: >-\s+always\(\) &&')
+$download = Get-Step "Download the areas' results"
+Assert-True 'La descarga de resultados también corre después de un paso en rojo' ($download -match '(?m)^        if: >-\s+always\(\) &&')
+Assert-True 'Sin el script en la base, el resumen dice «Revisión no realizada» y el check queda en rojo' ($publish -match 'if ! git show "\$BASE_SHA:\.github/scripts/claude-review-summary\.sh"' -and $publish -match 'Revisión no realizada')
 $badConfig = Get-Step 'Configuración no disponible'
 Assert-True 'Un job config fallido deja el check en rojo (B1)' ($badConfig -match "needs\.config\.result != 'success'" -and $badConfig -match '(?m)^\s+exit 1\s*$')
 Assert-True 'La matriz de áreas sale de la configuración' ($wf -match 'fromJSON\(needs\.config\.outputs\.areas\)')

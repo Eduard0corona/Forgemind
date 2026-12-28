@@ -260,7 +260,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/claude-review-result"
           if [ "$EMPTY" = true ]; then
             status=empty
-          elif [ -n "$RESULT" ] && jq -e '
+          elif [ "$OUTCOME" = success ] && [ -n "$RESULT" ] && jq -e '
               type == "object"
               and ([.blocker, .major, .minor] | all(type == "number" and . >= 0 and . == floor))
               and (.incomplete | type == "boolean") and (.skipped | type == "array") and (.summary | type == "string")' \
@@ -332,8 +332,14 @@ jobs:
           echo "::error::El job config no terminó bien (resultado: ${{ needs.config.result }}): la configuración de la revisión falta, no es válida o sus áreas no cubren todo el diff. El PR no se revisó."
           exit 1
 
-      # El script del veredicto se lee del SHA de la base, como la configuración.
+      # El script del veredicto se lee del SHA de la base, como la configuración. Este paso y los dos siguientes corren
+      # también después de «Configuración no disponible», para reemplazar el resumen anterior.
       - name: Checkout repository
+        if: >-
+          always() &&
+          github.event.pull_request.draft == false &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.actor != 'dependabot[bot]'
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0
@@ -341,6 +347,11 @@ jobs:
 
       # Un área cuyo resultado nunca llegó (su job venció o falló antes de guardarlo) cuenta como fallida más abajo.
       - name: Download the areas' results
+        if: >-
+          always() &&
+          github.event.pull_request.draft == false &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.actor != 'dependabot[bot]'
         continue-on-error: true
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
@@ -370,11 +381,20 @@ jobs:
           REVIEW_AREAS: ${{ needs.config.outputs.area_ids }}
         run: |
           marker='<!-- claude-code-review -->'
-          git show "$BASE_SHA:.github/scripts/claude-review-summary.sh" > "$RUNNER_TEMP/claude-review-summary.sh"
           export RESULTS_DIR="$RUNNER_TEMP/claude-review-results" BODY_FILE="$RUNNER_TEMP/claude-review-body.md"
           mkdir -p "$RESULTS_DIR"
           status=0
-          bash "$RUNNER_TEMP/claude-review-summary.sh" || status=$?
+          # Sin el script en la base (por ejemplo, antes de que se fusione) no hay veredicto: el resumen lo dice y el
+          # check queda en rojo, en lugar de dejar a la vista el de un commit anterior.
+          if ! git show "$BASE_SHA:.github/scripts/claude-review-summary.sh" > "$RUNNER_TEMP/claude-review-summary.sh"; then
+            printf '%s\n%s\n\n%s\n' "$marker" \
+              "**Revisión no realizada**: la rama base no tiene \`.github/scripts/claude-review-summary.sh\`." \
+              "Commit evaluado: \`$HEAD_SHA\`" > "$BODY_FILE"
+            echo "::error::La rama base no tiene el script del veredicto: el PR no se revisó"
+            status=1
+          else
+            bash "$RUNNER_TEMP/claude-review-summary.sh" || status=$?
+          fi
 
           id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
             --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" \
