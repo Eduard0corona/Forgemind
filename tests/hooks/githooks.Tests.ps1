@@ -153,6 +153,19 @@ git -C $g add b.cs
 git -C $g commit -q -m 'b'
 git -C $g switch -q feature
 Assert-Git 'pre-merge-commit permite un merge normal' $g @('merge', '-q', '--no-ff', '--no-edit', 'limpia') $true
+# El par que permite de pre-applypatch: un parche limpio se aplica y queda su commit. format-patch -o escribe
+# el archivo con git, sin pasar por Set-Content, para que en Windows no cambien los finales de línea.
+git -C $g switch -q -c parche
+Set-Content (Join-Path $g 'c.cs') 'var c = 3;'
+git -C $g add c.cs
+git -C $g commit -q -m 'parche limpio'
+$patchDir = Join-Path ([IO.Path]::GetTempPath()) ("githooks-am-" + [guid]::NewGuid().ToString('N'))
+$cleanAm = @(git -C $g format-patch -1 -o $patchDir)[0]
+git -C $g switch -q feature
+Assert-Git 'pre-applypatch permite un parche limpio' $g @('am', '-q', $cleanAm) $true
+$count++
+if ((git -C $g log -1 --format=%s) -eq 'parche limpio' -and (Test-Path (Join-Path $g 'c.cs'))) { Write-Host 'ok   el commit del parche limpio queda en feature' }
+else { $failures++; Write-Host 'FAIL el commit del parche limpio no quedó en feature' }
 
 # Fallan cerrado: sin pwsh en el PATH, el hook rechaza. En Windows, git arma su propio PATH para los
 # hooks, así que el caso corre solo donde se puede quitar pwsh del PATH sin quitar sh.

@@ -6,7 +6,7 @@
 # confirma o se empuja. Esta guarda cuida que esos hooks estén activos y que no se omitan:
 #   RH commit, push, am, merge o pull con los hooks inactivos en el repositorio del cwd, de git -C <ruta> o
 #      de un cd <ruta> && al inicio (si la ruta no se resuelve, o hay un cd en otra posición, se bloquea);
-#      --no-verify o commit -n; cambios a core.hooksPath;
+#      --no-verify, commit -n o am -n; cambios a core.hooksPath;
 #      configuración de git por variables de entorno
 # Reglas siempre activas:
 #   R3 gh pr merge --admin; escrituras por gh api (REST o mutaciones de GraphQL) a rulesets, protección de
@@ -27,6 +27,8 @@ function Test-GitHooks([string] $command, [string] $dir) {
     # git acepta prefijos únicos de una opción larga: --no-veri, --no-verif.
     if ($command -match '--no-veri(f(y)?)?\b') { return 'omitir los hooks de git con --no-verify' }
     if ($command -cmatch '\bcommit\b[^;&|\n]*\s-(?!-)[abd-ln-zABDEG-Z]*n') { return 'omitir los hooks de git con commit -n' }
+    # En git am, -n es --no-verify y omite pre-applypatch (R2 en am). am tiene que ser el subcomando de git.
+    if ($command -cmatch '\bgit\s+(?:-[Cc]\s*(?:"[^"]*"|''[^'']*''|\S+)\s+)*am\b[^;&|\n]*\s-(?!-)[A-Za-z0-9]*n') { return 'omitir los hooks de git con am -n' }
     # Cada comando que nombra core.hooksPath tiene que ser solo activarlo (.githooks) o leerlo (--get, --get-all).
     foreach ($segment in ($command -split '&&|\|\||[;|\n]')) {
         if ($segment -match 'core\.hookspath' -and $segment -notmatch $HooksPathAllowed) { return 'cambio a core.hooksPath' }

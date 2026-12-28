@@ -67,6 +67,11 @@ Assert-Guard 'Commit con -n y mensaje pegado'  (Bash 'git commit -nm"wip"') $rep
 Assert-Guard 'Commit con -an y mensaje pegado' (Bash "git commit -anm'arreglo 2'") $repo $block
 Assert-Guard 'Commit con mensaje pegado que contiene n' (Bash 'git commit -mfoon') $repo $allow
 Assert-Guard 'Push con --no-verify'            (Bash 'git push --no-verify origin feature') $repo $block
+Assert-Guard 'am con -n'                       (Bash 'git am -n 0001-x.patch') $repo $block
+Assert-Guard 'am con -n combinado'             (Bash 'git am -3n 0001-x.patch') $repo $block
+Assert-Guard 'am con -C y -n'                  (Bash "git -C `"$repo`" am -n 0001-x.patch") $repo $block
+Assert-Guard 'am sin -n'                       (Bash 'git am -3 0001-x.patch') $repo $allow
+Assert-Guard 'log con am en el autor y -n'     (Bash 'git log --author=am -n 5') $repo $allow
 Assert-Guard 'Commit con --no-verify abreviado' (Bash 'git commit --no-veri -m x') $repo $block
 Assert-Guard 'core.hooksPath por -c'           (Bash 'git -c core.hooksPath=/dev/null commit -m x') $repo $block
 Assert-Guard 'Quitar core.hooksPath'           (Bash 'git config --unset core.hooksPath') $repo $block
