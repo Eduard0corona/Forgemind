@@ -204,6 +204,11 @@ Assert-Guard 'PowerShell: if { git commit -m } con cd en el mensaje' (PowerShell
 Assert-Guard 'PowerShell: Set-Location calificado por módulo al inicio' (PowerShell "Microsoft.PowerShell.Management\Set-Location '$hooked'; git commit -m m") $repo $block $unresolved
 Assert-Guard 'PowerShell: Push-Location calificado por módulo a mitad' (PowerShell "Write-Host x; Microsoft.PowerShell.Management\Push-Location '$hooked'; git push origin HEAD") $repo $block $unresolved
 Assert-Guard 'PowerShell: una ruta con \cd\ no es un cd' (PowerShell "Get-Content C:\cd\notas.txt; git commit -m m") $repo $allow
+# En PowerShell, las comillas tipográficas también cierran una cadena: un mensaje que las lleva no se tapa.
+$ldq = [string][char]0x201C; $rsq = [string][char]0x2019
+Assert-Guard 'PowerShell: comilla tipográfica dentro de -m' (PowerShell ("git commit -m `"nota " + $ldq + "; Set-Location '$hooked'; git push origin HEAD; " + $ldq + " fin`"")) $repo $block $unresolved
+Assert-Guard 'PowerShell: comilla tipográfica simple dentro de -m' (PowerShell ("git commit -m 'nota " + $rsq + "; Set-Location ''$hooked''; git push origin HEAD; " + $rsq + " fin'")) $repo $block $unresolved
+Assert-Guard 'Bash: una comilla tipográfica es texto en -m' (Bash ("git commit -m `"usa " + $ldq + "cd" + $ldq + " al inicio`"")) $repo $allow
 # El here-string de PowerShell y el heredoc de git commit -F - no se tapan: un cd mencionado ahí bloquea
 # (falso positivo conocido, documentado en CLAUDE.md), y ningún comando escondido detrás de su cierre pasa.
 Assert-Guard 'PowerShell: here-string literal en -m con cd' (PowerShell "git commit -m @'`nfix(guarda): RH ve un cd en el brazo de un case`n'@") $repo $block $unresolved
