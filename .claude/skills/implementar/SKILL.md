@@ -41,7 +41,7 @@ Las restricciones del plan siguen valiendo: sin Docker en pruebas ni en la CI, s
    ```bash
    gh api repos/OWNER/REPO/pulls -f title="TNN · Título" -f head=tNN-tema-corto -f base=main -F draft=true -F body=@/ruta/al/cuerpo.md --jq '.number'
    ```
-3. **Esperar la CI** del último commit. Si queda en rojo, lee el log del job, encuentra la causa, corrígela con su prueba y vuelve a empujar. Después de tres intentos sin verde, se detiene y reporta qué falla y por qué.
+3. **Esperar la CI** del último commit. «La CI» son todos los checks salvo el de la revisión automática (`claude-review` y sus áreas `review (…)`): en borrador ese check sale en rojo a propósito, porque la revisión no corre hasta que el PR está listo (PLAN-003 §6, cambio 1). No cuenta como fallo ni gasta intentos. Si otro check queda en rojo, lee el log del job, encuentra la causa, corrígela con su prueba y vuelve a empujar. Después de tres intentos sin verde, se detiene y reporta qué falla y por qué.
 4. **Listo para revisión** cuando la CI esté en verde. La API REST de GitHub no tiene un endpoint para esto: se usa la mutación de GraphQL con el `node_id` del PR.
    ```bash
    id=$(gh api repos/OWNER/REPO/pulls/N --jq .node_id)
@@ -73,6 +73,7 @@ La CI del PR no puede quedar en verde sin el workflow. En ese caso, «Terminada 
 | Implementar antes de escribir la prueba | La prueba primero, con la salida de su fallo en el PR |
 | Empezar con una dependencia sin fusionar | Comprobar «Depende de» y detenerse si falta algo |
 | Marcar el PR como listo con la CI en rojo | Primero la CI en verde en el último commit |
+| Contar el rojo de `claude-review` en borrador como fallo de la CI | Ese check espera a que el PR esté listo; se excluye |
 | Adelantar trabajo de otro issue | Solo lo que piden los criterios y «Terminada cuando» del issue |
 | Fusionar el PR | En F3 fusiona el propietario |
 | Escribir un workflow o un archivo de `.claude/` | Proponer su contenido en el PR y dejar que lo agregue el propietario |
