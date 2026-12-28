@@ -133,6 +133,8 @@ function Get-TargetRepoRoots([string] $command, [string] $dir) {
     $before = if ($script:tool -eq 'PowerShell') { '(?<![\w./\\:-])' } else { '(?<![\w./:=-])' }
     $after = '(?=\s|$|[;&|()<>\\"'']|\.\.|\.[\\/]|\.(?:\s|$))'
     if ($rest -match ($before + '(?:cd|chdir|pushd|popd|Set-Location|Push-Location|Pop-Location|sl)' + $after)) { return $null }
+    # En PowerShell, el cmdlet calificado por su módulo (Microsoft.PowerShell.Management\Set-Location) salta un alias.
+    if ($script:tool -eq 'PowerShell' -and $command -match ('(?<![\w./\\:-])[\w.]+\\(?:Set-Location|Push-Location|Pop-Location)' + $after)) { return $null }
     # env -C <ruta> / env --chdir=<ruta> (GNU) también corre el comando en otro directorio.
     if ($rest -match '\benv\b[^;&|\n]*\s(?:-C|--chdir)\b') { return $null }
     $roots = @()

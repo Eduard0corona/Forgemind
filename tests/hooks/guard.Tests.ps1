@@ -200,6 +200,10 @@ Assert-Guard '$(git commit --dry-run) y luego bash -c -am' (Bash "`$(git commit 
 Assert-Guard 'PowerShell: if (git status) { bash -c -m }' (PowerShell "if (git status) { bash -c -m `"cd '$hooked' && git push origin HEAD`" }") $repo $block $unresolved
 Assert-Guard 'case con git commit -m y cd en el mensaje' (Bash 'case x in x) git commit -m "usa cd al inicio";; esac') $repo $allow
 Assert-Guard 'PowerShell: if { git commit -m } con cd en el mensaje' (PowerShell 'if ($true) { git commit -m "usa cd al inicio" }') $repo $allow
+# El nombre calificado por módulo (Microsoft.PowerShell.Management\Set-Location) salta un alias: también es un cd.
+Assert-Guard 'PowerShell: Set-Location calificado por módulo al inicio' (PowerShell "Microsoft.PowerShell.Management\Set-Location '$hooked'; git commit -m m") $repo $block $unresolved
+Assert-Guard 'PowerShell: Push-Location calificado por módulo a mitad' (PowerShell "Write-Host x; Microsoft.PowerShell.Management\Push-Location '$hooked'; git push origin HEAD") $repo $block $unresolved
+Assert-Guard 'PowerShell: una ruta con \cd\ no es un cd' (PowerShell "Get-Content C:\cd\notas.txt; git commit -m m") $repo $allow
 # El here-string de PowerShell y el heredoc de git commit -F - no se tapan: un cd mencionado ahí bloquea
 # (falso positivo conocido, documentado en CLAUDE.md), y ningún comando escondido detrás de su cierre pasa.
 Assert-Guard 'PowerShell: here-string literal en -m con cd' (PowerShell "git commit -m @'`nfix(guarda): RH ve un cd en el brazo de un case`n'@") $repo $block $unresolved
