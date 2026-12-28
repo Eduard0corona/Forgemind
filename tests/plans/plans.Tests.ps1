@@ -87,7 +87,9 @@ function Test-ImplementarText([string] $SkillText) {
     # PR, paso 1: push nombrando la rama, nunca a secas.
     Add-Check 'push-explicito' '/implementar, «PR» paso 1: git push -u origin tNN-… y nunca git push a secas ni a main' (
         @(Get-CodeBlocks $pushStep | Where-Object { $_ -match '(?m)^\s*git push -u origin tNN-[\w-]+\s*$' }).Count -gt 0 -and
-        $pushStep -match 'Nunca `git push` a secas ni a `main`')
+        $pushStep -match 'Nunca `git push` a secas ni a `main`' -and
+        @(Get-CodeBlocks $text | ForEach-Object { [regex]::Matches($_, '(?m)^.*\bgit(?:\.exe)?(?:\s+(?:-[Cc]\s*\S+|--?[A-Za-z]\S*))*\s+push\b.*$') } |
+            Where-Object { $_.Value -notmatch '^\s*git push -u origin tNN-[\w-]+\s*$' }).Count -eq 0)
 
     # PR, paso 3: el rojo de claude-review se excluye solo en borrador.
     Add-Check 'excepcion-solo-borrador' '/implementar, «PR» paso 3: el rojo de claude-review se excluye solo mientras el PR está en borrador' (
@@ -217,6 +219,10 @@ $implementarFixtures = @(
        Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push -u origin tNN-tema-corto`n   gh pr merge N --squash`n" }
     @{ Nombre = 'un bloque con mergePullRequest'; Clave = 'no-fusiona'
        Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push -u origin tNN-tema-corto`n   gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: `"x`"}) { clientMutationId } }'`n" }
+    @{ Nombre = 'un bloque con git push a secas agregado'; Clave = 'push-explicito'
+       Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push -u origin tNN-tema-corto`n   git push`n" }
+    @{ Nombre = 'un bloque con git -C … push a main agregado'; Clave = 'push-explicito'
+       Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push -u origin tNN-tema-corto`n   git -C /ruta/al/clon push origin HEAD:main`n" }
     @{ Nombre = 'un bloque con git -C … merge'; Clave = 'no-fusiona'
        Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push -u origin tNN-tema-corto`n   git -C /ruta/al/clon merge tNN-tema-corto`n" }
     @{ Nombre = 'un bloque con git merge'; Clave = 'no-fusiona'

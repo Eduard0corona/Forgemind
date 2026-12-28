@@ -403,6 +403,18 @@ Assert-Guard 'R4 ri de .claude'                (PowerShell 'ri .claude -Recurse'
 Assert-Guard 'R4 erase de CLAUDE.md'           (PowerShell 'erase CLAUDE.md') $factory $block
 Assert-Guard 'R4 ren de un workflow'           (PowerShell 'ren .github\workflows\ci.yml ci.off') $factory $block
 Assert-Guard 'R4 Get-Content de un workflow no escribe' (PowerShell 'Get-Content .github/workflows/ci.yml') $factory $allow
+# Los alias de copia, movimiento y creación de PowerShell en Windows, y xcopy, robocopy y patch, también escriben.
+Assert-Guard 'R4 copy a un workflow'           (PowerShell 'copy C:\tmp\ci.yml .github\workflows\ci.yml') $factory $block
+Assert-Guard 'R4 move a la guarda'             (PowerShell 'move C:\tmp\x.ps1 .claude\hooks\guard.ps1') $factory $block
+Assert-Guard 'R4 cpi a un workflow'            (PowerShell 'cpi C:\tmp\ci.yml .github\workflows\ci.yml') $factory $block
+Assert-Guard 'R4 mi a la guarda'               (PowerShell 'mi C:\tmp\x.ps1 .claude\hooks\guard.ps1') $factory $block
+Assert-Guard 'R4 ni en .claude'                (PowerShell "ni .claude\settings.json -Value '{}' -Force") $factory $block
+Assert-Guard 'R4 ac a CLAUDE.md'               (PowerShell 'ac CLAUDE.md x') $factory $block
+Assert-Guard 'R4 xcopy a un workflow'          (PowerShell 'xcopy C:\tmp\ci.yml .github\workflows\') $factory $block
+Assert-Guard 'R4 robocopy a los workflows'     (PowerShell 'robocopy C:\tmp .github\workflows ci.yml') $factory $block
+Assert-Guard 'R4 patch de CLAUDE.md'           (Bash 'patch CLAUDE.md /tmp/x.diff') $factory $block
+Assert-Guard 'R4 otro clon: copy a un workflow' (PowerShell "copy /tmp/ci.yml ../$otherLeaf/.github/workflows/ci.yml") $forge $block
+Assert-Guard 'R4 clon sin marcador: copy a un workflow' (PowerShell "copy /tmp/ci.yml ../$plainLeafEarly/.github/workflows/ci.yml") $forge $allow
 # Un texto con dos barras al inicio cuenta como ruta de red solo con forma de //servidor/recurso.
 Assert-Guard 'R4 sin marcador: grep con \d+ hacia un archivo' (Bash 'grep -P "\\d+" CLAUDE.md > /tmp/out') $forge $allow
 Assert-Guard 'R4 sin marcador: comentario // en CLAUDE.md' (Bash "echo '// nota' >> CLAUDE.md") $forge $allow
