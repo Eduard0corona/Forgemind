@@ -442,6 +442,11 @@ Assert-Guard 'R4 then unlink'                  (Bash 'if [ -f .claude/settings.j
 Assert-Guard 'R4 do shred'                     (Bash 'for f in .claude/hooks/*; do shred -u "$f"; done') $factory $block
 Assert-Guard 'R4 else rmdir'                   (Bash 'if false; then true; else rmdir .claude/skills/x; fi') $factory $block
 Assert-Guard 'R4 unlink entre acentos graves'  (Bash 'echo `unlink .claude/settings.json`') $factory $block
+Assert-Guard 'R4 if unlink'                    (Bash 'if unlink .claude/settings.json; then echo ok; fi') $factory $block
+Assert-Guard 'R4 while rmdir'                  (Bash 'while rmdir .claude/skills/x; do sleep 1; done') $factory $block
+Assert-Guard 'R4 until shred'                  (Bash 'until shred -u .claude/hooks/guard.ps1; do sleep 1; done') $factory $block
+Assert-Guard 'R4 elif patch'                   (Bash 'if false; then true; elif patch CLAUDE.md /tmp/x.diff; then true; fi') $factory $block
+Assert-Guard 'R4 ! shred'                      (Bash '! shred -u .claude/hooks/guard.ps1') $factory $block
 # Un comodín que se expande a una ruta protegida también la nombra.
 Assert-Guard 'R4 rm -rf .github/*'             (Bash 'rm -rf .github/*') $factory $block
 Assert-Guard 'R4 Remove-Item .github\*'        (PowerShell 'Remove-Item .github\* -Recurse -Force') $factory $block
