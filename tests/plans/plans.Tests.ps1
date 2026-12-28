@@ -107,7 +107,8 @@ function Test-ImplementarText([string] $SkillText) {
     # PR, paso 5: tope de tres rondas de corrección; al llegar, se detiene y reporta sin pedir el merge.
     Add-Check 'tope-rondas' '/implementar, «PR» paso 5: tope de tres rondas con BLOCKER o MAJOR, y después se detiene sin pedir el merge' (
         $reviewStep -match '\*\*Tope de tres rondas\*\* de corrección con BLOCKER o MAJOR' -and
-        $reviewStep -match 'se detiene y reporta el estado exacto[^\n]*\*\*sin pedir el merge\*\*')
+        $reviewStep -match 'se detiene y reporta el estado exacto[^\n]*\*\*sin pedir el merge\*\*' -and
+        $reviewStep -match 'El contador vive en el PR \(un comentario con el head, los hallazgos y la ronda\), así que no se reinicia al relanzar la sesión, al cambiar de agente ni con otro push de la misma corrección')
 
     # Terminado: todos los checks en verde y la revisión completa antes de pedir el merge.
     Add-Check 'terminado-completo' '/implementar: pide el merge solo con todos los checks en verde, claude-review incluido, y la revisión completa' (
@@ -124,7 +125,9 @@ function Test-ImplementarText([string] $SkillText) {
     Add-Check 'retoma-head-nuevo' '/implementar, «Rutas protegidas»: con el archivo del propietario retoma desde el paso 3 sobre el head nuevo' (
         $protected -match 'retoma desde el paso 3 de «PR» sobre el head nuevo' -and
         $protected -match 'corre la CI, marca el PR como listo \(paso 4\) y atiende la revisión del resto del diff \(paso 5\)' -and
-        $protected -match 'Una edición del propietario invalida la CI y la revisión previas')
+        $protected -match 'Una edición del propietario invalida la CI y la revisión previas' -and
+        $protected -match 'vuelve a comprobar las dependencias y compara el archivo agregado con el que propuso' -and
+        $protected -match 'Si el archivo agregado es el propio workflow de la revisión y `claude-review` no corre o queda incompleta, hace falta otra revisión independiente completa de ese head')
 
     # No fusiona: lo dice al inicio y ningún bloque de código fusiona.
     Add-Check 'no-fusiona' '/implementar: no fusiona, y ningún bloque de código hace merge' (
@@ -166,6 +169,11 @@ $implementarFixtures = @(
     @{ Nombre = 'ccr como camino normal'; Clave = 'ccr-solo-nube'
        Antes = 'En una sesión de Claude Code en la nube, donde GraphQL está bloqueado, se usa el endpoint que da su proxy:'
        Despues = 'También se puede usar el endpoint:' }
+    @{ Nombre = 'el contador de rondas se reinicia con la sesión'; Clave = 'tope-rondas'
+       Antes = 'así que no se reinicia al relanzar la sesión, al cambiar de agente ni con otro push de la misma corrección'
+       Despues = 'y empieza de nuevo en cada sesión' }
+    @{ Nombre = 'el contador de rondas no vive en el PR'; Clave = 'tope-rondas'
+       Antes = 'El contador vive en el PR (un comentario con el head, los hallazgos y la ronda)'; Despues = 'El contador lo lleva la sesión' }
     @{ Nombre = 'sin tope de rondas'; Clave = 'tope-rondas'
        Antes = '**Tope de tres rondas**'; Despues = '**Rondas**' }
     @{ Nombre = 'pide el merge al llegar al tope'; Clave = 'tope-rondas'
@@ -181,6 +189,10 @@ $implementarFixtures = @(
        Antes = '2. No escribas el archivo protegido.'; Despues = '2. Escribe el archivo protegido.' }
     @{ Nombre = 'no retoma sobre el head nuevo'; Clave = 'retoma-head-nuevo'
        Antes = 'retoma desde el paso 3 de «PR» sobre el head nuevo'; Despues = 'retoma desde el paso 5' }
+    @{ Nombre = 'no compara el archivo agregado con el propuesto'; Clave = 'retoma-head-nuevo'
+       Antes = ' y compara el archivo agregado con el que propuso'; Despues = '' }
+    @{ Nombre = 'sin revisión independiente si el workflow de la revisión no corre'; Clave = 'retoma-head-nuevo'
+       Antes = 'hace falta otra revisión independiente completa de ese head'; Despues = 'basta con la CI' }
     @{ Nombre = 'la edición del propietario no invalida lo previo'; Clave = 'retoma-head-nuevo'
        Antes = 'Una edición del propietario invalida la CI y la revisión previas'; Despues = 'La CI y la revisión previas siguen valiendo' }
     @{ Nombre = 'un bloque de código que fusiona'; Clave = 'no-fusiona'

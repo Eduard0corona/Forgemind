@@ -169,6 +169,10 @@ Assert-Guard 'git -C mencionado en el cuerpo de un PR' (Bash "gh pr create --tit
 # Lo que bash expande dentro de un mensaje entre comillas dobles sí se ejecuta: no se tapa.
 $otherHooked = Split-Path $hooked -Leaf
 Assert-Guard 'commit en otro repo dentro de $(...) en --body' (Bash "gh pr comment 1 --body `"`$(git -C ../$otherHooked commit -am x)`"") $repo $block $inactive
+# Un heredoc con la etiqueta sin comillas, o una $(...) después del heredoc, también se ejecuta: no se tapa.
+Assert-Guard 'heredoc sin comillas con git -C en -m' (Bash "git commit -m `"`$(cat <<EOF`nx `$(git -C ../$otherHooked commit -am y)`nEOF`n)`"") $repo $block $inactive
+Assert-Guard '$(...) después de un heredoc con comillas en -m' (Bash "git commit -m `"`$(cat <<'EOF'`nx`nEOF`n)`$(git -C ../$otherHooked commit -am y)`"") $repo $block $inactive
+Assert-Guard 'heredoc con comillas en -m sigue tapado' (Bash "git commit -m `"`$(cat <<'EOF'`nusa git -C <ruta> commit`nEOF`n)`"") $repo $allow
 Assert-Guard 'cd y commit dentro de $(...) en -m'  (Bash "git commit -m `"`$(cd ../$otherHooked && git commit -am x)`"") $repo $block
 Assert-Guard 'commit en otro repo con acento grave en --body' (Bash "gh pr comment 1 --body `"``git -C ../$otherHooked commit -am x```"") $repo $block $inactive
 Assert-Guard 'PowerShell: commit en otro repo dentro de $(...) en -m' (PowerShell "git commit -m `"`$(git -C ../$otherHooked commit -am x)`"") $repo $block $inactive
@@ -318,6 +322,9 @@ Assert-Guard 'R4 otro clon: set-location en minúsculas'  (PowerShell "set-locat
 Assert-Guard 'R4 otro clon: alias sl'                   (PowerShell "sl ../$otherLeaf; Set-Content .github/workflows/x.yml x") $forge $block
 Assert-Guard 'R4 otro clon: CD en mayúsculas'           (Bash "CD ../$otherLeaf && echo x > .github/workflows/x.yml") $forge $block
 Assert-Guard 'R4 otro clon: git.exe -C rm'              (Bash "git.exe -C ../$otherLeaf rm .github/workflows/ci.yml") $forge $block
+Assert-Guard 'R4 otro clon: git.exe -C checkout'        (Bash "git.exe -C ../$otherLeaf checkout origin/x -- .github/workflows/ci.yml") $forge $block
+Assert-Guard 'R4 otro clon: git --no-pager -C restore'  (Bash "git --no-pager -C ../$otherLeaf restore --source=origin/x .github/workflows/ci.yml") $forge $block
+Assert-Guard 'R4 otro clon: git.exe -C log no escribe'  (Bash "git.exe -C ../$otherLeaf log --oneline -- .github/workflows") $forge $allow
 Assert-Guard 'R4 otro clon: git con su ruta -C rm'      (Bash "/usr/bin/git -C ../$otherLeaf rm .github/workflows/ci.yml") $forge $block
 Assert-Guard 'R4 otro clon: dd of= pegado a la opción'  (Bash "dd if=/tmp/x of=../$otherLeaf/.github/workflows/ci.yml") $forge $block
 Assert-Guard 'R4 otro clon: --target-directory= pegado a la opción' (Bash "cp --target-directory=../$otherLeaf/.github/workflows ci.yml") $forge $block
