@@ -184,6 +184,10 @@ Assert-Guard 'PowerShell: mensaje con acento grave de escape es texto' (PowerShe
 Assert-Guard 'gh pr create con título con paréntesis y cd en el cuerpo' (Bash "gh pr create --title `"fix(guarda): RH ve un cd`" --body `"usa cd al inicio`" && git push origin HEAD") $repo $allow
 Assert-Guard 'git commit con dos -m y paréntesis en el primero' (Bash 'git commit -m "fix(x): a" -m "usa cd al inicio"') $repo $allow
 Assert-Guard 'git commit con dos -m y ; en el primero' (Bash 'git commit -m "a; b" -m "usa cd al inicio"') $repo $allow
+# git o gh tienen que ser el comando del segmento (después de las asignaciones), no una palabra suelta en él.
+Assert-Guard 'A=git B=commit bash -c -am no es un mensaje' (Bash "A=git B=commit bash -c -am `"cd '$hooked' && git push origin HEAD`"") $repo $block $unresolved
+Assert-Guard 'A=git bash -c -m no es un mensaje' (Bash "A=git bash -c -m `"cd '$hooked' && git push origin HEAD`"") $repo $block $unresolved
+Assert-Guard 'asignación antes de git commit -m con cd en el mensaje' (Bash 'LANG=C git commit -m "usa cd al inicio"') $repo $allow
 # -m, -b y -t sueltos son mensajes solo de git o gh: con bash -c, la cadena se ejecuta.
 Assert-Guard 'bash -c -m no es un mensaje'     (Bash "bash -c -m `"cd '$hooked' && git push origin HEAD`"") $repo $block $unresolved
 Assert-Guard 'bash -c -t no es un mensaje'     (Bash "bash -c -t `"cd '$hooked' && git push origin HEAD`"") $repo $block $unresolved

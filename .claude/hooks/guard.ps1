@@ -79,14 +79,17 @@ function Hide-MessageText([string] $command) {
         $expands = if ($script:tool -eq 'PowerShell') { '\$\(' } else { '\$\(|`' }
         if ($v.Value[0] -eq [char]34 -and -not $m.Groups['q'].Success -and $v.Value -match $expands) { return $m.Value }
         # Una sustitución ($(…), acento grave, paréntesis) abre otro comando: no hereda el contexto del git anterior.
+        # git o gh tienen que ser el comando del segmento: al inicio, después de las asignaciones de variables
+        # (A=git bash -c -am "…" no es un mensaje de git), y con su ruta si la llevan.
+        $lead = '(?i)^\s*(?:\w+=\S*\s+)*(?:[\w./\\:~-]*[/\\])?'
         # El segmento se mide sin las cadenas entre comillas de antes: un ( o un ; dentro de un mensaje anterior
         # (--title "fix(x): …", -m "a; b") no corta el comando.
         $segment = (([regex]::Replace($command.Substring(0, $m.Index), $quoted, '""')) -split '[;&|\n`(]')[-1]
         if ($m.Groups['o'].Value -cmatch '^-[asvq]+m$') {
-            if ($segment -notmatch '(?i)(?<![\w.-])git(?:\.exe)?[''"]?\s[^;&|\n]*\b(?:commit|tag|merge|stash)\b') { return $m.Value }
+            if ($segment -notmatch ($lead + 'git(?:\.exe)?[''"]?\s[^;&|\n]*\b(?:commit|tag|merge|stash)\b')) { return $m.Value }
         }
         # -m, -b, -t y las opciones largas son mensajes solo de git o gh; con bash -c -m "…" la cadena se ejecuta.
-        elseif ($segment -notmatch '(?i)(?<![\w.-])(?:git|gh)(?:\.exe)?[''"]?\s') { return $m.Value }
+        elseif ($segment -notmatch ($lead + '(?:git|gh)(?:\.exe)?[''"]?\s')) { return $m.Value }
         $m.Value.Substring(0, $v.Index - $m.Index) + [string]$v.Value[0] + ('x' * ($v.Length - 2)) + [string]$v.Value[-1]
     }
     return [regex]::Replace($command, "(?s)$opt(?<v>$heredoc|$quoted)|$quoted", $evaluator)
