@@ -62,30 +62,25 @@ function Resolve-CommandPath([string] $raw, [string] $base) {
 # git config alias.ci "commit -m") nunca abre un mensaje. El argumento puede ser "$(cat <<'EOF' ... EOF)", cuyo
 # cuerpo lleva comillas dobles. Lo que va entre comillas en otros lugares (bash -c "...") sí se revisa.
 function Hide-MessageText([string] $command) {
+    # No se tapan el here-string de PowerShell (@'…'@) ni el heredoc de git commit -F -: su fin depende de cómo la
+    # shell lee líneas y heredocs anteriores, y equivocarse taparía comandos. Un cd mencionado ahí bloquea (falso
+    # positivo conocido; el mensaje puede ir en -m "…").
     # Las opciones cortas combinadas con m (-am, -sam, -vm, -qm) se tapan solo como mensaje de git commit, tag, merge
     # o stash, en el mismo comando. En otro contexto (bash -cm, bash -vm, foo -am "$(…)") la cadena puede ejecutarse
     # y se revisa.
-    $opt = '(?:^|(?<=\s))(?<o>-[asvq]*m|--message|--body|--title|-b|-t|--notes|-F|--file)(?:\s+|=)?'
+    $opt = '(?:^|(?<=\s))(?<o>-[asvq]*m|--message|--body|--title|-b|-t|--notes)(?:\s+|=)?'
     $heredoc = "`"\`$\(cat\s*<<-?\s*(?<q>['`"])(?<t>[^'`"\s]+)\k<q>[ \t]*(?:\n(?!\t*\k<t>[ \t]*\n)[^\n]*)+\n\t*\k<t>[ \t]*\n\s*\)`""
     # En PowerShell, \ no escapa: el escape es el acento grave y una comilla se duplica ("" o '').
     # Con el escape de bash, "C:\repo\" seguiría hasta la siguiente comilla y taparía el comando que sigue.
-    # git commit -F - <<'EOF': se tapa solo el cuerpo (etiqueta entre comillas); lo que sigue en la línea del heredoc
-    # (<<'EOF' && cd …) queda a la vista.
-    $fileHeredoc = "-[ \t]*<<-?[ \t]*(?<fq>['`"])(?<ft>[^'`"\s]+)\k<fq>[^\n]*\n(?<fb>(?:(?!\t*\k<ft>[ \t]*(?:\n|$))[^\n]*\n)*)(?=\t*\k<ft>[ \t]*(?:\n|$))"
-    # Here-string de PowerShell: @'…'@ es texto; @"…"@ expande $(…) y se revisa si lo lleva.
-    $hereString = if ($script:tool -eq 'PowerShell') { "@(?<hq>['`"])[ \t]*\r?\n.*?\r?\n\k<hq>@" } else { '(?!)' }
     $quoted = if ($script:tool -eq 'PowerShell') { "`"(?:[^`"``]|``.|`"`")*`"|'(?:[^']|'')*'" } else { "`"(?:[^`"\\]|\\.)*`"|'[^']*'" }
     $evaluator = {
         param($m)
         $v = $m.Groups['v']
         if (-not $v.Success) { return $m.Value }
-        $isFile = $m.Groups['o'].Value -cmatch '^(?:-F|--file)$'
-        # -F y --file solo cuentan con el heredoc; con un archivo no hay mensaje que tapar.
-        if ($isFile -ne $m.Groups['fb'].Success) { return $m.Value }
         # Entre comillas dobles, bash expande $(...) y el acento grave, y PowerShell expande $(...): eso se ejecuta y
         # se revisa. Solo se tapa el heredoc de cat con la etiqueta entre comillas, cuyo cuerpo es texto.
         $expands = if ($script:tool -eq 'PowerShell') { '\$\(' } else { '\$\(|`' }
-        if ($v.Value -match '^@?"' -and -not $m.Groups['q'].Success -and $v.Value -match $expands) { return $m.Value }
+        if ($v.Value[0] -eq [char]34 -and -not $m.Groups['q'].Success -and $v.Value -match $expands) { return $m.Value }
         # Una sustitución ($(…), acento grave, paréntesis) abre otro comando: no hereda el contexto del git anterior.
         # git o gh tienen que ser el comando del segmento: al inicio, después de asignaciones de variables, de una
         # palabra reservada o de un prefijo que lanza el comando siguiente (then, else, sudo, time, $x = …), y con su
@@ -103,26 +98,13 @@ function Hide-MessageText([string] $command) {
             if ($segment -notmatch ($lead + 'git(?:\.exe)?[''"]?\s[^;&|\n]*\b(?:commit|tag|merge|stash)\b')) { return $m.Value }
         }
         # -m, -b, -t y las opciones largas son mensajes solo de git o gh; con bash -c -m "…" la cadena se ejecuta.
-        elseif ($isFile) { if ($segment -notmatch ($lead + 'git(?:\.exe)?[''"]?\s')) { return $m.Value } }
         elseif ($segment -notmatch ($lead + '(?:git|gh)(?:\.exe)?[''"]?\s')) { return $m.Value }
-        if ($isFile) {
-            $fb = $m.Groups['fb']
-            # Solo si es el único heredoc de su línea (bash lee los cuerpos en el orden de los <<) y su etiqueta no
-            # aparece en el cuerpo (una continuación \ unida antes de la guarda pudo pegar el cierre a otra línea).
-            $lineStart = $command.LastIndexOf("`n", [Math]::Max($m.Index - 1, 0)) + 1
-            $header = $command.Substring($lineStart, $fb.Index - $lineStart)
-            if ([regex]::Matches($header, '<<').Count -ne 1) { return $m.Value }
-            if ($fb.Value -match ('(?m)(?:^|\s)' + [regex]::Escape($m.Groups['ft'].Value) + '(?:\s|$)')) { return $m.Value }
-            return $m.Value.Substring(0, $fb.Index - $m.Index) + [regex]::Replace($fb.Value, '[^\n]', 'x')
-        }
-        $keep = if ($v.Value[0] -eq [char]64) { 2 } else { 1 }
-        # Un cierre '@ o "@ dentro del cuerpo (a mitad de línea, o el de una línea que terminaba en acento grave y se
-        # unió con la siguiente) hace ambiguo dónde termina el here-string: no se tapa.
-        if ($keep -eq 2 -and $v.Value.Substring(2, $v.Length - 4).Contains([string]$v.Value[1] + '@')) { return $m.Value }
-        if ($keep -eq 2) { return $m.Value.Substring(0, $v.Index - $m.Index) + $v.Value.Substring(0, 2) + ('x' * ($v.Length - 4)) + $v.Value.Substring($v.Length - 2) }
+        # Si la etiqueta aparece en el cuerpo del heredoc (una continuación \ unida antes de la guarda pudo pegar el cierre
+        # real a la línea anterior), no se sabe dónde termina: no se tapa.
+        if ($m.Groups['q'].Success -and [regex]::Matches($v.Value, '(?m)(?:^|\s)' + [regex]::Escape($m.Groups['t'].Value) + '(?:\s|$)').Count -gt 1) { return $m.Value }
         $m.Value.Substring(0, $v.Index - $m.Index) + [string]$v.Value[0] + ('x' * ($v.Length - 2)) + [string]$v.Value[-1]
     }
-    return [regex]::Replace($command, "(?s)$opt(?<v>$heredoc|$fileHeredoc|$hereString|$quoted)|$quoted", $evaluator)
+    return [regex]::Replace($command, "(?s)$opt(?<v>$heredoc|$quoted)|$quoted", $evaluator)
 }
 
 # Raíces de los repositorios donde el comando confirmaría o empujaría: la de cada git -C <ruta> y, si no
