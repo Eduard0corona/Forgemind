@@ -171,12 +171,15 @@ $ProtectedPathPattern = '(^|/)\.github/workflows/|(^|/)\.claude/|(^|/)\.githooks
 # Un comodín (*, ?, [ o {) en una ruta de .github (con la barra: api.github.com/…?x es un dominio), o justo después de .claude o de CLAUDE., se puede expandir a una
 # ruta protegida y también cuenta.
 $ProtectedInCommandPattern = '\.github(?:[\\/]+\.(?=[\\/]))*[\\/]+workflows|\.github(?:[\\/]+\.(?=[\\/]))*[\\/]*([\s''";&|),}]|$)|\.github(?:[\\/]+\.(?=[\\/]))*[\\/]+[^\s''";&|]*[*?\[{]|\.github[*?\[{]|\.claude([\\/]|[\s''";&|),}*?\[{]|$)|\.githooks|CLAUDE\.(md|[*?\[{])|\.mcp\.json|CODEOWNERS'
-# Un comodín después de cualquier prefijo de un nombre protegido (.githoo*, .git*, CLAUDE*, CLAUDE?md, .mcp*, CODEOWN*)
-# se puede expandir a él.
+# Un comodín después de un prefijo de dos o más caracteres de un nombre protegido (.githoo*, .git*, CLAUDE*,
+# CLAUDE?md, .mcp*, CODEOWN*) se puede expandir a él.
 $ProtectedGlobPrefixes = foreach ($name in '.github', '.githooks', '.claude', 'CLAUDE.md', '.mcp.json', 'CODEOWNERS') {
-    for ($i = 1; $i -le $name.Length; $i++) { [regex]::Escape($name.Substring(0, $i)) }
+    for ($i = 2; $i -le $name.Length; $i++) { [regex]::Escape($name.Substring(0, $i)) }
 }
 $ProtectedInCommandPattern += '|(?<![\w.-])(?:' + (($ProtectedGlobPrefixes | Sort-Object -Unique) -join '|') + ')[*?\[{]'
+# Con un solo carácter (.* o C*), solo como argumento entero: dentro de una regex o de un filtro de jq (s/a.*b/,
+# '.[0]') no es una ruta.
+$ProtectedInCommandPattern += '|(?<=^|[\s;&|(''"])(?:\.|C)[*?](?=$|[\s;&|)''"])'
 # Los alias cortos (del, ni, mi, copy…) cuentan solo en posición de comando: en un mensaje son palabras comunes.
 $WriteIndicator = '>|\btee\b|\bsed\b[^;&|\n]*\s(?:-[A-Za-z]*i|--in-place)|\[(?:System\.)?IO\.File\]::(?:Write|Append|Delete|Copy|Move|Replace|Create|Open|SetAttributes)|\b(mv|cp|rm|truncate|touch|chmod|ln|dd|install|rsync)\b|' + $GitInvocation + '(?:\s+(?:-[Cc]\s*(?:"[^"]*"|''[^'']*''|\S+)|--(?:git-dir|work-tree|namespace)\s+(?:"[^"]*"|''[^'']*''|\S+)|--?[A-Za-z][^\s;&|]*))*\s+(rm|mv|checkout|restore|apply)\b|\b(python3?|perl|ruby|node|deno|pwsh|powershell)\b|Set-Content|Add-Content|Out-File|Remove-Item|Move-Item|Copy-Item|New-Item|Rename-Item|Clear-Content|(?:^|[;&|(){\n=`]|\b(?:then|do|else|sudo|xargs|exec|command|nohup|time)\s)\s*(rmdir|rd|del|erase|ri|rni|ren|unlink|shred|copy|move|cpi|mi|ni|ac|xcopy|robocopy|patch)\b'
 

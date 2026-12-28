@@ -360,6 +360,8 @@ $env:HOME = $commonParent; $env:USERPROFILE = $commonParent
 Assert-Guard 'R4 otro clon: cd sin argumento y cp relativo' (Bash "cd && cp /tmp/ci.yml $otherLeaf/.github/workflows/ci.yml") $forge $block
 Assert-Guard 'R4 otro clon: cd; sin argumento y redirección' (Bash "cd; echo x > $otherLeaf/.github/workflows/x.yml") $forge $block
 Assert-Guard 'R4 clon sin marcador: cd sin argumento y cp relativo' (Bash "cd && cp /tmp/ci.yml $plainLeafEarly/.github/workflows/ci.yml") $forge $allow
+Assert-Guard 'R4 otro clon: ~/ se resuelve al home' (Bash "cp /tmp/ci.yml ~/$otherLeaf/.github/workflows/ci.yml") $forge $block
+Assert-Guard 'R4 clon sin marcador: ~/ se resuelve al home' (Bash "cp /tmp/ci.yml ~/$plainLeafEarly/.github/workflows/ci.yml") $forge $allow
 $env:HOME = $savedHome; $env:USERPROFILE = $savedProfile
 Assert-Guard 'R4 otro clon: env -C y rm de un workflow' (Bash "env -C .. env -C $otherLeaf rm .github/workflows/ci.yml") $forge $block
 Assert-Guard 'R4 otro clon: env --chdir= y un workflow' (Bash "env --chdir=.. env --chdir=$otherLeaf sh -c 'echo x > .github/workflows/x.yml'") $forge $block
@@ -403,7 +405,6 @@ Assert-Guard 'R4 otro clon: desde la carpeta de los clones, cp -r a un nombre su
 Assert-Guard 'R4 clon sin marcador: desde la carpeta de los clones, cp -r a un nombre suelto' (Bash "cp -r $forgeLeaf/.claude $plainLeafEarly") $clonesDir $allow
 # ~usuario/… es el home de otro usuario: no se resuelve, y cuenta como de la fábrica.
 Assert-Guard 'R4 ~usuario con un workflow'      (Bash 'cp /tmp/ci.yml ~eduardo/clon/.github/workflows/ci.yml') $forge $block
-Assert-Guard 'R4 ~/ sigue resolviéndose al home' (Bash 'cp /tmp/x ~/notas/.github/workflows/ci.yml') $forge $allow
 # En PowerShell, varias rutas van en un arreglo separado por comas.
 Assert-Guard 'R4 Remove-Item de .claude en un arreglo'  (PowerShell 'Remove-Item .claude,.vs -Recurse -Force') $factory $block
 Assert-Guard 'R4 Remove-Item de .github en un arreglo'  (PowerShell 'Remove-Item .github,.vs -Recurse') $factory $block
@@ -464,6 +465,12 @@ Assert-Guard 'R4 rm .mcp*'                     (Bash 'rm .mcp*') $factory $block
 Assert-Guard 'R4 rm CODEOWN*'                  (Bash 'rm CODEOWN*') $factory $block
 Assert-Guard 'R4 ls .git* no escribe'          (Bash 'ls .git*') $factory $allow
 Assert-Guard 'R4 rm -rf .cache* no nombra una ruta protegida' (Bash 'rm -rf .cache*') $factory $allow
+# .* o C* solos como argumento sí se expanden a rutas protegidas; dentro de una regex o de un filtro de jq, no.
+Assert-Guard 'R4 rm -rf .* como argumento'     (Bash 'rm -rf .*') $factory $block
+Assert-Guard 'R4 mv C* como argumento'         (Bash 'mv C* /tmp/') $factory $block
+Assert-Guard 'R4 sed -i con .* en la regex'    (Bash "sed -i 's/^version = .*/version = `"1.2.0`"/' pyproject.toml") $factory $allow
+Assert-Guard 'R4 jq con .[ y una redirección' (Bash "gh api repos/OWNER/REPO/pulls --jq '.[0].number' > /tmp/n") $factory $allow
+Assert-Guard 'R4 python3 -c con .* en una regex' (Bash "python3 -c `"import re; print(re.sub(r'.*x', '', s))`"") $factory $allow
 Assert-Guard 'R4 curl a la API de github.com con query' (Bash 'curl -s "https://api.github.com/repos/o/r/actions/runs?status=failure" > /tmp/runs.json') $factory $allow
 Assert-Guard 'R4 curl a raw.githubusercontent.com con query' (Bash 'curl -sL "https://raw.githubusercontent.com/o/r/main/x.sh?v=1" > /tmp/x.sh') $factory $allow
 Assert-Guard 'R4 otro clon: rm -rf .github/* relativo' (Bash "rm -rf ../$otherLeaf/.github/*") $forge $block
