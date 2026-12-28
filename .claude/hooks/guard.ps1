@@ -24,6 +24,10 @@ $ErrorActionPreference = 'Stop'
 # clave. Sin comillas, solo caracteres de ruta.
 $HooksPathAllowed = '^\s*git\s+(-C\s+("[^"$`]*"|''[^'']*''|[\w./~:\\-]+)\s+)?config\s+(--local\s+)?(core\.hooksPath\s+\.githooks|(--get|--get-all)\s+core\.hooksPath)\s*$'
 
+# Una invocación de git: con su ruta (también entre comillas, como "C:\Program Files\Git\cmd\git.exe"), como git.exe
+# y sin distinguir mayúsculas en el nombre. Es la misma forma que reconoce Get-TargetRepoRoots.
+$GitInvocation = '(?<![\w./\\:-])(?:"[^"\n]*[/\\]|''[^''\n]*[/\\]|[\w./\\:~-]*[/\\])?(?i:git(?:\.exe)?)[''"]?(?![\w.-])'
+
 function Test-GitHooks([string] $command, [string] $dir) {
     # git acepta prefijos únicos de una opción larga: --no-veri, --no-verif.
     if ($command -match '--no-veri(f(y)?)?\b') { return 'omitir los hooks de git con --no-verify' }
@@ -31,7 +35,7 @@ function Test-GitHooks([string] $command, [string] $dir) {
     # En git am, -n y cualquier prefijo de --no-verify desde --no-v (am no tiene otra opción --no-v…) omiten
     # pre-applypatch (R2 en am). am tiene que ser el subcomando de git, que puede ir con su ruta, como git.exe y con
     # opciones globales antes (-C, -c, --no-pager, -P).
-    if ($command -cmatch '(?<![\w./\\:-])(?:[\w./\\:~-]*[/\\])?(?i:git(?:\.exe)?)(?:\s+(?:-[Cc]\s*(?:"[^"]*"|''[^'']*''|\S+)|--?[A-Za-z][^\s;&|]*))*\s+am\b[^;&|\n]*\s(?:-(?!-)[A-Za-z0-9]*n|--no-v)') { return 'omitir los hooks de git con am -n o --no-verify' }
+    if ($command -cmatch ($GitInvocation + '(?:\s+(?:-[Cc]\s*(?:"[^"]*"|''[^'']*''|\S+)|--?[A-Za-z][^\s;&|]*))*\s+am\b[^;&|\n]*\s(?:-(?!-)[A-Za-z0-9]*n|--no-v)')) { return 'omitir los hooks de git con am -n o --no-verify' }
     # Cada comando que nombra core.hooksPath tiene que ser solo activarlo (.githooks) o leerlo (--get, --get-all).
     foreach ($segment in ($command -split '&&|\|\||[;|\n]')) {
         if ($segment -match 'core\.hookspath' -and $segment -notmatch $HooksPathAllowed) { return 'cambio a core.hooksPath' }
@@ -76,7 +80,7 @@ function Resolve-CommandPath([string] $raw, [string] $base) {
 # cuerpo lleva comillas dobles. Lo que va entre comillas en otros lugares (bash -c "...") sí se revisa.
 function Hide-MessageText([string] $command) {
     $opt = '(?:^|(?<=\s))(?:-m|--message|--body|--title|-b|-t|--notes)(?:\s+|=)?'
-    $heredoc = "`"\`$\(cat\s*<<-?\s*(?<q>['`"])(?<t>[^'`"\s]+)\k<q>[^\n]*\n.*?\n\t*\k<t>[ \t]*\n\s*\)`""
+    $heredoc = "`"\`$\(cat\s*<<-?\s*(?<q>['`"])(?<t>[^'`"\s]+)\k<q>[^\n]*\n(?:(?!\n\t*\k<t>[ \t]*\n).)*?\n\t*\k<t>[ \t]*\n\s*\)`""
     # En PowerShell, \ no escapa: el escape es el acento grave y una comilla se duplica ("" o '').
     # Con el escape de bash, "C:\repo\" seguiría hasta la siguiente comilla y taparía el comando que sigue.
     $quoted = if ($script:tool -eq 'PowerShell') { "`"(?:[^`"``]|``.|`"`")*`"|'(?:[^']|'')*'" } else { "`"(?:[^`"\\]|\\.)*`"|'[^']*'" }
@@ -163,7 +167,7 @@ function Test-RepoSettings([string] $command) {
 
 $ProtectedPathPattern = '(^|/)\.github/workflows/|(^|/)\.claude/|(^|/)\.githooks/|(^|/)CLAUDE\.md$|(^|/)\.mcp\.json$|(^|/)CODEOWNERS$'
 $ProtectedInCommandPattern = '\.github[\\/]workflows|\.github[\\/]?([\s''";&|)]|$)|\.claude/|\.claude\\|\.githooks|CLAUDE\.md|\.mcp\.json|CODEOWNERS'
-$WriteIndicator = '>|\btee\b|\bsed\b[^;&|\n]*\s-i|\b(mv|cp|rm|truncate|touch|chmod|ln|dd|install|rsync)\b|(?<![\w./\\:-])(?:[\w./\\:~-]*[/\\])?(?i:git(?:\.exe)?)(?:\s+(?:-[Cc]\s*(?:"[^"]*"|''[^'']*''|\S+)|--?[A-Za-z][^\s;&|]*))*\s+(rm|mv|checkout|restore|apply)\b|\b(python3?|perl|ruby|node|deno|pwsh|powershell)\b|Set-Content|Add-Content|Out-File|Remove-Item|Move-Item|Copy-Item|New-Item'
+$WriteIndicator = '>|\btee\b|\bsed\b[^;&|\n]*\s-i|\b(mv|cp|rm|truncate|touch|chmod|ln|dd|install|rsync)\b|' + $GitInvocation + '(?:\s+(?:-[Cc]\s*(?:"[^"]*"|''[^'']*''|\S+)|--?[A-Za-z][^\s;&|]*))*\s+(rm|mv|checkout|restore|apply)\b|\b(python3?|perl|ruby|node|deno|pwsh|powershell)\b|Set-Content|Add-Content|Out-File|Remove-Item|Move-Item|Copy-Item|New-Item'
 
 function Get-RepoRoot([string] $dir) {
     $root = (& git -C $dir rev-parse --show-toplevel 2>$null)
@@ -204,27 +208,38 @@ function Test-UncPath([string] $path) {
 }
 
 function Get-CommandTargetDirs([string] $command, [string] $dir) {
-    # Directorios donde un comando puede escribir: el de la sesión, los de git -C y cd, los de las rutas absolutas
-    # y los de las rutas relativas que nombran una ruta protegida (../otro-clon/.github/workflows/ci.yml).
+    # Directorios donde un comando puede escribir: el de la sesión, los de git -C y cd, los de las rutas absolutas,
+    # los de las rutas pegadas a una opción y los de las rutas relativas que nombran una ruta protegida
+    # (../otro-clon/.github/workflows/ci.yml). Los cd se componen: cada ruta relativa se resuelve desde la sesión y
+    # desde cada directorio de cd o git -C anterior (cd .. && cd clon). Se revisa de más, nunca de menos.
     $token = '("[^"]+"|''[^'']+''|[^\s;&|<>()]+)'
+    $cdPaths = [System.Collections.Generic.List[object]]::new()
     $paths = [System.Collections.Generic.List[string]]::new()
     # git con su ruta o como git.exe, y opciones globales antes de -C, como en Get-TargetRepoRoots.
-    foreach ($m in [regex]::Matches($command, '(?<![\w./\\:-])(?:[\w./\\:~-]*[/\\])?(?i:git(?:\.exe)?)(?:\s+(?:-c\s*\S+|--?[A-Za-z][^\s;&|]*))*?\s+-C\s*' + $token)) { $paths.Add($m.Groups[1].Value) }
+    foreach ($m in [regex]::Matches($command, $GitInvocation + '(?:\s+(?:-c\s*\S+|--?[A-Za-z][^\s;&|]*))*?\s+-C\s*' + $token)) { $cdPaths.Add(@($m.Index, $m.Groups[1].Value)) }
     # Los cmdlets y alias de PowerShell no distinguen mayúsculas.
-    foreach ($m in [regex]::Matches($command, '(?i)(?<![\w.-])(?:cd|chdir|pushd|sl|Set-Location|Push-Location)\s+(?:-(?:Literal)?Path\s+)?' + $token)) { $paths.Add($m.Groups[1].Value) }
+    foreach ($m in [regex]::Matches($command, '(?i)(?<![\w.-])(?:cd|chdir|pushd|sl|Set-Location|Push-Location)\s+(?:-(?:Literal)?Path\s+)?' + $token)) { $cdPaths.Add(@($m.Index, $m.Groups[1].Value)) }
     # Una ruta pegada a una opción: dd of=<ruta>, --output=<ruta>.
     foreach ($m in [regex]::Matches($command, '(?:^|\s)(?:--?[\w-]+|[A-Za-z]\w*)=(?<p>[^\s;&|<>()''"]+)')) { $paths.Add($m.Groups['p'].Value) }
     foreach ($m in [regex]::Matches($command, '(?<![\w.~/\\:-])(?:/|~/|[A-Za-z]:[\\/])[^\s;&|<>()''"]*')) { $paths.Add($m.Value) }
     foreach ($m in [regex]::Matches($command, '[^\s;&|<>()''"]*(?:\.github[\\/]workflows|\.claude[\\/]|\.githooks|CLAUDE\.md|\.mcp\.json|CODEOWNERS)[^\s;&|<>()''"]*')) { $paths.Add($m.Value) }
     $dirs = [System.Collections.Generic.List[string]]::new()
     $dirs.Add($dir)
-    foreach ($p in $paths) {
-        # Una URL no es una ruta. Una ruta UNC cuenta como de la fábrica sin consultarla (marca unc:).
-        if ($p -match '://') { continue }
-        if (Test-UncPath $p) { if (-not $dirs.Contains('unc:')) { $dirs.Add('unc:') }; continue }
-        $d = Get-ExistingDir (Resolve-TargetPath $p $dir)
-        if ($d -and -not $dirs.Contains($d)) { $dirs.Add($d) }
+    $bases = [System.Collections.Generic.List[string]]::new()
+    $bases.Add($dir)
+    # Una URL no es una ruta. Una ruta UNC cuenta como de la fábrica sin consultarla (marca unc:).
+    $add = {
+        param([string] $p, [bool] $isBase)
+        if ($p -match '://') { return }
+        if (Test-UncPath $p) { if (-not $dirs.Contains('unc:')) { $dirs.Add('unc:') }; return }
+        foreach ($b in @($bases)) {
+            $d = Get-ExistingDir (Resolve-TargetPath $p $b)
+            if ($d -and -not $dirs.Contains($d)) { $dirs.Add($d) }
+            if ($isBase -and $d -and -not $bases.Contains($d)) { $bases.Add($d) }
+        }
     }
+    foreach ($c in @($cdPaths | Sort-Object { $_[0] })) { & $add $c[1] $true }
+    foreach ($p in $paths) { & $add $p $false }
     return $dirs
 }
 

@@ -76,6 +76,8 @@ Assert-Guard 'am con --no-v'                   (Bash 'git am --no-v 0001-x.patch
 Assert-Guard 'am -n con --no-pager antes'      (Bash 'git --no-pager am -n 0001-x.patch') $repo $block
 Assert-Guard 'am -n con -P antes'              (Bash 'git -P am -n 0001-x.patch') $repo $block
 Assert-Guard 'am -n con git.exe'               (Bash 'git.exe am -n 0001-x.patch') $repo $block
+Assert-Guard 'am -n con git en una ruta entre comillas' (Bash '"/c/Program Files/Git/cmd/git.exe" am -n 0001-x.patch') $repo $block
+Assert-Guard 'PowerShell: am -n con git en una ruta entre comillas' (PowerShell '& "C:\Program Files\Git\cmd\git.exe" am -n 0001-x.patch') $repo $block
 Assert-Guard 'am con --3way (no es --no-verify)' (Bash 'git am --3way 0001-x.patch') $repo $allow
 Assert-Guard 'log con am en el autor y -n'     (Bash 'git log --author=am -n 5') $repo $allow
 Assert-Guard 'Commit con --no-verify abreviado' (Bash 'git commit --no-veri -m x') $repo $block
@@ -173,6 +175,7 @@ Assert-Guard 'commit en otro repo dentro de $(...) en --body' (Bash "gh pr comme
 Assert-Guard 'heredoc sin comillas con git -C en -m' (Bash "git commit -m `"`$(cat <<EOF`nx `$(git -C ../$otherHooked commit -am y)`nEOF`n)`"") $repo $block $inactive
 Assert-Guard '$(...) después de un heredoc con comillas en -m' (Bash "git commit -m `"`$(cat <<'EOF'`nx`nEOF`n)`$(git -C ../$otherHooked commit -am y)`"") $repo $block $inactive
 Assert-Guard 'heredoc con comillas en -m sigue tapado' (Bash "git commit -m `"`$(cat <<'EOF'`nusa git -C <ruta> commit`nEOF`n)`"") $repo $allow
+Assert-Guard 'heredoc con la etiqueta de cierre repetida en -m' (Bash "git commit -m `"`$(cat <<'EOF'`nx`nEOF`ngit -C ../$otherHooked commit -am y`nEOF`n)`"") $repo $block $inactive
 Assert-Guard 'cd y commit dentro de $(...) en -m'  (Bash "git commit -m `"`$(cd ../$otherHooked && git commit -am x)`"") $repo $block
 Assert-Guard 'commit en otro repo con acento grave en --body' (Bash "gh pr comment 1 --body `"``git -C ../$otherHooked commit -am x```"") $repo $block $inactive
 Assert-Guard 'PowerShell: commit en otro repo dentro de $(...) en -m' (PowerShell "git commit -m `"`$(git -C ../$otherHooked commit -am x)`"") $repo $block $inactive
@@ -325,6 +328,16 @@ Assert-Guard 'R4 otro clon: git.exe -C rm'              (Bash "git.exe -C ../$ot
 Assert-Guard 'R4 otro clon: git.exe -C checkout'        (Bash "git.exe -C ../$otherLeaf checkout origin/x -- .github/workflows/ci.yml") $forge $block
 Assert-Guard 'R4 otro clon: git --no-pager -C restore'  (Bash "git --no-pager -C ../$otherLeaf restore --source=origin/x .github/workflows/ci.yml") $forge $block
 Assert-Guard 'R4 otro clon: git.exe -C log no escribe'  (Bash "git.exe -C ../$otherLeaf log --oneline -- .github/workflows") $forge $allow
+Assert-Guard 'R4 otro clon: git en una ruta entre comillas -C checkout' (Bash "`"/c/Program Files/Git/cmd/git.exe`" -C ../$otherLeaf checkout origin/x -- .github/workflows/ci.yml") $forge $block
+Assert-Guard 'R4 otro clon: git -C apply de un workflow' (Bash "git -C ../$otherLeaf apply --include=.github/workflows/ci.yml /tmp/x.patch") $forge $block
+Assert-Guard 'R4 clon sin marcador: git -C apply de un workflow' (Bash "git -C ../$plainLeafEarly apply --include=.github/workflows/ci.yml /tmp/x.patch") $forge $allow
+Assert-Guard 'R4 otro clon: pushd relativo'             (Bash "pushd ../$otherLeaf && echo x > .github/workflows/x.yml") $forge $block
+Assert-Guard 'R4 otro clon: chdir relativo'             (PowerShell "chdir ../$otherLeaf; Set-Content .github/workflows/x.yml x") $forge $block
+# Los cd se componen: una ruta relativa se resuelve también desde cada cd anterior.
+$commonParent = Split-Path $otherFactory -Parent
+Assert-Guard 'R4 otro clon: cd .. y cd al clon'          (Bash "cd .. && cd $otherLeaf && echo x > .github/workflows/x.yml") $forge $block
+Assert-Guard 'R4 otro clon: cd al padre y cp relativo'   (Bash "cd `"$commonParent`" && cp /tmp/ci.yml $otherLeaf/.github/workflows/ci.yml") $forge $block
+Assert-Guard 'R4 clon sin marcador: cd .. y cd al clon'  (Bash "cd .. && cd $plainLeafEarly && echo x > .github/workflows/x.yml") $forge $allow
 Assert-Guard 'R4 otro clon: git con su ruta -C rm'      (Bash "/usr/bin/git -C ../$otherLeaf rm .github/workflows/ci.yml") $forge $block
 Assert-Guard 'R4 otro clon: dd of= pegado a la opción'  (Bash "dd if=/tmp/x of=../$otherLeaf/.github/workflows/ci.yml") $forge $block
 Assert-Guard 'R4 otro clon: --target-directory= pegado a la opción' (Bash "cp --target-directory=../$otherLeaf/.github/workflows ci.yml") $forge $block
@@ -378,7 +391,9 @@ Assert-Guard 'R4 URL con una ruta protegida en un comando de lectura' (Bash 'cur
 Assert-Guard 'R4 URL en un grep sobre CLAUDE.md'   (Bash 'grep -n "https://example.com" CLAUDE.md 2>/dev/null') $forge $allow
 Assert-Guard 'R4 ruta UNC a un workflow'           (Bash 'echo x > //servidor/recurso/repo/.github/workflows/x.yml') $forge $block
 Assert-Guard 'R4 cd a una ruta UNC'                (Bash 'cd "//servidor/recurso/repo" && echo x > .github/workflows/x.yml') $forge $block
-Assert-Guard 'R4 Edit de una ruta UNC protegida'   (WriteFile '//servidor/recurso/repo/.claude/settings.json') $forge $block
+Assert-Guard 'R4 Write de una ruta UNC protegida'   (WriteFile '//servidor/recurso/repo/.claude/settings.json') $forge $block
+Assert-Guard 'R4 Write de una ruta UNC con barras invertidas' (WriteFile '\\servidor.invalid\recurso\repo\.claude\settings.json') $forge $block
+Assert-Guard 'R4 Set-Content a una ruta UNC con barras invertidas' (PowerShell 'Set-Content \\servidor.invalid\recurso\repo\.github\workflows\x.yml x') $forge $block
 $netPlain = if ($IsWindows) { '//servidor.invalid/recurso/repo' } else { '/' + ($otherPlain -replace '\\', '/') }
 Assert-Guard 'R4 cd a la ruta de red de un clon sin marcador' (Bash "cd $netPlain && echo x > .github/workflows/x.yml") $forge $block
 Assert-Guard 'R4 cd a la ruta local del mismo clon'          (Bash "cd `"$otherPlain`" && echo x > .github/workflows/x.yml") $forge $allow
