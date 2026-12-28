@@ -42,8 +42,14 @@ foreach ($skillName in 'plan', 'tasking') {
 # del issue y solo se reutiliza el que enlaza a este plan en su línea «Origen:».
 $taskingText = Get-Content -Raw -Encoding utf8 (Join-Path $root '.claude/skills/tasking/SKILL.md')
 $step3 = [regex]::Match($taskingText, '(?ms)^3\. \*\*No duplicar\.\*\*.*?(?=^4\. )').Value
-Assert-True '/tasking, paso 3: la búsqueda trae el cuerpo y compara la línea «Origen:» con el plan' (
-    $step3 -match 'gh api "repos/OWNER/REPO/issues\?state=all[^\n]*\.body' -and $step3 -match '`Origen:`')
+Assert-True '/tasking, paso 3: la búsqueda trae la línea «Origen:» del cuerpo' (
+    $step3 -match 'gh api "repos/OWNER/REPO/issues\?state=all[^\n]*\.body[^\n]*startswith\("Origen:"\)')
+Assert-True '/tasking, paso 3: reutiliza solo si el título empieza con «TNN · » y «Origen:» enlaza al archivo del plan y nombra la tarea' (
+    $step3 -match 'Reutiliza el número solo si el título empieza con `TNN · ` \*\*y\*\* la línea `Origen:` enlaza a este plan \(contiene `docs/plans/PLAN-NNN-tema\.md`[^)]*\) y nombra la tarea `TNN`')
+Assert-True '/tasking, paso 3: con el mismo título y otro plan en «Origen:», el issue es ajeno' (
+    $step3 -match 'Un issue con el mismo título y otro plan en `Origen:` es ajeno')
+Assert-True '/tasking, paso 3: con más de un candidato se detiene y avisa al propietario' (
+    $step3 -match 'Si más de un issue cumple todo eso, no elijas: detente y avísale al propietario')
 
 # Los planes
 $plans = @(Get-ChildItem (Join-Path $root 'docs/plans') -Filter '*.md' -File -Recurse -ErrorAction SilentlyContinue)
