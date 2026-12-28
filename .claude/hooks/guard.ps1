@@ -10,18 +10,23 @@
 #   R3 gh pr merge --admin; escrituras por gh api a rulesets, protección de rama, statuses, check runs,
 #      colaboradores, webhooks, refs, merges y contenido en main
 # Regla activa solo en proyectos de la fábrica (.claude/fabrica.json con "proyectoFabrica": true):
-#   R4 edición de rutas protegidas (PLAN-003 §5, condición 4)
+#   R4 edición de rutas protegidas (PLAN-003 §5, condición 4). El proyecto se decide por el repositorio del
+#      archivo destino, no por el directorio de la sesión: en Edit y Write, por la ruta del archivo; en un comando,
+#      por el directorio de la sesión y por cada ruta de git -C, cd y las rutas absolutas del texto. Basta con que
+#      una sea de la fábrica.
 #
 # Es una segunda barrera: lee el texto del comando y no ve lo que lanza un script. La primera es GitHub.
 
 $ErrorActionPreference = 'Stop'
+$HooksPathAllowed = '^\s*git\s+(-C\s+("[^"]*"|''[^'']*''|\S+)\s+)?config\s+(--local\s+)?(core\.hooksPath\s+\.githooks|(--get|--get-all)\s+core\.hooksPath)\s*$'
 
 function Test-GitHooks([string] $command, [string] $dir) {
     # git acepta prefijos únicos de una opción larga: --no-veri, --no-verif.
     if ($command -match '--no-veri(f(y)?)?\b') { return 'omitir los hooks de git con --no-verify' }
     if ($command -cmatch '\bcommit\b[^;&|\n]*\s-(?!-)[abd-ln-zABDEG-Z]*n') { return 'omitir los hooks de git con commit -n' }
-    if ($command -match 'core\.hookspath' -and $command -notmatch '^\s*git\s+config\s+(--local\s+)?core\.hooksPath\s+\.githooks\s*$') {
-        return 'cambio a core.hooksPath'
+    # Cada comando que nombra core.hooksPath tiene que ser solo activarlo (.githooks) o leerlo (--get, --get-all).
+    foreach ($segment in ($command -split '&&|\|\||[;|\n]')) {
+        if ($segment -match 'core\.hookspath' -and $segment -notmatch $HooksPathAllowed) { return 'cambio a core.hooksPath' }
     }
     if ($command -cmatch '\bGIT_CONFIG_(PARAMETERS|COUNT|KEY_|VALUE_|GLOBAL|SYSTEM|NOSYSTEM)') { return 'configuración de git por variables de entorno' }
     if ($command -match '\bgit\b' -and $command -match '\b(commit|push)\b') {
@@ -58,7 +63,7 @@ function Test-RepoSettings([string] $command) {
 
 $ProtectedPathPattern = '(^|/)\.github/workflows/|(^|/)\.claude/|(^|/)\.githooks/|(^|/)CLAUDE\.md$|(^|/)\.mcp\.json$|(^|/)CODEOWNERS$'
 $ProtectedInCommandPattern = '\.github[\\/]workflows|\.github[\\/]?([\s''";&|)]|$)|\.claude/|\.claude\\|\.githooks|CLAUDE\.md|\.mcp\.json|CODEOWNERS'
-$WriteIndicator = '>|\btee\b|\bsed\b[^;&|\n]*\s-i|\b(mv|cp|rm|truncate|touch|chmod|ln|dd|install|rsync)\b|\bgit\s+(rm|mv|checkout|restore|apply)\b|\b(python3?|perl|ruby|node|deno|pwsh|powershell)\b|Set-Content|Add-Content|Out-File|Remove-Item|Move-Item|Copy-Item|New-Item'
+$WriteIndicator = '>|\btee\b|\bsed\b[^;&|\n]*\s-i|\b(mv|cp|rm|truncate|touch|chmod|ln|dd|install|rsync)\b|\bgit\s+(?:-[Cc]\s*(?:"[^"]*"|''[^'']*''|\S+)\s+)*(rm|mv|checkout|restore|apply)\b|\b(python3?|perl|ruby|node|deno|pwsh|powershell)\b|Set-Content|Add-Content|Out-File|Remove-Item|Move-Item|Copy-Item|New-Item'
 
 function Get-RepoRoot([string] $dir) {
     $root = (& git -C $dir rev-parse --show-toplevel 2>$null)
@@ -70,6 +75,41 @@ function Test-FactoryProject([string] $dir) {
     $marker = Join-Path (Get-RepoRoot $dir) '.claude/fabrica.json'
     if (-not (Test-Path $marker)) { return $false }
     return [bool]((Get-Content $marker -Raw | ConvertFrom-Json).proyectoFabrica)
+}
+
+function Resolve-TargetPath([string] $path, [string] $dir) {
+    # Ruta absoluta y normalizada; una relativa se toma desde el directorio de la sesión.
+    $p = $path.Trim().Trim([char]39, [char]34)
+    if ($p -match '^~([\\/]|$)') { $p = $HOME + $p.Substring(1) }
+    if (-not [IO.Path]::IsPathRooted($p)) { $p = Join-Path $dir $p }
+    return [IO.Path]::GetFullPath($p)
+}
+
+function Get-ExistingDir([string] $path) {
+    # El directorio existente más cercano: el archivo, o hasta su carpeta, puede no existir todavía.
+    $p = $path
+    while ($p -and -not (Test-Path -LiteralPath $p -PathType Container)) {
+        $parent = Split-Path -Parent $p
+        if (-not $parent -or $parent -eq $p) { break }
+        $p = $parent
+    }
+    return $p
+}
+
+function Get-CommandTargetDirs([string] $command, [string] $dir) {
+    # Directorios donde un comando puede escribir: el de la sesión, los de git -C y cd, y los de las rutas absolutas.
+    $token = '("[^"]+"|''[^'']+''|[^\s;&|<>()]+)'
+    $paths = [System.Collections.Generic.List[string]]::new()
+    foreach ($m in [regex]::Matches($command, '\bgit\s+(?:-c\s+\S+\s+)*-C\s*' + $token)) { $paths.Add($m.Groups[1].Value) }
+    foreach ($m in [regex]::Matches($command, '(?<![\w.-])(?:cd|pushd|Set-Location|Push-Location)\s+(?:-(?:Literal)?Path\s+)?' + $token)) { $paths.Add($m.Groups[1].Value) }
+    foreach ($m in [regex]::Matches($command, '(?<![\w.~/\\-])(?:/|~/|[A-Za-z]:[\\/])[^\s;&|<>()''"]*')) { $paths.Add($m.Value) }
+    $dirs = [System.Collections.Generic.List[string]]::new()
+    $dirs.Add($dir)
+    foreach ($p in $paths) {
+        $d = Get-ExistingDir (Resolve-TargetPath $p $dir)
+        if ($d -and -not $dirs.Contains($d)) { $dirs.Add($d) }
+    }
+    return $dirs
 }
 
 function Get-RelativePath([string] $path, [string] $dir) {
@@ -110,13 +150,16 @@ try {
         if ($tool -eq 'PowerShell') { $command = $command -replace '`\r?\n', ' ' }
         $reason = Test-GitHooks $command $dir
         if (-not $reason) { $reason = Test-RepoSettings $command }
-        if (-not $reason -and (Test-FactoryProject $dir) -and $command -match $ProtectedInCommandPattern -and $command -match $WriteIndicator) {
+        if (-not $reason -and $command -match $ProtectedInCommandPattern -and $command -match $WriteIndicator -and
+            @(Get-CommandTargetDirs $command $dir | Where-Object { Test-FactoryProject $_ }).Count -gt 0) {
             $reason = 'comando que escribe en una ruta protegida'
         }
     }
     elseif ($tool -in @('Edit', 'Write', 'MultiEdit', 'NotebookEdit')) {
         $path = [string]$(if ($event.tool_input.file_path) { $event.tool_input.file_path } else { $event.tool_input.notebook_path })
-        if ((Test-FactoryProject $dir) -and ((Get-RelativePath $path (Get-RepoRoot $dir)) -match $ProtectedPathPattern)) {
+        $target = Resolve-TargetPath $path $dir
+        $targetDir = Get-ExistingDir (Split-Path -Parent $target)
+        if ((Test-FactoryProject $targetDir) -and ((Get-RelativePath $target (Get-RepoRoot $targetDir)) -match $ProtectedPathPattern)) {
             $reason = "edición de una ruta protegida: $path"
         }
     }

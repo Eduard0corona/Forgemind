@@ -51,6 +51,149 @@ Assert-True '/tasking, paso 3: con el mismo título y otro plan en «Origen:», 
 Assert-True '/tasking, paso 3: con más de un candidato se detiene y avisa al propietario' (
     $step3 -match 'Si más de un issue cumple todo eso, no elijas: detente y avísale al propietario')
 
+# /implementar: cada garantía se revisa en el paso o la sección donde vive, no en todo el texto, para que no la
+# cumpla una mención en la tabla de errores comunes. Las reglas viven en Test-ImplementarText, que recibe el texto
+# de la skill; los fixtures de más abajo quitan una garantía cada uno y tienen que fallar solo en su regla.
+function Get-NumberedStep([string] $section, [int] $n) {
+    # El paso N de una lista numerada: su primera línea y las siguientes en blanco o con sangría.
+    [regex]::Match($section, '(?m)^' + $n + '\. [^\r\n]*(?:\r?\n(?:[ \t][^\r\n]*|[ \t]*(?=\r?$)))*').Value
+}
+
+function Get-CodeBlocks([string] $text) {
+    @([regex]::Matches($text, '(?ms)^[ \t]*```[^\n]*\n(?<c>.*?)^[ \t]*```') | ForEach-Object { $_.Groups['c'].Value })
+}
+
+function Test-ImplementarText([string] $SkillText) {
+    $results = [System.Collections.Generic.List[object]]::new()
+    function Add-Check([string] $clave, [string] $nombre, [bool] $ok) {
+        $results.Add([pscustomobject]@{ Clave = $clave; Nombre = $nombre; Ok = $ok })
+    }
+    $text = $SkillText -replace '\r\n', "`n"
+    $intro = [regex]::Match($text, '(?ms)^# [^\n]*\n(.*?)(?=^## )').Groups[1].Value
+    $before = Get-Section $text 'Antes de empezar'
+    $pr = Get-Section $text 'PR'
+    $protected = Get-Section $text 'Rutas protegidas'
+    $branchStep = Get-NumberedStep $before 3
+    $pushStep = Get-NumberedStep $pr 1
+    $ciStep = Get-NumberedStep $pr 3
+    $readyStep = Get-NumberedStep $pr 4
+    $reviewStep = Get-NumberedStep $pr 5
+    $done = [regex]::Match($pr, '(?m)^El PR queda terminado cuando[^\n]*').Value
+
+    # Antes de empezar, paso 3: rama sin seguimiento de origin/main, para que un push sin destino no vaya a main.
+    Add-Check 'rama-sin-tracking' '/implementar, «Antes de empezar» paso 3: worktree add --no-track con la rama tNN desde origin/main' (
+        @(Get-CodeBlocks $branchStep | Where-Object { $_ -match 'git -C \S+ worktree add --no-track \S+ -b tNN-[\w-]+ origin/main' }).Count -gt 0)
+
+    # PR, paso 1: push nombrando la rama, nunca a secas.
+    Add-Check 'push-explicito' '/implementar, «PR» paso 1: git push -u origin tNN-… y nunca git push a secas ni a main' (
+        @(Get-CodeBlocks $pushStep | Where-Object { $_ -match '(?m)^\s*git push -u origin tNN-[\w-]+\s*$' }).Count -gt 0 -and
+        $pushStep -match 'Nunca `git push` a secas ni a `main`')
+
+    # PR, paso 3: el rojo de claude-review se excluye solo en borrador.
+    Add-Check 'excepcion-solo-borrador' '/implementar, «PR» paso 3: el rojo de claude-review se excluye solo mientras el PR está en borrador' (
+        $ciStep -match '\*\*Mientras el PR está en borrador,\*\* «la CI» son todos los checks salvo el de la revisión automática \(`claude-review`' -and
+        $ciStep -match 'Esta excepción termina al marcar el PR como listo')
+
+    # PR, paso 4: la mutación de GraphQL es el camino normal; el endpoint ccr, solo en la nube.
+    $readyBlocks = @(Get-CodeBlocks $readyStep)
+    Add-Check 'listo-graphql' '/implementar, «PR» paso 4: el camino normal es la mutación markPullRequestReadyForReview' (
+        $readyBlocks.Count -gt 0 -and $readyBlocks[0] -match 'gh api graphql -f query=''mutation[^\n]*markPullRequestReadyForReview' -and
+        $readyBlocks[0] -notmatch 'ccr')
+    $ccrLines = @($text -split '\n' | Where-Object { $_ -match '/ccr/' })
+    Add-Check 'ccr-solo-nube' '/implementar: el endpoint ccr solo aparece para una sesión de Claude Code en la nube' (
+        $readyStep -match 'En una sesión de Claude Code en la nube, donde GraphQL está bloqueado, se usa el endpoint que da su proxy: `gh api -X POST repos/OWNER/REPO/pulls/N/ccr/ready_for_review`' -and
+        @($ccrLines | Where-Object { $_ -notmatch 'en la nube' }).Count -eq 0)
+
+    # PR, paso 5: tope de tres rondas de corrección; al llegar, se detiene y reporta sin pedir el merge.
+    Add-Check 'tope-rondas' '/implementar, «PR» paso 5: tope de tres rondas con BLOCKER o MAJOR, y después se detiene sin pedir el merge' (
+        $reviewStep -match '\*\*Tope de tres rondas\*\* de corrección con BLOCKER o MAJOR' -and
+        $reviewStep -match 'se detiene y reporta el estado exacto[^\n]*\*\*sin pedir el merge\*\*')
+
+    # Terminado: todos los checks en verde y la revisión completa antes de pedir el merge.
+    Add-Check 'terminado-completo' '/implementar: pide el merge solo con todos los checks en verde, claude-review incluido, y la revisión completa' (
+        $done -match '\*\*todos\*\* los checks del último commit están en verde, incluido `claude-review`' -and
+        $done -match 'la revisión cubrió todo el diff \(sin «Revisión incompleta»\)' -and
+        $done -match 'no quedan BLOCKER ni MAJOR abiertos\. Solo en ese caso se reporta al propietario para que lo fusione')
+
+    # Rutas protegidas: no las edita, y si el propietario agrega el archivo, retoma desde el paso 3 sobre el head nuevo.
+    $paths = '`.github/workflows/`', '`.claude/`', '`.githooks/`', '`CLAUDE.md`', '`.mcp.json`', '`CODEOWNERS`'
+    $noEdit = [regex]::Match($protected, '(?m)^La fábrica \*\*no edita\*\*[^\n]*').Value
+    Add-Check 'no-edita-protegidas' '/implementar, «Rutas protegidas»: no edita ninguna de las seis rutas y no escribe el archivo protegido' (
+        @($paths | Where-Object { -not $noEdit.Contains($_) }).Count -eq 0 -and
+        (Get-NumberedStep $protected 2) -match '^2\. No escribas el archivo protegido\.')
+    Add-Check 'retoma-head-nuevo' '/implementar, «Rutas protegidas»: con el archivo del propietario retoma desde el paso 3 sobre el head nuevo' (
+        $protected -match 'retoma desde el paso 3 de «PR» sobre el head nuevo' -and
+        $protected -match 'corre la CI, marca el PR como listo \(paso 4\) y atiende la revisión del resto del diff \(paso 5\)' -and
+        $protected -match 'Una edición del propietario invalida la CI y la revisión previas')
+
+    # No fusiona: lo dice al inicio y ningún bloque de código fusiona.
+    Add-Check 'no-fusiona' '/implementar: no fusiona, y ningún bloque de código hace merge' (
+        $intro -match '\*\*No fusiona:\*\* en F3 el merge lo hace el propietario' -and
+        @(Get-CodeBlocks $text | Where-Object { $_ -match '/merge\b|\bgh pr merge\b|mergePullRequest|\bgit merge\b|auto_merge|enablePullRequestAutoMerge' }).Count -eq 0)
+
+    $results
+}
+
+$implementarPath = Join-Path $root '.claude/skills/implementar/SKILL.md'
+$implementarText = if (Test-Path $implementarPath) { Get-Content -Raw -Encoding utf8 $implementarPath } else { '' }
+foreach ($check in Test-ImplementarText $implementarText) { Assert-True $check.Nombre $check.Ok }
+
+# Fixtures de /implementar: cada uno es la skill real con un solo cambio que quita una garantía. Se arman sobre el
+# texto vigente para que no se queden atrás: si el texto que reemplazan ya no aparece exactamente una vez, el caso
+# falla y hay que actualizar el fixture. Cada regla tiene al menos uno; lo comprueba el caso siguiente.
+$implementarFixtures = @(
+    @{ Nombre = 'worktree sin --no-track'; Clave = 'rama-sin-tracking'
+       Antes = 'worktree add --no-track ../repo-tNN'; Despues = 'worktree add ../repo-tNN' }
+    @{ Nombre = 'worktree desde main local'; Clave = 'rama-sin-tracking'
+       Antes = '-b tNN-tema-corto origin/main'; Despues = '-b tNN-tema-corto main' }
+    @{ Nombre = 'push a secas'; Clave = 'push-explicito'
+       Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push`n" }
+    @{ Nombre = 'sin la prohibición del push a secas'; Clave = 'push-explicito'
+       Antes = 'Nunca `git push` a secas ni a `main`: '; Despues = '' }
+    @{ Nombre = 'excepción de claude-review también fuera de borrador'; Clave = 'excepcion-solo-borrador'
+       Antes = '**Mientras el PR está en borrador,** «la CI»'; Despues = '«La CI»' }
+    @{ Nombre = 'excepción de claude-review sin final'; Clave = 'excepcion-solo-borrador'
+       Antes = 'Esta excepción termina al marcar el PR como listo (paso 4). '; Despues = '' }
+    @{ Nombre = 'sin la mutación de GraphQL'; Clave = 'listo-graphql'
+       Antes = "gh api graphql -f query='mutation(`$id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: `$id}) { pullRequest { isDraft } } }' -f id=`"`$id`""
+       Despues = 'echo "$id"' }
+    @{ Nombre = 'ccr como camino normal'; Clave = 'ccr-solo-nube'
+       Antes = 'En una sesión de Claude Code en la nube, donde GraphQL está bloqueado, se usa el endpoint que da su proxy:'
+       Despues = 'También se puede usar el endpoint:' }
+    @{ Nombre = 'sin tope de rondas'; Clave = 'tope-rondas'
+       Antes = '**Tope de tres rondas**'; Despues = '**Rondas**' }
+    @{ Nombre = 'pide el merge al llegar al tope'; Clave = 'tope-rondas'
+       Antes = '**sin pedir el merge**'; Despues = 'y pide el merge' }
+    @{ Nombre = 'terminado sin claude-review'; Clave = 'terminado-completo'
+       Antes = '**todos** los checks del último commit están en verde, incluido `claude-review`'
+       Despues = 'los checks de la CI del último commit están en verde' }
+    @{ Nombre = 'terminado con la revisión incompleta'; Clave = 'terminado-completo'
+       Antes = 'la revisión cubrió todo el diff (sin «Revisión incompleta»), y '; Despues = '' }
+    @{ Nombre = 'sin .githooks/ en las rutas protegidas'; Clave = 'no-edita-protegidas'
+       Antes = '`.claude/`, `.githooks/`, '; Despues = '`.claude/`, ' }
+    @{ Nombre = 'escribe el archivo protegido'; Clave = 'no-edita-protegidas'
+       Antes = '2. No escribas el archivo protegido.'; Despues = '2. Escribe el archivo protegido.' }
+    @{ Nombre = 'no retoma sobre el head nuevo'; Clave = 'retoma-head-nuevo'
+       Antes = 'retoma desde el paso 3 de «PR» sobre el head nuevo'; Despues = 'retoma desde el paso 5' }
+    @{ Nombre = 'la edición del propietario no invalida lo previo'; Clave = 'retoma-head-nuevo'
+       Antes = 'Una edición del propietario invalida la CI y la revisión previas'; Despues = 'La CI y la revisión previas siguen valiendo' }
+    @{ Nombre = 'un bloque de código que fusiona'; Clave = 'no-fusiona'
+       Antes = "   gh api repos/OWNER/REPO/pulls -f title="; Despues = "   gh api -X PUT repos/OWNER/REPO/pulls/N/merge -f merge_method=squash`n   gh api repos/OWNER/REPO/pulls -f title=" }
+    @{ Nombre = 'sin «No fusiona»'; Clave = 'no-fusiona'
+       Antes = '**No fusiona:** en F3 el merge lo hace el propietario (PLAN-003 §9).'; Despues = 'Después se fusiona.' }
+)
+$implementarKeys = @(Test-ImplementarText '' | ForEach-Object Clave)
+$uncoveredImplementar = @($implementarKeys | Where-Object { $_ -notin @($implementarFixtures | ForEach-Object { $_.Clave }) })
+Assert-True 'Cada regla de Test-ImplementarText tiene un fixture que la hace fallar' ($uncoveredImplementar.Count -eq 0) ($uncoveredImplementar -join ', ')
+$baseImplementar = $implementarText -replace '\r\n', "`n"
+foreach ($f in $implementarFixtures) {
+    $occurrences = ([regex]::Matches($baseImplementar, [regex]::Escape($f.Antes))).Count
+    $mutated = if ($occurrences -eq 1) { $baseImplementar.Replace($f.Antes, $f.Despues) } else { $null }
+    $failed = if ($mutated) { @(Test-ImplementarText $mutated | Where-Object { -not $_.Ok } | ForEach-Object Clave) } else { @() }
+    Assert-True "Fixture de /implementar «$($f.Nombre)» falla solo en «$($f.Clave)»" ($occurrences -eq 1 -and ($failed -join ',') -ceq $f.Clave) (
+        "el texto que reemplaza aparece $occurrences veces; falló en: $($failed -join ', ')")
+}
+
 # Los planes
 $plans = @(Get-ChildItem (Join-Path $root 'docs/plans') -Filter '*.md' -File -Recurse -ErrorAction SilentlyContinue)
 Assert-True 'Hay al menos un plan en docs/plans' ($plans.Count -gt 0)

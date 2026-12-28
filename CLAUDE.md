@@ -36,9 +36,9 @@ Hay dos capas en la máquina, y las dos fallan cerrado: requieren `pwsh` (PowerS
 
 **Guarda de Claude Code (`.claude/hooks/guard.ps1`).** `.claude/settings.json` la ejecuta antes de cada comando de shell y de cada edición de archivos. Bloquea:
 
-- RH: commit o push con los hooks de git inactivos, `--no-verify`, `commit -n`, cambios a `core.hooksPath` y configuración de git por variables de entorno.
+- RH: commit o push con los hooks de git inactivos, `--no-verify`, `commit -n`, cambios a `core.hooksPath` (leerlo con `git config --get` sí se permite) y configuración de git por variables de entorno.
 - R3: `gh pr merge --admin`, `gh repo edit`, `gh secret`, `gh variable`, `gh repo deploy-key`, `gh workflow disable` y escrituras por `gh api` a la configuración y los permisos del repositorio (incluidos Actions, deploy keys y equipos), rulesets, protección de rama, statuses, check runs, colaboradores, webhooks, refs, merges y contenido en `main`.
-- R4: edición de rutas protegidas (workflows, `.claude/`, `.githooks/`, `CLAUDE.md`, `.mcp.json`, `CODEOWNERS`), solo en proyectos de la fábrica, es decir, con `.claude/fabrica.json` y `"proyectoFabrica": true`. Este repositorio no lo tiene.
+- R4: edición de rutas protegidas (workflows, `.claude/`, `.githooks/`, `CLAUDE.md`, `.mcp.json`, `CODEOWNERS`), solo en proyectos de la fábrica, es decir, con `.claude/fabrica.json` y `"proyectoFabrica": true`. Este repositorio no lo tiene. El proyecto se decide por el repositorio del archivo destino, no por el directorio de la sesión: en `Edit` y `Write`, por la ruta del archivo; en un comando, por el directorio de la sesión y por las rutas de `git -C`, `cd` y las rutas absolutas. Basta con que una sea de la fábrica, así que una sesión en ForgeMind tampoco puede escribir un workflow en otro clon de la fábrica.
 
 La guarda lee el texto del comando: detecta los errores y atajos comunes, pero no evasiones deliberadas, ni lo que lanza un script, ni rutas armadas en variables. Por eso R1 y R2 viven en git y no en la guarda. Las dos capas son una segunda barrera; la primera es GitHub (ruleset, `CODEOWNERS` e identidad de la fábrica sin *bypass*, PLAN-003 §5). Solo se ignora el cuerpo de un heredoc con la etiqueta entre comillas que `cat` o `tee` escriben a un archivo.
 

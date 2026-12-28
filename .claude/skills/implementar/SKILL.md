@@ -54,7 +54,9 @@ Las restricciones del plan siguen valiendo: sin Docker en pruebas ni en la CI, s
    En una sesión de Claude Code en la nube, donde GraphQL está bloqueado, se usa el endpoint que da su proxy: `gh api -X POST repos/OWNER/REPO/pulls/N/ccr/ready_for_review`.
 5. **Hallazgos de la revisión automática,** si el proyecto la tiene:
    - BLOCKER o MAJOR: se corrigen con su prueba, se responde en el hilo con el commit y se resuelve el hilo;
-   - MINOR: se corrige si es pequeño y está dentro de la tarea; si no, se responde en el hilo por qué queda para después.
+   - MINOR: se corrige si es pequeño y está dentro de la tarea; si no, se responde en el hilo por qué queda para después y se enlaza el issue que lo sigue.
+
+   Cada push de corrección es una ronda. **Tope de tres rondas** de corrección con BLOCKER o MAJOR, contadas desde el primer resultado de la revisión. El contador vive en el PR (un comentario con el head, los hallazgos y la ronda), así que no se reinicia al relanzar la sesión, al cambiar de agente ni con otro push de la misma corrección. Los intentos de la CI del paso 3 siguen con su propio tope: si una corrección rompe la CI, cuenta en los dos. Si después de la tercera ronda sigue habiendo BLOCKER o MAJOR, o antes si un hallazgo se repite sin avance o falta un permiso, se detiene y reporta el estado exacto en el PR: el SHA del head, los hallazgos abiertos, las pruebas y lo que falta, **sin pedir el merge**.
 
 El PR queda terminado cuando, ya listo, **todos** los checks del último commit están en verde, incluido `claude-review`; la revisión cubrió todo el diff (sin «Revisión incompleta»), y no quedan BLOCKER ni MAJOR abiertos. Solo en ese caso se reporta al propietario para que lo fusione. Si la revisión queda incompleta o en rojo, el PR no está terminado: se reporta así al propietario, sin pedir el merge.
 
@@ -65,10 +67,12 @@ La fábrica **no edita** `.github/workflows/`, `.claude/`, `.githooks/`, `CLAUDE
 Si la tarea necesita una de esas rutas (por ejemplo, la que crea la CI):
 1. Implementa y prueba todo lo demás de la tarea.
 2. No escribas el archivo protegido. Pon su contenido completo, propuesto, en el cuerpo del PR, bajo «Para el propietario», con la ruta exacta.
-3. Deja el PR en borrador. Su primera línea dice que espera al propietario. El propietario agrega el archivo en su propia sesión, lee el PR y lo fusiona (§7).
+3. Deja el PR en borrador. Su primera línea dice que espera al propietario. El propietario agrega el archivo en su propia sesión (§7).
 4. Si la guarda o GitHub bloquean algo, no busques otra vía: repórtalo en el PR y detente.
 
-La CI del PR no puede quedar en verde sin el workflow. En ese caso, «Terminada cuando» se cumple después de que el propietario agrega el archivo, y la evidencia del PR incluye la suite en verde corrida en local.
+Cuando el propietario agrega el archivo, el PR no queda terminado: la fábrica retoma desde el paso 3 de «PR» sobre el head nuevo. Actualiza la rama, vuelve a comprobar las dependencias y compara el archivo agregado con el que propuso; luego corre la CI, marca el PR como listo (paso 4) y atiende la revisión del resto del diff (paso 5). Los hallazgos sobre la ruta protegida no los corrige: se los devuelve al propietario en el hilo. Una edición del propietario invalida la CI y la revisión previas: solo cuentan las del head nuevo. Si el archivo agregado es el propio workflow de la revisión y `claude-review` no corre o queda incompleta, hace falta otra revisión independiente completa de ese head (CONTRIBUTING.md, paso 4) antes de reportarlo como terminado.
+
+La CI del PR no puede quedar en verde sin el workflow. Por eso, mientras espera al propietario, la evidencia del PR incluye la suite en verde corrida en local. «Terminada cuando» se cumple solo con la condición de terminado de «PR» sobre el head nuevo, no con el solo agregado del archivo.
 
 ## Errores comunes
 
@@ -80,4 +84,6 @@ La CI del PR no puede quedar en verde sin el workflow. En ese caso, «Terminada 
 | Contar el rojo de `claude-review` en borrador como fallo de la CI | Ese check espera a que el PR esté listo; se excluye |
 | Adelantar trabajo de otro issue | Solo lo que piden los criterios y «Terminada cuando» del issue |
 | Fusionar el PR | En F3 fusiona el propietario |
+| Seguir corrigiendo la revisión sin fin | Tope de tres rondas; después, reportar el estado exacto sin pedir el merge |
+| Dar por buenas la CI o la revisión previas a una edición del propietario | Retomar desde el paso 3 sobre el head nuevo |
 | Escribir un workflow o un archivo de `.claude/` | Proponer su contenido en el PR y dejar que lo agregue el propietario |

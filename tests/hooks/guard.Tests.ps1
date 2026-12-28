@@ -41,6 +41,7 @@ function Assert-Guard([string] $name, [hashtable] $event, [string] $dir, [int] $
 
 function Bash([string] $command) { @{ tool_name = 'Bash'; tool_input = @{ command = $command } } }
 function Edit([string] $path) { @{ tool_name = 'Edit'; tool_input = @{ file_path = $path; old_string = 'a'; new_string = 'b' } } }
+function WriteFile([string] $path) { @{ tool_name = 'Write'; tool_input = @{ file_path = $path; content = 'x' } } }
 
 $block = 2
 $allow = 0
@@ -167,6 +168,39 @@ Assert-Guard 'R4 listar .github'              (Bash 'ls .github') $factory $allo
 $sub = Join-Path $factory 'src'
 New-Item -ItemType Directory $sub | Out-Null
 Assert-Guard 'R4 editar un workflow desde un subdirectorio' (Edit (Join-Path $factory '.github/workflows/ci.yml')) $sub $block
+
+# R4 · el proyecto se decide por el repositorio del archivo destino, no por el directorio de la sesión.
+# $forge hace de ForgeMind (sin marcador) y $otherFactory es otro clon, de la fábrica.
+$forge = New-Repo
+$otherFactory = New-Repo
+New-Item -ItemType Directory (Join-Path $otherFactory '.claude') | Out-Null
+Set-Content (Join-Path $otherFactory '.claude/fabrica.json') '{ "proyectoFabrica": true }'
+$otherPlain = New-Repo
+$wf = Join-Path $otherFactory '.github/workflows/x.yml'
+Assert-Guard 'R4 otro clon: escribir un workflow con Write'   (WriteFile $wf) $forge $block
+Assert-Guard 'R4 otro clon: editar un workflow con Edit'      (Edit $wf) $forge $block
+Assert-Guard 'R4 otro clon: editar .claude/settings.json'     (Edit (Join-Path $otherFactory '.claude/settings.json')) $forge $block
+Assert-Guard 'R4 otro clon: ruta relativa desde la sesión'    (WriteFile ([IO.Path]::GetRelativePath($forge, $wf))) $forge $block
+Assert-Guard 'R4 otro clon: cd y redirección a un workflow'   (Bash "cd `"$otherFactory`" && echo x > .github/workflows/x.yml") $forge $block
+Assert-Guard 'R4 otro clon: cd sin comillas y sed -i'         (Bash "cd $otherFactory && sed -i 's/a/b/' CLAUDE.md") $forge $block
+Assert-Guard 'R4 otro clon: git -C rm de un workflow'         (Bash "git -C `"$otherFactory`" rm .github/workflows/ci.yml") $forge $block
+Assert-Guard 'R4 otro clon: git -C checkout de .claude/'      (Bash "git -C '$otherFactory' checkout -- .claude/settings.json") $forge $block
+Assert-Guard 'R4 otro clon: redirección a una ruta absoluta'  (Bash "echo x > `"$wf`"") $forge $block
+Assert-Guard 'R4 otro clon: editar código'                    (Edit (Join-Path $otherFactory 'src/App.cs')) $forge $allow
+Assert-Guard 'R4 otro clon: cd y leer un workflow'            (Bash "cd `"$otherFactory`" && cat .github/workflows/ci.yml") $forge $allow
+Assert-Guard 'R4 otro clon: git -C status'                    (Bash "git -C `"$otherFactory`" status") $forge $allow
+Assert-Guard 'R4 otro clon: git -C log de .github'            (Bash "git -C `"$otherFactory`" log --oneline -- .github/workflows") $forge $allow
+Assert-Guard 'R4 otro clon: cd y escribir código'             (Bash "cd `"$otherFactory`" && echo x > src/App.cs") $forge $allow
+Assert-Guard 'R4 sesión en ForgeMind: su propio workflow'     (WriteFile (Join-Path $forge '.github/workflows/x.yml')) $forge $allow
+Assert-Guard 'R4 sesión en ForgeMind: cd a otro clon sin marcador' (Bash "cd `"$otherPlain`" && echo x > .github/workflows/x.yml") $forge $allow
+Assert-Guard 'R4 sesión de la fábrica: workflow de un clon sin marcador' (WriteFile (Join-Path $otherPlain '.github/workflows/x.yml')) $factory $allow
+Assert-Guard 'R4 sesión de la fábrica: su propio workflow sigue bloqueado' (WriteFile (Join-Path $factory '.github/workflows/x.yml')) $factory $block
+
+# core.hooksPath: leerlo no lo cambia.
+Assert-Guard 'Leer core.hooksPath con --get'   (Bash 'git config --get core.hooksPath') $repo $allow
+Assert-Guard 'Leer core.hooksPath con -C y --get' (Bash "git -C `"$repo`" config --get core.hooksPath") $repo $allow
+Assert-Guard 'Leer core.hooksPath y luego cambiarlo' (Bash 'git config --get core.hooksPath && git config core.hooksPath /tmp/x') $repo $block
+Assert-Guard 'Leer core.hooksPath con --get y un valor' (Bash 'git config --get core.hooksPath /tmp/x') $repo $block
 
 # Falla cerrado
 $script:count++
