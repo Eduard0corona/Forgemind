@@ -81,6 +81,21 @@ jobs:
         env:
           BROWSER_CHANNEL: chrome
 
+  specs:
+    name: Factory specs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          dotnet-version: 10.0.x
+      # PLAN-003, F1: la skill /discovery existe y cada spec de docs/specs/ pasa validar.cs y registra las respuestas.
+      - run: pwsh -NoProfile -NonInteractive -File tests/specs/specs.Tests.ps1
+        shell: pwsh
+
   hooks:
     strategy:
       fail-fast: false
