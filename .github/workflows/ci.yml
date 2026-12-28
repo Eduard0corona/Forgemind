@@ -95,6 +95,9 @@ jobs:
       # PLAN-003, F1: la skill /discovery existe y cada spec de docs/specs/ pasa validar.cs y registra las respuestas.
       - run: pwsh -NoProfile -NonInteractive -File tests/specs/specs.Tests.ps1
         shell: pwsh
+      # PLAN-003, F2: las skills /plan y /tasking existen y cada plan de docs/plans/ traza todos los criterios de su spec a tareas con issue.
+      - run: pwsh -NoProfile -NonInteractive -File tests/plans/plans.Tests.ps1
+        shell: pwsh
 
   hooks:
     strategy:
