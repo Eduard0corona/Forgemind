@@ -45,7 +45,7 @@ Las restricciones del plan siguen valiendo: sin Docker en pruebas ni en la CI, s
    ```bash
    gh api repos/OWNER/REPO/pulls -f title="TNN · Título" -f head=tNN-tema-corto -f base=main -F draft=true -F body=@/ruta/al/cuerpo.md --jq '.number'
    ```
-3. **Esperar la CI** del último commit. **Mientras el PR está en borrador,** «la CI» son todos los checks salvo el de la revisión automática (`claude-review` y sus áreas `review (…)`): en borrador ese check sale en rojo a propósito, porque la revisión no corre hasta que el PR está listo (PLAN-003 §6, cambio 1). No cuenta como fallo ni gasta intentos. Esta excepción termina al marcar el PR como listo (paso 5). Si otro check queda en rojo, lee el log del job, encuentra la causa, corrígela con su prueba y vuelve a empujar. Después de tres intentos sin verde, se detiene y reporta qué falla y por qué.
+3. **Esperar la CI** del último commit. **Mientras el PR está en borrador,** «la CI» son todos los checks salvo el de la revisión automática (`claude-review` y sus áreas `review (…)`): en borrador ese check sale en rojo a propósito, porque la revisión no corre hasta que el PR está listo (PLAN-003 §6, cambio 1). No cuenta como fallo ni gasta intentos. Esta excepción termina al marcar el PR como listo (paso 4). Si otro check queda en rojo, lee el log del job, encuentra la causa, corrígela con su prueba y vuelve a empujar. Después de tres intentos sin verde, se detiene y reporta qué falla y por qué.
 4. **Listo para revisión** cuando la CI esté en verde. La API REST de GitHub no tiene un endpoint para esto: se usa la mutación de GraphQL con el `node_id` del PR.
    ```bash
    id=$(gh api repos/OWNER/REPO/pulls/N --jq .node_id)
@@ -56,7 +56,7 @@ Las restricciones del plan siguen valiendo: sin Docker en pruebas ni en la CI, s
    - BLOCKER o MAJOR: se corrigen con su prueba, se responde en el hilo con el commit y se resuelve el hilo;
    - MINOR: se corrige si es pequeño y está dentro de la tarea; si no, se responde en el hilo por qué queda para después.
 
-El PR queda terminado cuando, ya listo, **todos** los checks del último commit están en verde, incluido `claude-review`; la revisión cubrió todo el diff (sin «Revisión incompleta»), y no quedan BLOCKER ni MAJOR abiertos. Si la revisión queda incompleta o en rojo, el PR no está terminado: se reporta así al propietario. Entonces se reporta al propietario para que lo fusione.
+El PR queda terminado cuando, ya listo, **todos** los checks del último commit están en verde, incluido `claude-review`; la revisión cubrió todo el diff (sin «Revisión incompleta»), y no quedan BLOCKER ni MAJOR abiertos. Solo en ese caso se reporta al propietario para que lo fusione. Si la revisión queda incompleta o en rojo, el PR no está terminado: se reporta así al propietario, sin pedir el merge.
 
 ## Rutas protegidas
 
