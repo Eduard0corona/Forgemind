@@ -391,6 +391,11 @@ Assert-Guard 'R4 clon sin marcador: rm -rf de .claude relativo' (Bash "rm -rf ..
 Assert-Guard 'R4 otro clon: cp de CLAUDE.md a la carpeta del clon' (Bash "cp CLAUDE.md ../$otherLeaf/") $forge $block
 Assert-Guard 'R4 otro clon: cp -r de .github a la carpeta del clon' (Bash "cp -r .github ../$otherLeaf/") $forge $block
 Assert-Guard 'R4 clon sin marcador: cp de CLAUDE.md a la carpeta del clon' (Bash "cp CLAUDE.md ../$plainLeafEarly/") $forge $allow
+# Después de un cd, un destino escrito como nombre suelto (sin barra) también se resuelve desde esa base.
+$forgeLeaf = Split-Path $forge -Leaf
+Assert-Guard 'R4 otro clon: cd .. y cp -r a un nombre suelto' (Bash "cd .. && cp -r $forgeLeaf/.github $otherLeaf") $forge $block
+Assert-Guard 'R4 otro clon: pushd .. y mv a un nombre suelto' (PowerShell "pushd ..; mv $forgeLeaf/CLAUDE.md $otherLeaf") $forge $block
+Assert-Guard 'R4 clon sin marcador: cd .. y cp -r a un nombre suelto' (Bash "cd .. && cp -r $forgeLeaf/.github $plainLeafEarly") $forge $allow
 # En PowerShell, varias rutas van en un arreglo separado por comas.
 Assert-Guard 'R4 Remove-Item de .claude en un arreglo'  (PowerShell 'Remove-Item .claude,.vs -Recurse -Force') $factory $block
 Assert-Guard 'R4 Remove-Item de .github en un arreglo'  (PowerShell 'Remove-Item .github,.vs -Recurse') $factory $block
@@ -433,6 +438,12 @@ Assert-Guard 'R4 rm -rf .github/*'             (Bash 'rm -rf .github/*') $factor
 Assert-Guard 'R4 Remove-Item .github\*'        (PowerShell 'Remove-Item .github\* -Recurse -Force') $factory $block
 Assert-Guard 'R4 rm .github/workflow*'         (Bash 'rm .github/workflow*') $factory $block
 Assert-Guard 'R4 rm .github/{workflows,x}'     (Bash 'rm -rf .github/{workflows,x}') $factory $block
+# Separadores repetidos y segmentos . (C:\\repo\\.github\\…, .github//workflows, .github/./workflows).
+Assert-Guard 'R4 cp a .github\\workflows entre comillas dobles' (Bash 'cp /tmp/ci.yml "C:\\repo\\.github\\workflows\\ci.yml"') $factory $block
+Assert-Guard 'R4 Set-Content a .github\\workflows'  (PowerShell "Set-Content '.github\\workflows\\ci.yml' x") $factory $block
+Assert-Guard 'R4 rm .github//workflows'         (Bash 'rm .github//workflows/ci.yml') $factory $block
+Assert-Guard 'R4 rm .github/./workflows'        (Bash 'rm .github/./workflows/ci.yml') $factory $block
+Assert-Guard 'R4 cat .github//workflows no escribe' (Bash 'cat .github//workflows/ci.yml') $factory $allow
 Assert-Guard 'R4 rm -rf .claude*'              (Bash 'rm -rf .claude*') $factory $block
 Assert-Guard 'R4 rm CLAUDE.*'                  (Bash 'rm CLAUDE.*') $factory $block
 Assert-Guard 'R4 ls .github/* no escribe'      (Bash 'ls .github/*') $factory $allow
