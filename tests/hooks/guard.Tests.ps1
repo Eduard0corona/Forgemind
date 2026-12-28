@@ -125,6 +125,18 @@ Assert-Guard 'cd dentro de acentos graves'     (Bash "x=``cd '$repo' && git push
 Assert-Guard 'env -C cambia el directorio'     (Bash "env -C '$repo' git push origin HEAD") $hooked $block $unresolved
 Assert-Guard 'env --chdir cambia el directorio' (Bash "env --chdir='$repo' git commit -m x") $hooked $block $unresolved
 Assert-Guard 'palabras reservadas sin cd no bloquean' (Bash "if true; then git -C '$repo' commit -m x; fi") $hooked $allow
+# Issue #25, hallazgo 1: un cd en la condición de if, while, until o elif, o el cd.. y cd\ de PowerShell, también
+# cambia el repositorio. La sesión está en $repo (hooks activos) y el cd va hacia $hooked (inactivos): sin la regla,
+# RH revisa solo $repo y el push sale de $hooked sin pre-push.
+Assert-Guard 'cd en la condición de if'        (Bash "if cd '$hooked'; then git push origin HEAD; fi") $repo $block $unresolved
+Assert-Guard 'cd en la condición de while'     (Bash "while cd '$hooked'; do git push origin HEAD; break; done") $repo $block $unresolved
+Assert-Guard 'cd en la condición de until'     (Bash "until cd '$hooked'; do sleep 1; done; git push origin HEAD") $repo $block $unresolved
+Assert-Guard 'cd en la condición de elif'      (Bash "if false; then true; elif cd '$hooked'; then git push origin HEAD; fi") $repo $block $unresolved
+Assert-Guard 'PowerShell: cd.. a mitad del comando' (PowerShell 'git status; cd..; git push origin HEAD') $repo $block $unresolved
+Assert-Guard 'PowerShell: cd\ a mitad del comando'  (PowerShell 'git status; cd\; git push origin HEAD') $repo $block $unresolved
+Assert-Guard 'condición de if sin cd no bloquea' (Bash "if git diff --quiet; then git commit -m x; fi") $repo $allow
+Assert-Guard 'while sin cd no bloquea'         (Bash "while false; do git push origin HEAD; done") $repo $allow
+Assert-Guard 'una palabra que empieza con cd no es cd' (Bash "if cdk synth; then git commit -m x; fi") $repo $allow
 # Un cd justo después de una comilla (bash -c "cd ...", sh -c 'cd ...', pwsh -c "Set-Location ...").
 Assert-Guard 'cd dentro de bash -c'            (Bash "bash -c `"cd '$repo' && git push origin HEAD`"") $hooked $block $unresolved
 Assert-Guard 'cd dentro de sh -c con comillas simples' (Bash "sh -c 'cd $repo; git commit -m y'") $hooked $block $unresolved
