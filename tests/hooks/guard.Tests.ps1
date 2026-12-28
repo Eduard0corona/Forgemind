@@ -436,6 +436,8 @@ Assert-Guard 'R4 rm .github/{workflows,x}'     (Bash 'rm -rf .github/{workflows,
 Assert-Guard 'R4 rm -rf .claude*'              (Bash 'rm -rf .claude*') $factory $block
 Assert-Guard 'R4 rm CLAUDE.*'                  (Bash 'rm CLAUDE.*') $factory $block
 Assert-Guard 'R4 ls .github/* no escribe'      (Bash 'ls .github/*') $factory $allow
+Assert-Guard 'R4 curl a la API de github.com con query' (Bash 'curl -s "https://api.github.com/repos/o/r/actions/runs?status=failure" > /tmp/runs.json') $factory $allow
+Assert-Guard 'R4 curl a raw.githubusercontent.com con query' (Bash 'curl -sL "https://raw.githubusercontent.com/o/r/main/x.sh?v=1" > /tmp/x.sh') $factory $allow
 Assert-Guard 'R4 otro clon: rm -rf .github/* relativo' (Bash "rm -rf ../$otherLeaf/.github/*") $forge $block
 Assert-Guard 'R4 clon sin marcador: rm -rf .github/* relativo' (Bash "rm -rf ../$plainLeafEarly/.github/*") $forge $allow
 # sed -i dentro de un grupo de opciones o como --in-place, y los métodos de escritura de [IO.File].

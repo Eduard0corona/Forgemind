@@ -88,7 +88,7 @@ function Test-ImplementarText([string] $SkillText) {
     Add-Check 'push-explicito' '/implementar, «PR» paso 1: git push -u origin tNN-… y nunca git push a secas ni a main' (
         @(Get-CodeBlocks $pushStep | Where-Object { $_ -match '(?m)^\s*git push -u origin tNN-[\w-]+\s*$' }).Count -gt 0 -and
         $pushStep -match 'Nunca `git push` a secas ni a `main`' -and
-        @(Get-CodeBlocks $text | ForEach-Object { [regex]::Matches($_, '(?m)^.*\bgit(?:\.exe)?(?:\s+(?:-[Cc]\s*\S+|--?[A-Za-z]\S*))*\s+push\b.*$') } |
+        @(Get-CodeBlocks $text | ForEach-Object { [regex]::Matches($_, '(?m)^.*\bgit(?:\.exe)?(?:\s+(?:-[Cc]\s*\S+|--(?:git-dir|work-tree|namespace)\s+\S+|--?[A-Za-z]\S*))*\s+push\b.*$') } |
             Where-Object { $_.Value -notmatch '^\s*git push -u origin tNN-[\w-]+\s*$' }).Count -eq 0)
 
     # PR, paso 3: el rojo de claude-review se excluye solo en borrador.
@@ -136,7 +136,7 @@ function Test-ImplementarText([string] $SkillText) {
     # No fusiona: lo dice al inicio y ningún bloque de código fusiona.
     Add-Check 'no-fusiona' '/implementar: no fusiona, y ningún bloque de código hace merge' (
         $intro -match '\*\*No fusiona:\*\* en F3 el merge lo hace el propietario' -and
-        @(Get-CodeBlocks $text | Where-Object { $_ -match '/merges?\b|\bgh pr merge\b|mergePullRequest|mergeBranch|\bgit(?:\.exe)?(?:\s+(?:-[Cc]\s*\S+|--?[A-Za-z]\S*))*\s+merge\b|auto_merge|enablePullRequestAutoMerge' }).Count -eq 0)
+        @(Get-CodeBlocks $text | Where-Object { $_ -match '/merges?\b|\bgh pr merge\b|mergePullRequest|mergeBranch|\bgit(?:\.exe)?(?:\s+(?:-[Cc]\s*\S+|--(?:git-dir|work-tree|namespace)\s+\S+|--?[A-Za-z]\S*))*\s+merge\b|auto_merge|enablePullRequestAutoMerge' }).Count -eq 0)
 
     $results
 }
@@ -223,6 +223,12 @@ $implementarFixtures = @(
        Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push -u origin tNN-tema-corto`n   git push`n" }
     @{ Nombre = 'un bloque con git -C … push a main agregado'; Clave = 'push-explicito'
        Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push -u origin tNN-tema-corto`n   git -C /ruta/al/clon push origin HEAD:main`n" }
+    @{ Nombre = 'sin la línea del push en el paso 1'; Clave = 'push-explicito'
+       Antes = "   git push -u origin tNN-tema-corto`n"; Despues = '' }
+    @{ Nombre = 'un bloque con git --work-tree … push a main agregado'; Clave = 'push-explicito'
+       Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push -u origin tNN-tema-corto`n   git --work-tree /ruta/al/clon push origin HEAD:main`n" }
+    @{ Nombre = 'un bloque con git --work-tree … merge'; Clave = 'no-fusiona'
+       Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push -u origin tNN-tema-corto`n   git --work-tree /ruta/al/clon merge tNN-tema-corto`n" }
     @{ Nombre = 'un bloque con git -C … merge'; Clave = 'no-fusiona'
        Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push -u origin tNN-tema-corto`n   git -C /ruta/al/clon merge tNN-tema-corto`n" }
     @{ Nombre = 'un bloque con git merge'; Clave = 'no-fusiona'

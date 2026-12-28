@@ -167,9 +167,9 @@ function Test-RepoSettings([string] $command) {
 }
 
 $ProtectedPathPattern = '(^|/)\.github/workflows/|(^|/)\.claude/|(^|/)\.githooks/|(^|/)CLAUDE\.md$|(^|/)\.mcp\.json$|(^|/)CODEOWNERS$'
-# Un comodín (*, ?, [ o {) en una ruta de .github, o justo después de .claude o de CLAUDE., se puede expandir a una
+# Un comodín (*, ?, [ o {) en una ruta de .github (con la barra: api.github.com/…?x es un dominio), o justo después de .claude o de CLAUDE., se puede expandir a una
 # ruta protegida y también cuenta.
-$ProtectedInCommandPattern = '\.github[\\/]workflows|\.github[\\/]?([\s''";&|),}]|$)|\.github[\\/]?[^\s''";&|]*[*?\[{]|\.claude([\\/]|[\s''";&|),}*?\[{]|$)|\.githooks|CLAUDE\.(md|[*?\[{])|\.mcp\.json|CODEOWNERS'
+$ProtectedInCommandPattern = '\.github[\\/]workflows|\.github[\\/]?([\s''";&|),}]|$)|\.github[\\/][^\s''";&|]*[*?\[{]|\.github[*?\[{]|\.claude([\\/]|[\s''";&|),}*?\[{]|$)|\.githooks|CLAUDE\.(md|[*?\[{])|\.mcp\.json|CODEOWNERS'
 # Los alias cortos (del, ni, mi, copy…) cuentan solo en posición de comando: en un mensaje son palabras comunes.
 $WriteIndicator = '>|\btee\b|\bsed\b[^;&|\n]*\s(?:-[A-Za-z]*i|--in-place)|\[(?:System\.)?IO\.File\]::(?:Write|Append|Delete|Copy|Move|Replace|Create|Open|SetAttributes)|\b(mv|cp|rm|truncate|touch|chmod|ln|dd|install|rsync)\b|' + $GitInvocation + '(?:\s+(?:-[Cc]\s*(?:"[^"]*"|''[^'']*''|\S+)|--(?:git-dir|work-tree|namespace)\s+(?:"[^"]*"|''[^'']*''|\S+)|--?[A-Za-z][^\s;&|]*))*\s+(rm|mv|checkout|restore|apply)\b|\b(python3?|perl|ruby|node|deno|pwsh|powershell)\b|Set-Content|Add-Content|Out-File|Remove-Item|Move-Item|Copy-Item|New-Item|Rename-Item|Clear-Content|(?:^|[;&|(){\n=`]|\b(?:then|do|else|sudo|xargs|exec|command|nohup|time)\s)\s*(rmdir|rd|del|erase|ri|rni|ren|unlink|shred|copy|move|cpi|mi|ni|ac|xcopy|robocopy|patch)\b'
 
