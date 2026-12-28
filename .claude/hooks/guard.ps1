@@ -216,7 +216,21 @@ function Get-CommandTargetDirs([string] $command, [string] $dir) {
     $cdPaths = [System.Collections.Generic.List[object]]::new()
     $paths = [System.Collections.Generic.List[string]]::new()
     # git con su ruta o como git.exe, y opciones globales antes de -C, como en Get-TargetRepoRoots.
-    foreach ($m in [regex]::Matches($command, $GitInvocation + '(?:\s+(?:-c\s*\S+|--(?:git-dir|work-tree|namespace)\s+(?:"[^"]*"|''[^'']*''|\S+)|--?[A-Za-z][^\s;&|]*))*?\s+-C\s*' + $token)) { $cdPaths.Add(@($m.Index, $m.Groups[1].Value)) }
+    foreach ($m in [regex]::Matches($command, $GitInvocation + '(?<opts>(?:\s+(?:-[Cc]\s*(?:"[^"]*"|''[^'']*''|\S+)|--(?:git-dir|work-tree|namespace)(?:\s+|=)(?:"[^"]*"|''[^'']*''|\S+)|--?[A-Za-z][^\s;&|]*))*)')) {
+        # Cada -C del bloque, en orden (git los compone), y --work-tree y --git-dir con el valor separado o con =.
+        # De --git-dir se toma también la carpeta padre (../clon/.git es el repositorio ../clon).
+        $opts = $m.Groups['opts']
+        foreach ($o in [regex]::Matches($opts.Value, '(?:^|\s)(?:-C\s*|--work-tree(?:\s+|=))(?<p>"[^"]*"|''[^'']*''|\S+)|(?:^|\s)--git-dir(?:\s+|=)(?<g>"[^"]*"|''[^'']*''|\S+)')) {
+            $at = $opts.Index + $o.Index
+            if ($o.Groups['p'].Success) { $cdPaths.Add(@($at, $o.Groups['p'].Value)) }
+            else {
+                $g = $o.Groups['g'].Value.Trim([char]39, [char]34)
+                $cdPaths.Add(@($at, $g))
+                $parent = Split-Path -Parent $g
+                if ($parent) { $cdPaths.Add(@($at, $parent)) } else { $cdPaths.Add(@($at, '.')) }
+            }
+        }
+    }
     # Los cmdlets y alias de PowerShell no distinguen mayúsculas.
     foreach ($m in [regex]::Matches($command, '(?i)(?<![\w.-])(?:cd|chdir|pushd|sl|Set-Location|Push-Location)\s+(?:(?:-[A-Za-z@]+|--)\s+)*' + $token)) { $cdPaths.Add(@($m.Index, $m.Groups[1].Value)) }
     # Una ruta pegada a una opción: dd of=<ruta>, --output=<ruta>.

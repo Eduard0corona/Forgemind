@@ -364,6 +364,13 @@ Assert-Guard 'R4 clon sin marcador: rm -rf de .github relativo' (Bash "rm -rf ..
 Assert-Guard 'R4 otro clon: cd -P relativo'             (Bash "cd -P ../$otherLeaf && echo x > .github/workflows/x.yml") $forge $block
 Assert-Guard 'R4 otro clon: cd -- relativo'             (Bash "cd -- ../$otherLeaf && echo x > .github/workflows/x.yml") $forge $block
 Assert-Guard 'R4 clon sin marcador: cd -P relativo'     (Bash "cd -P ../$plainLeafEarly && echo x > .github/workflows/x.yml") $forge $allow
+# Varios -C se componen, y --work-tree y --git-dir (con el valor separado o con =) también son destinos.
+Assert-Guard 'R4 otro clon: dos -C encadenados'          (Bash "git -C .. -C $otherLeaf checkout HEAD~3 -- .github/workflows/ci.yml") $forge $block
+Assert-Guard 'R4 otro clon: --git-dir y --work-tree separados' (Bash "git --git-dir ../$otherLeaf/.git --work-tree ../$otherLeaf checkout HEAD~3 -- .github/workflows/ci.yml") $forge $block
+Assert-Guard 'R4 otro clon: --work-tree= pegado'         (Bash "git --work-tree=../$otherLeaf checkout HEAD~3 -- .github/workflows/ci.yml") $forge $block
+Assert-Guard 'R4 otro clon: solo --git-dir separado'     (Bash "git --git-dir ../$otherLeaf/.git checkout HEAD~3 -- .claude/settings.json") $forge $block
+Assert-Guard 'R4 clon sin marcador: dos -C encadenados'  (Bash "git -C .. -C $plainLeafEarly checkout HEAD~3 -- .github/workflows/ci.yml") $forge $allow
+Assert-Guard 'R4 clon sin marcador: --git-dir y --work-tree separados' (Bash "git --git-dir ../$plainLeafEarly/.git --work-tree ../$plainLeafEarly checkout HEAD~3 -- .github/workflows/ci.yml") $forge $allow
 Assert-Guard 'R4 otro clon: git con su ruta -C rm'      (Bash "/usr/bin/git -C ../$otherLeaf rm .github/workflows/ci.yml") $forge $block
 Assert-Guard 'R4 otro clon: dd of= pegado a la opción'  (Bash "dd if=/tmp/x of=../$otherLeaf/.github/workflows/ci.yml") $forge $block
 Assert-Guard 'R4 otro clon: --target-directory= pegado a la opción' (Bash "cp --target-directory=../$otherLeaf/.github/workflows ci.yml") $forge $block
