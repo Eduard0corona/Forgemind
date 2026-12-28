@@ -71,6 +71,12 @@ Assert-Guard 'am con -n'                       (Bash 'git am -n 0001-x.patch') $
 Assert-Guard 'am con -n combinado'             (Bash 'git am -3n 0001-x.patch') $repo $block
 Assert-Guard 'am con -C y -n'                  (Bash "git -C `"$repo`" am -n 0001-x.patch") $repo $block
 Assert-Guard 'am sin -n'                       (Bash 'git am -3 0001-x.patch') $repo $allow
+Assert-Guard 'am con --no-ver (prefijo de --no-verify)' (Bash 'git am --no-ver 0001-x.patch') $repo $block
+Assert-Guard 'am con --no-v'                   (Bash 'git am --no-v 0001-x.patch') $repo $block
+Assert-Guard 'am -n con --no-pager antes'      (Bash 'git --no-pager am -n 0001-x.patch') $repo $block
+Assert-Guard 'am -n con -P antes'              (Bash 'git -P am -n 0001-x.patch') $repo $block
+Assert-Guard 'am -n con git.exe'               (Bash 'git.exe am -n 0001-x.patch') $repo $block
+Assert-Guard 'am con --3way (no es --no-verify)' (Bash 'git am --3way 0001-x.patch') $repo $allow
 Assert-Guard 'log con am en el autor y -n'     (Bash 'git log --author=am -n 5') $repo $allow
 Assert-Guard 'Commit con --no-verify abreviado' (Bash 'git commit --no-veri -m x') $repo $block
 Assert-Guard 'core.hooksPath por -c'           (Bash 'git -c core.hooksPath=/dev/null commit -m x') $repo $block
@@ -160,6 +166,13 @@ Assert-Guard 'git -C mencionado en el mensaje de un commit' (Bash 'git commit -m
 Assert-Guard 'git -C mencionado en un heredoc dentro de -m' (Bash "git commit -m `"`$(cat <<'EOF'`nla raíz se toma de cada ``git -C <ruta>```nEOF`n)`"") $repo $allow
 Assert-Guard 'heredoc dentro de -m con comillas dobles adentro' (Bash "git commit -m `"`$(cat <<'EOF'`nusa `"git -C <ruta>`" y cd <otra> && git push`nEOF`n)`"") $repo $allow
 Assert-Guard 'git -C mencionado en el cuerpo de un PR' (Bash "gh pr create --title x --body 'el commit usa git -C <ruta>'") $repo $allow
+# Lo que bash expande dentro de un mensaje entre comillas dobles sí se ejecuta: no se tapa.
+$otherHooked = Split-Path $hooked -Leaf
+Assert-Guard 'commit en otro repo dentro de $(...) en --body' (Bash "gh pr comment 1 --body `"`$(git -C ../$otherHooked commit -am x)`"") $repo $block $inactive
+Assert-Guard 'cd y commit dentro de $(...) en -m'  (Bash "git commit -m `"`$(cd ../$otherHooked && git commit -am x)`"") $repo $block
+Assert-Guard 'commit en otro repo con acento grave en --body' (Bash "gh pr comment 1 --body `"``git -C ../$otherHooked commit -am x```"") $repo $block $inactive
+Assert-Guard 'PowerShell: commit en otro repo dentro de $(...) en -m' (PowerShell "git commit -m `"`$(git -C ../$otherHooked commit -am x)`"") $repo $block $inactive
+Assert-Guard 'git -C mencionado entre comillas simples con $(...)' (Bash "gh pr create --title x --body 'usa `$(git -C <ruta> commit)'") $repo $allow
 Assert-Guard 'git -C dentro de bash -c sí se revisa' (Bash "bash -c `"git -C '$hooked' commit -m x`"") $repo $block $inactive
 Assert-Guard 'git -C dentro de bash -c hacia los hooks activos' (Bash "bash -c `"git -C '$repo' commit -m x`"") $hooked $allow
 # Una cadena que termina en -m o --body no abre un mensaje: su comilla de cierre no debe tapar lo que sigue.
@@ -189,6 +202,8 @@ Assert-Guard 'R3 --method=DELETE sobre la protección' (Bash 'gh api --method=DE
 Assert-Guard 'R3 -XDELETE sobre un ruleset'    (Bash 'gh api -XDELETE repos/o/r/rulesets/7') $repo $block
 Assert-Guard 'R3 mutación GraphQL de protección' (Bash "gh api graphql -f query='mutation { deleteBranchProtectionRule(input:{branchProtectionRuleId:\`"x\`"}) { clientMutationId } }'") $repo $block
 Assert-Guard 'R3 consulta GraphQL'             (Bash "gh api graphql -f query='query { viewer { login } }'") $repo $allow
+Assert-Guard 'R3 mutación para marcar el PR como listo' (Bash "gh api graphql -f query='mutation(`$id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: `$id}) { pullRequest { isDraft } } }' -f id=x") $repo $allow
+Assert-Guard 'R3 mutación para resolver un hilo'  (Bash "gh api graphql -f query='mutation(`$id: ID!) { resolveReviewThread(input: {threadId: `$id}) { thread { isResolved } } }' -f id=x") $repo $allow
 Assert-Guard 'R3 crear un webhook'             (Bash 'gh api repos/o/r/hooks -f name=web') $repo $block
 Assert-Guard 'R3 escribir check-suites'        (Bash 'gh api -X PATCH repos/o/r/check-suites/preferences --input p.json') $repo $block
 Assert-Guard 'R3 solo --input'                 (Bash 'gh api repos/o/r/rulesets --input r.json') $repo $block
@@ -294,10 +309,19 @@ Assert-Guard 'R4 otro clon: git -C checkout de .claude/'      (Bash "git -C '$ot
 Assert-Guard 'R4 otro clon: redirección a una ruta absoluta'  (Bash "echo x > `"$wf`"") $forge $block
 # Con ruta relativa: así deciden el análisis de cd y de git -C, no el de las rutas absolutas del texto.
 $otherLeaf = Split-Path $otherFactory -Leaf
+$plainLeafEarly = Split-Path $otherPlain -Leaf
 Assert-Guard 'R4 otro clon: cd relativo y redirección a un workflow' (Bash "cd ../$otherLeaf && echo x > .github/workflows/x.yml") $forge $block
 Assert-Guard 'R4 otro clon: git -C relativo rm de un workflow'      (Bash "git -C ../$otherLeaf rm .github/workflows/ci.yml") $forge $block
 Assert-Guard 'R4 otro clon: Set-Location relativo y un workflow'     (@{ tool_name = 'PowerShell'; tool_input = @{ command = "Set-Location ../$otherLeaf; Set-Content .github/workflows/x.yml x" } }) $forge $block
 Assert-Guard 'R4 otro clon: cd relativo y leer un workflow'          (Bash "cd ../$otherLeaf && cat .github/workflows/ci.yml") $forge $allow
+Assert-Guard 'R4 otro clon: set-location en minúsculas'  (PowerShell "set-location ../$otherLeaf; Set-Content .github/workflows/x.yml x") $forge $block
+Assert-Guard 'R4 otro clon: alias sl'                   (PowerShell "sl ../$otherLeaf; Set-Content .github/workflows/x.yml x") $forge $block
+Assert-Guard 'R4 otro clon: CD en mayúsculas'           (Bash "CD ../$otherLeaf && echo x > .github/workflows/x.yml") $forge $block
+Assert-Guard 'R4 otro clon: git.exe -C rm'              (Bash "git.exe -C ../$otherLeaf rm .github/workflows/ci.yml") $forge $block
+Assert-Guard 'R4 otro clon: git con su ruta -C rm'      (Bash "/usr/bin/git -C ../$otherLeaf rm .github/workflows/ci.yml") $forge $block
+Assert-Guard 'R4 otro clon: dd of= pegado a la opción'  (Bash "dd if=/tmp/x of=../$otherLeaf/.github/workflows/ci.yml") $forge $block
+Assert-Guard 'R4 otro clon: --target-directory= pegado a la opción' (Bash "cp --target-directory=../$otherLeaf/.github/workflows ci.yml") $forge $block
+Assert-Guard 'R4 clon sin marcador: dd of= pegado a la opción' (Bash "dd if=/tmp/x of=../$plainLeafEarly/.github/workflows/ci.yml") $forge $allow
 # Una ruta relativa dentro del comando, sin cd ni git -C: se resuelve desde la sesión.
 $plainLeaf = Split-Path $otherPlain -Leaf
 Assert-Guard 'R4 otro clon: cp a una ruta relativa de un workflow'   (Bash "cp /tmp/ci.yml ../$otherLeaf/.github/workflows/ci.yml") $forge $block
@@ -342,6 +366,10 @@ Assert-Guard 'Leer core.hooksPath y luego cambiarlo' (Bash 'git config --get cor
 Assert-Guard 'Leer core.hooksPath con --get y un valor' (Bash 'git config --get core.hooksPath /tmp/x') $repo $block
 Assert-Guard 'Leer core.hooksPath con una sustitución en -C' (Bash 'git -C "$(git config core.hooksPath /tmp/x)" config --get core.hooksPath') $repo $block
 Assert-Guard 'Leer core.hooksPath con acento grave en -C' (Bash 'git -C "`git config core.hooksPath /tmp/x`" config --get core.hooksPath') $repo $block
+Assert-Guard 'Leer core.hooksPath con una sustitución de procesos en -C' (Bash 'git -C >({git,config,core.hooksPath,/tmp/x}) config --get core.hooksPath') $repo $block
+Assert-Guard 'Leer core.hooksPath con --get-all' (Bash 'git config --get-all core.hooksPath') $repo $allow
+Assert-Guard 'Leer core.hooksPath con -C y --get-all' (Bash "git -C `"$repo`" config --get-all core.hooksPath") $repo $allow
+Assert-Guard 'Leer con --get-all y luego cambiar core.hooksPath' (Bash 'git config --get-all core.hooksPath && git config core.hooksPath /tmp/x') $repo $block
 
 # Falla cerrado
 $script:count++

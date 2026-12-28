@@ -129,7 +129,7 @@ function Test-ImplementarText([string] $SkillText) {
     # No fusiona: lo dice al inicio y ningún bloque de código fusiona.
     Add-Check 'no-fusiona' '/implementar: no fusiona, y ningún bloque de código hace merge' (
         $intro -match '\*\*No fusiona:\*\* en F3 el merge lo hace el propietario' -and
-        @(Get-CodeBlocks $text | Where-Object { $_ -match '/merge\b|\bgh pr merge\b|mergePullRequest|\bgit merge\b|auto_merge|enablePullRequestAutoMerge' }).Count -eq 0)
+        @(Get-CodeBlocks $text | Where-Object { $_ -match '/merges?\b|\bgh pr merge\b|mergePullRequest|mergeBranch|\bgit merge\b|auto_merge|enablePullRequestAutoMerge' }).Count -eq 0)
 
     $results
 }
@@ -185,6 +185,10 @@ $implementarFixtures = @(
        Antes = 'Una edición del propietario invalida la CI y la revisión previas'; Despues = 'La CI y la revisión previas siguen valiendo' }
     @{ Nombre = 'un bloque de código que fusiona'; Clave = 'no-fusiona'
        Antes = "   gh api repos/OWNER/REPO/pulls -f title="; Despues = "   gh api -X PUT repos/OWNER/REPO/pulls/N/merge -f merge_method=squash`n   gh api repos/OWNER/REPO/pulls -f title=" }
+    @{ Nombre = 'un bloque que fusiona una rama por /merges'; Clave = 'no-fusiona'
+       Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push -u origin tNN-tema-corto`n   gh api repos/OWNER/REPO/merges -f base=main -f head=tNN-tema-corto`n" }
+    @{ Nombre = 'un bloque que fusiona con la mutación mergeBranch'; Clave = 'no-fusiona'
+       Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push -u origin tNN-tema-corto`n   gh api graphql -f query='mutation { mergeBranch(input: {repositoryId: `"x`", base: `"main`", head: `"tNN`"}) { clientMutationId } }'`n" }
     @{ Nombre = 'sin «No fusiona»'; Clave = 'no-fusiona'
        Antes = '**No fusiona:** en F3 el merge lo hace el propietario (PLAN-003 §9).'; Despues = 'Después se fusiona.' }
 )

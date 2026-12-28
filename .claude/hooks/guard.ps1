@@ -20,15 +20,18 @@
 # Es una segunda barrera: lee el texto del comando y no ve lo que lanza un script. La primera es GitHub.
 
 $ErrorActionPreference = 'Stop'
-# El argumento de -C no puede llevar $ ni acento grave: bash expandiría ahí una sustitución que cambie la clave.
-$HooksPathAllowed = '^\s*git\s+(-C\s+("[^"$`]*"|''[^'']*''|[^\s$`]+)\s+)?config\s+(--local\s+)?(core\.hooksPath\s+\.githooks|(--get|--get-all)\s+core\.hooksPath)\s*$'
+# El argumento de -C no puede llevar $, acento grave, <( ni >(: bash expandiría ahí una sustitución que cambie la
+# clave. Sin comillas, solo caracteres de ruta.
+$HooksPathAllowed = '^\s*git\s+(-C\s+("[^"$`]*"|''[^'']*''|[\w./~:\\-]+)\s+)?config\s+(--local\s+)?(core\.hooksPath\s+\.githooks|(--get|--get-all)\s+core\.hooksPath)\s*$'
 
 function Test-GitHooks([string] $command, [string] $dir) {
     # git acepta prefijos únicos de una opción larga: --no-veri, --no-verif.
     if ($command -match '--no-veri(f(y)?)?\b') { return 'omitir los hooks de git con --no-verify' }
     if ($command -cmatch '\bcommit\b[^;&|\n]*\s-(?!-)[abd-ln-zABDEG-Z]*n') { return 'omitir los hooks de git con commit -n' }
-    # En git am, -n es --no-verify y omite pre-applypatch (R2 en am). am tiene que ser el subcomando de git.
-    if ($command -cmatch '\bgit\s+(?:-[Cc]\s*(?:"[^"]*"|''[^'']*''|\S+)\s+)*am\b[^;&|\n]*\s-(?!-)[A-Za-z0-9]*n') { return 'omitir los hooks de git con am -n' }
+    # En git am, -n y cualquier prefijo de --no-verify desde --no-v (am no tiene otra opción --no-v…) omiten
+    # pre-applypatch (R2 en am). am tiene que ser el subcomando de git, que puede ir con su ruta, como git.exe y con
+    # opciones globales antes (-C, -c, --no-pager, -P).
+    if ($command -cmatch '(?<![\w./\\:-])(?:[\w./\\:~-]*[/\\])?(?i:git(?:\.exe)?)(?:\s+(?:-[Cc]\s*(?:"[^"]*"|''[^'']*''|\S+)|--?[A-Za-z][^\s;&|]*))*\s+am\b[^;&|\n]*\s(?:-(?!-)[A-Za-z0-9]*n|--no-v)') { return 'omitir los hooks de git con am -n o --no-verify' }
     # Cada comando que nombra core.hooksPath tiene que ser solo activarlo (.githooks) o leerlo (--get, --get-all).
     foreach ($segment in ($command -split '&&|\|\||[;|\n]')) {
         if ($segment -match 'core\.hookspath' -and $segment -notmatch $HooksPathAllowed) { return 'cambio a core.hooksPath' }
@@ -81,6 +84,10 @@ function Hide-MessageText([string] $command) {
         param($m)
         $v = $m.Groups['v']
         if (-not $v.Success) { return $m.Value }
+        # Entre comillas dobles, bash expande $(...) y el acento grave, y PowerShell expande $(...): eso se ejecuta y
+        # se revisa. Solo se tapa el heredoc de cat con la etiqueta entre comillas, cuyo cuerpo es texto.
+        $expands = if ($script:tool -eq 'PowerShell') { '\$\(' } else { '\$\(|`' }
+        if ($v.Value[0] -eq [char]34 -and $v.Value -notmatch '^"\$\(cat\s*<<' -and $v.Value -match $expands) { return $m.Value }
         $m.Value.Substring(0, $v.Index - $m.Index) + [string]$v.Value[0] + ('x' * ($v.Length - 2)) + [string]$v.Value[-1]
     }
     return [regex]::Replace($command, "(?s)$opt(?<v>$heredoc|$quoted)|$quoted", $evaluator)
@@ -199,8 +206,12 @@ function Get-CommandTargetDirs([string] $command, [string] $dir) {
     # y los de las rutas relativas que nombran una ruta protegida (../otro-clon/.github/workflows/ci.yml).
     $token = '("[^"]+"|''[^'']+''|[^\s;&|<>()]+)'
     $paths = [System.Collections.Generic.List[string]]::new()
-    foreach ($m in [regex]::Matches($command, '\bgit\s+(?:-c\s+\S+\s+)*-C\s*' + $token)) { $paths.Add($m.Groups[1].Value) }
-    foreach ($m in [regex]::Matches($command, '(?<![\w.-])(?:cd|pushd|Set-Location|Push-Location)\s+(?:-(?:Literal)?Path\s+)?' + $token)) { $paths.Add($m.Groups[1].Value) }
+    # git con su ruta o como git.exe, y opciones globales antes de -C, como en Get-TargetRepoRoots.
+    foreach ($m in [regex]::Matches($command, '(?<![\w./\\:-])(?:[\w./\\:~-]*[/\\])?(?i:git(?:\.exe)?)(?:\s+(?:-c\s*\S+|--?[A-Za-z][^\s;&|]*))*?\s+-C\s*' + $token)) { $paths.Add($m.Groups[1].Value) }
+    # Los cmdlets y alias de PowerShell no distinguen mayúsculas.
+    foreach ($m in [regex]::Matches($command, '(?i)(?<![\w.-])(?:cd|chdir|pushd|sl|Set-Location|Push-Location)\s+(?:-(?:Literal)?Path\s+)?' + $token)) { $paths.Add($m.Groups[1].Value) }
+    # Una ruta pegada a una opción: dd of=<ruta>, --output=<ruta>.
+    foreach ($m in [regex]::Matches($command, '(?:^|\s)(?:--?[\w-]+|[A-Za-z]\w*)=(?<p>[^\s;&|<>()''"]+)')) { $paths.Add($m.Groups['p'].Value) }
     foreach ($m in [regex]::Matches($command, '(?<![\w.~/\\:-])(?:/|~/|[A-Za-z]:[\\/])[^\s;&|<>()''"]*')) { $paths.Add($m.Value) }
     foreach ($m in [regex]::Matches($command, '[^\s;&|<>()''"]*(?:\.github[\\/]workflows|\.claude[\\/]|\.githooks|CLAUDE\.md|\.mcp\.json|CODEOWNERS)[^\s;&|<>()''"]*')) { $paths.Add($m.Value) }
     $dirs = [System.Collections.Generic.List[string]]::new()
