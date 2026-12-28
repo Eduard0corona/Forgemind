@@ -63,7 +63,7 @@ function Resolve-CommandPath([string] $raw, [string] $base) {
     elseif ($p -match '^"([^"]*)"$') { $p = $Matches[1] }
     if (-not $p -or $p -match '[$`%*?\[\]{}()<>!"'']') { return $null }
     # Una ruta de red (//servidor/recurso, \\servidor\recurso) no se resuelve: en Windows, Test-Path abriría SMB o WebDAV.
-    if (Test-UncPath $p) { return $null }
+    if ((Test-UncPath $p) -or ($p -match '^[\\/]{2}')) { return $null }
     # Git Bash en Windows escribe C:\x como /c/x; para .NET, /c/x sería C:\c\x.
     if ($IsWindows) { $p = $p -replace '^/([a-zA-Z])(/|$)', '$1:/' }
     if ($p -eq '~' -or $p.StartsWith('~/')) { $p = $HOME + $p.Substring(1) }
@@ -204,7 +204,8 @@ function Get-ExistingDir([string] $path) {
 
 function Test-UncPath([string] $path) {
     # //servidor/recurso o \\servidor\recurso. No se resuelve: en Windows, tocarla abre una conexión SMB o WebDAV.
-    return $path.Trim().Trim([char]39, [char]34) -match '^[\\/]{2}[^\\/]'
+    # Solo con forma de //servidor/recurso: un texto como "\\d+" o "// nota" no es una ruta de red.
+    return $path.Trim().Trim([char]39, [char]34) -match '^[\\/]{2}[\w.$-]+[\\/][^\\/\s]'
 }
 
 function Get-CommandTargetDirs([string] $command, [string] $dir) {
@@ -241,6 +242,9 @@ function Get-CommandTargetDirs([string] $command, [string] $dir) {
     foreach ($m in [regex]::Matches($command, '(?:^|\s)(?:--?[\w-]+|[A-Za-z]\w*)=(?<p>[^\s;&|<>()''"]+)')) { $paths.Add($m.Groups['p'].Value) }
     foreach ($m in [regex]::Matches($command, '(?<![\w.~/\\:-])(?:/|~/|[A-Za-z]:[\\/])[^\s;&|<>()''"]*')) { $paths.Add($m.Value) }
     foreach ($m in [regex]::Matches($command, '[^\s;&|<>()''"]+')) { if ($m.Value -match $ProtectedInCommandPattern) { $paths.Add($m.Value) } }
+    # Cualquier argumento con forma de ruta (../clon/, x/y, ..): el destino de una copia casi nunca nombra la ruta
+    # protegida, la nombra el origen (cp CLAUDE.md ../clon/).
+    foreach ($m in [regex]::Matches($command, '[^\s;&|<>()''"]+')) { if ($m.Value -match '[\\/]|^\.\.$') { $paths.Add($m.Value) } }
     # Una ruta entre comillas es un solo token, aunque tenga espacios (C:\Users\Ana Ruiz\…, /home/u/mis repos/…).
     foreach ($m in [regex]::Matches($command, '"(?<p>[^"\n]+)"|''(?<p>[^''\n]+)''')) {
         $q = $m.Groups['p'].Value
@@ -255,6 +259,10 @@ function Get-CommandTargetDirs([string] $command, [string] $dir) {
         param([string] $p, [bool] $isBase)
         if ($p -match '://') { return }
         if (Test-UncPath $p) { if (-not $dirs.Contains('unc:')) { $dirs.Add('unc:') }; return }
+        # \\?\C:\… y \\.\C:\… de Windows son rutas locales con prefijo; otro texto con dos barras al inicio no es
+        # una ruta, y no se resuelve (en Windows sería una consulta de red).
+        $p = $p.Trim().Trim([char]39, [char]34) -replace '^\\\\[?.]\\', ''
+        if ($p -match '^[\\/]{2}') { return }
         foreach ($b in @($bases)) {
             $d = Get-ExistingDir (Resolve-TargetPath $p $b)
             if ($d -and -not $dirs.Contains($d)) { $dirs.Add($d) }

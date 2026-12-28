@@ -118,6 +118,7 @@ Assert-Guard 'git -C relativo hacia los hooks activos' (Bash "git -C ../$(Split-
 $netRepo = if ($IsWindows) { '//servidor.invalid/recurso/repo' } else { '/' + ($repo -replace '\\', '/') }
 Assert-Guard 'RH git -C con una ruta de red'   (Bash "git -C $netRepo commit -m x") $repo $block $unresolved
 Assert-Guard 'RH cd a una ruta de red'         (Bash "cd $netRepo && git commit -m x") $repo $block $unresolved
+Assert-Guard 'RH git -C con dos barras sin recurso' (Bash 'git -C //servidor commit -m x') $repo $block $unresolved
 Assert-Guard 'RH git -C con la ruta local equivalente' (Bash "git -C `"$repo`" commit -m x") $repo $allow
 Assert-Guard 'git -C de otra invocación no cambia la raíz del commit' (Bash "git -C '$repo' status && git commit -m x") $hooked $block $inactive
 Assert-Guard 'git invocado por su ruta' (Bash "`"$((Get-Command git).Source)`" -C '$hooked' commit -m x") $repo $block $inactive
@@ -378,6 +379,14 @@ Assert-Guard 'R4 clon sin marcador: rm -rf de .github relativo' (Bash "rm -rf ..
 # La carpeta .claude entera, sin barra final, también es protegida.
 Assert-Guard 'R4 otro clon: rm -rf de .claude relativo' (Bash "rm -rf ../$otherLeaf/.claude") $forge $block
 Assert-Guard 'R4 clon sin marcador: rm -rf de .claude relativo' (Bash "rm -rf ../$plainLeafEarly/.claude") $forge $allow
+# El destino relativo de una copia casi nunca nombra la ruta protegida: la nombra el origen.
+Assert-Guard 'R4 otro clon: cp de CLAUDE.md a la carpeta del clon' (Bash "cp CLAUDE.md ../$otherLeaf/") $forge $block
+Assert-Guard 'R4 otro clon: cp -r de .github a la carpeta del clon' (Bash "cp -r .github ../$otherLeaf/") $forge $block
+Assert-Guard 'R4 clon sin marcador: cp de CLAUDE.md a la carpeta del clon' (Bash "cp CLAUDE.md ../$plainLeafEarly/") $forge $allow
+# Un texto con dos barras al inicio cuenta como ruta de red solo con forma de //servidor/recurso.
+Assert-Guard 'R4 sin marcador: grep con \d+ hacia un archivo' (Bash 'grep -P "\\d+" CLAUDE.md > /tmp/out') $forge $allow
+Assert-Guard 'R4 sin marcador: comentario // en CLAUDE.md' (Bash "echo '// nota' >> CLAUDE.md") $forge $allow
+Assert-Guard 'R4 sin marcador: sed con //old y //new en un workflow' (Bash "sed -i 's|//old|//new|' .github/workflows/ci.yml") $forge $allow
 # Las opciones de cd (-P, -L, --) no son la ruta.
 Assert-Guard 'R4 otro clon: cd -P relativo'             (Bash "cd -P ../$otherLeaf && echo x > .github/workflows/x.yml") $forge $block
 Assert-Guard 'R4 otro clon: cd -- relativo'             (Bash "cd -- ../$otherLeaf && echo x > .github/workflows/x.yml") $forge $block
