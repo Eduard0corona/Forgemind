@@ -308,7 +308,20 @@ Assert-Guard 'R4 otro clon: git -C log de .github'            (Bash "git -C `"$o
 Assert-Guard 'R4 otro clon: cd y escribir código'             (Bash "cd `"$otherFactory`" && echo x > src/App.cs") $forge $allow
 Assert-Guard 'R4 sesión en ForgeMind: su propio workflow'     (WriteFile (Join-Path $forge '.github/workflows/x.yml')) $forge $allow
 Assert-Guard 'R4 sesión en ForgeMind: cd a otro clon sin marcador' (Bash "cd `"$otherPlain`" && echo x > .github/workflows/x.yml") $forge $allow
-Assert-Guard 'R4 sesión de la fábrica: workflow de un clon sin marcador' (WriteFile (Join-Path $otherPlain '.github/workflows/x.yml')) $factory $allow
+# Con la sesión en la fábrica, Edit y Write se bloquean como los comandos: también fuera de su repositorio, como
+# ~/.claude/settings.json, que desactivaría las guardas de las sesiones siguientes.
+Assert-Guard 'R4 sesión de la fábrica: workflow de un clon sin marcador' (WriteFile (Join-Path $otherPlain '.github/workflows/x.yml')) $factory $block
+$fakeHome = Join-Path ([IO.Path]::GetTempPath()) ("guard-home-" + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory (Join-Path $fakeHome '.claude') | Out-Null
+Assert-Guard 'R4 sesión de la fábrica: .claude/settings.json fuera de un repositorio' (WriteFile (Join-Path $fakeHome '.claude/settings.json')) $factory $block
+Assert-Guard 'R4 sesión de la fábrica: código fuera de un repositorio' (WriteFile (Join-Path $fakeHome 'notas.md')) $factory $allow
+Assert-Guard 'R4 sesión en ForgeMind: .claude/settings.json fuera de un repositorio' (WriteFile (Join-Path $fakeHome '.claude/settings.json')) $forge $allow
+# Las URL no son rutas: la guarda no las resuelve ni toca la red. Una ruta UNC cuenta como de la fábrica, sin consultarla.
+Assert-Guard 'R4 URL con una ruta protegida en un comando de lectura' (Bash 'curl -sL https://raw.githubusercontent.com/o/r/main/.github/workflows/ci.yml 2>/dev/null') $forge $allow
+Assert-Guard 'R4 URL en un grep sobre CLAUDE.md'   (Bash 'grep -n "https://example.com" CLAUDE.md 2>/dev/null') $forge $allow
+Assert-Guard 'R4 ruta UNC a un workflow'           (Bash 'echo x > //servidor/recurso/repo/.github/workflows/x.yml') $forge $block
+Assert-Guard 'R4 cd a una ruta UNC'                (Bash 'cd "//servidor/recurso/repo" && echo x > .github/workflows/x.yml') $forge $block
+Assert-Guard 'R4 Edit de una ruta UNC protegida'   (WriteFile '//servidor/recurso/repo/.claude/settings.json') $forge $block
 Assert-Guard 'R4 sesión de la fábrica: su propio workflow sigue bloqueado' (WriteFile (Join-Path $factory '.github/workflows/x.yml')) $factory $block
 
 # core.hooksPath: leerlo no lo cambia.

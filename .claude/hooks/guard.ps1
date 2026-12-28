@@ -187,6 +187,11 @@ function Get-ExistingDir([string] $path) {
     return $p
 }
 
+function Test-UncPath([string] $path) {
+    # //servidor/recurso o \\servidor\recurso. No se resuelve: en Windows, tocarla abre una conexión SMB o WebDAV.
+    return $path.Trim().Trim([char]39, [char]34) -match '^[\\/]{2}[^\\/]'
+}
+
 function Get-CommandTargetDirs([string] $command, [string] $dir) {
     # Directorios donde un comando puede escribir: el de la sesión, los de git -C y cd, los de las rutas absolutas
     # y los de las rutas relativas que nombran una ruta protegida (../otro-clon/.github/workflows/ci.yml).
@@ -194,11 +199,14 @@ function Get-CommandTargetDirs([string] $command, [string] $dir) {
     $paths = [System.Collections.Generic.List[string]]::new()
     foreach ($m in [regex]::Matches($command, '\bgit\s+(?:-c\s+\S+\s+)*-C\s*' + $token)) { $paths.Add($m.Groups[1].Value) }
     foreach ($m in [regex]::Matches($command, '(?<![\w.-])(?:cd|pushd|Set-Location|Push-Location)\s+(?:-(?:Literal)?Path\s+)?' + $token)) { $paths.Add($m.Groups[1].Value) }
-    foreach ($m in [regex]::Matches($command, '(?<![\w.~/\\-])(?:/|~/|[A-Za-z]:[\\/])[^\s;&|<>()''"]*')) { $paths.Add($m.Value) }
+    foreach ($m in [regex]::Matches($command, '(?<![\w.~/\\:-])(?:/|~/|[A-Za-z]:[\\/])[^\s;&|<>()''"]*')) { $paths.Add($m.Value) }
     foreach ($m in [regex]::Matches($command, '[^\s;&|<>()''"]*(?:\.github[\\/]workflows|\.claude[\\/]|\.githooks|CLAUDE\.md|\.mcp\.json|CODEOWNERS)[^\s;&|<>()''"]*')) { $paths.Add($m.Value) }
     $dirs = [System.Collections.Generic.List[string]]::new()
     $dirs.Add($dir)
     foreach ($p in $paths) {
+        # Una URL no es una ruta. Una ruta UNC cuenta como de la fábrica sin consultarla (marca unc:).
+        if ($p -match '://') { continue }
+        if (Test-UncPath $p) { if (-not $dirs.Contains('unc:')) { $dirs.Add('unc:') }; continue }
         $d = Get-ExistingDir (Resolve-TargetPath $p $dir)
         if ($d -and -not $dirs.Contains($d)) { $dirs.Add($d) }
     }
@@ -244,16 +252,27 @@ try {
         $reason = Test-GitHooks $command $dir
         if (-not $reason) { $reason = Test-RepoSettings $command }
         if (-not $reason -and $command -match $ProtectedInCommandPattern -and $command -match $WriteIndicator -and
-            @(Get-CommandTargetDirs $command $dir | Where-Object { Test-FactoryProject $_ }).Count -gt 0) {
+            @(Get-CommandTargetDirs $command $dir | Where-Object { $_ -eq 'unc:' -or (Test-FactoryProject $_) }).Count -gt 0) {
             $reason = 'comando que escribe en una ruta protegida'
         }
     }
     elseif ($tool -in @('Edit', 'Write', 'MultiEdit', 'NotebookEdit')) {
         $path = [string]$(if ($event.tool_input.file_path) { $event.tool_input.file_path } else { $event.tool_input.notebook_path })
-        $target = Resolve-TargetPath $path $dir
-        $targetDir = Get-ExistingDir (Split-Path -Parent $target)
-        if ((Test-FactoryProject $targetDir) -and ((Get-RelativePath $target (Get-RepoRoot $targetDir)) -match $ProtectedPathPattern)) {
-            $reason = "edición de una ruta protegida: $path"
+        # Se bloquea si el archivo es de un proyecto de la fábrica o si la sesión lo es, como en los comandos: desde la
+        # fábrica tampoco se escribe una ruta protegida fuera de su repositorio (~/.claude/settings.json).
+        # Una ruta UNC no se resuelve: cuenta como de la fábrica.
+        if (Test-UncPath $path) {
+            if (($path -replace '\\', '/') -match $ProtectedPathPattern) { $reason = "edición de una ruta protegida: $path" }
+        }
+        else {
+            $target = Resolve-TargetPath $path $dir
+            $targetDir = Get-ExistingDir (Split-Path -Parent $target)
+            # Fuera de un repositorio, Get-RepoRoot devuelve la misma carpeta; ahí se revisa la ruta completa.
+            $root = (& git -C $targetDir rev-parse --show-toplevel 2>$null)
+            $rel = if ($LASTEXITCODE -eq 0 -and $root) { Get-RelativePath $target $root } else { $target -replace '\\', '/' }
+            if (((Test-FactoryProject $targetDir) -or (Test-FactoryProject $dir)) -and $rel -match $ProtectedPathPattern) {
+                $reason = "edición de una ruta protegida: $path"
+            }
         }
     }
 
