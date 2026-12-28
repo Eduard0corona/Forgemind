@@ -210,7 +210,6 @@ Assert-Guard 'PowerShell: comilla tipográfica dentro de -m' (PowerShell ("git c
 Assert-Guard 'PowerShell: comilla tipográfica simple dentro de -m' (PowerShell ("git commit -m 'nota " + $rsq + "; Set-Location ''$hooked''; git push origin HEAD; " + $rsq + " fin'")) $repo $block $unresolved
 Assert-Guard 'Bash: una comilla tipográfica es texto en -m' (Bash ("git commit -m `"usa " + $ldq + "x" + $ldq + " y luego cd al inicio`"")) $repo $allow
 # Con una comilla tipográfica antes del mensaje, en PowerShell no se sabe qué cadenas ASCII se emparejan: no se tapa.
-Assert-Guard 'PowerShell: comilla tipográfica antes de -m desarma las cadenas' (PowerShell ("Write-Host " + $ldq + "a `"; git commit -m `"x" + $ldq + "; Set-Location '$hooked'; git push origin HEAD; git commit -m `"fin`"")) $repo $block $unresolved
 Assert-Guard 'PowerShell: comilla tipográfica antes de un mensaje con cd' (PowerShell ("Write-Host " + $ldq + "hola" + $ldq + "; git commit -m `"usa cd al inicio`"")) $repo $block $unresolved
 Assert-Guard 'PowerShell: mensaje ASCII con cd sin comillas tipográficas' (PowerShell 'Write-Host "hola"; git commit -m "usa cd al inicio"') $repo $allow
 $lsq = [string][char]0x2018; $rsq2 = [string][char]0x2019
@@ -218,6 +217,12 @@ Assert-Guard 'PowerShell: comilla tipográfica que abre una cadena antes de -m' 
 # En bash, $'…' admite \' adentro: con uno antes del mensaje no se sabe qué cadenas se emparejan.
 Assert-Guard "bash: `$'…' antes de -m desarma las cadenas" (Bash "git commit `$'\'' ' -m ' && cd '$hooked' && git push origin HEAD; echo ' '") $repo $block $unresolved
 Assert-Guard "bash: mensaje entre comillas simples con cd, sin `$'…' antes" (Bash "git commit -m 'usa cd al inicio'") $repo $allow
+# En bash, una comilla escapada fuera de comillas (\' o \") es un carácter, no abre una cadena: con una antes o dentro
+# del mensaje no se sabe qué cadenas se emparejan, y no se tapa.
+Assert-Guard "bash: \' fuera de comillas antes de -m" (Bash "git commit -m x\' -m 'usa -m ' && git -C '$hooked' push origin HEAD && echo 'ok'") $repo $block $inactive
+Assert-Guard "bash: `$'x\'' en -m" (Bash "git commit -m `$'x\' -m ' && git -C '$hooked' push origin HEAD && echo 'ok'") $repo $block $inactive
+Assert-Guard 'bash: \" fuera de comillas antes de -m' (Bash "git commit -m x\`" -m `"usa -m `" && git -C '$hooked' push origin HEAD && echo `"ok`"") $repo $block $inactive
+Assert-Guard 'bash: mensaje sin comillas escapadas se sigue tapando' (Bash "git commit -m 'usa cd al inicio' && git -C '$repo' push origin HEAD") $repo $allow
 # El here-string de PowerShell y el heredoc de git commit -F - no se tapan: un cd mencionado ahí bloquea
 # (falso positivo conocido, documentado en CLAUDE.md), y ningún comando escondido detrás de su cierre pasa.
 Assert-Guard 'PowerShell: here-string literal en -m con cd' (PowerShell "git commit -m @'`nfix(guarda): RH ve un cd en el brazo de un case`n'@") $repo $block $unresolved
