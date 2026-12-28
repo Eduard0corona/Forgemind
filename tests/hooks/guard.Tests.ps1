@@ -140,6 +140,17 @@ Assert-Guard 'una palabra que empieza con cd no es cd' (Bash "if cdk synth; then
 # El brazo de un case: el cd va justo después de ).
 Assert-Guard 'cd en el brazo de un case'       (Bash "case x in x) cd '$hooked' && git commit -m m;; esac") $repo $block $unresolved
 Assert-Guard 'case sin cd no bloquea'          (Bash "case x in x) git commit -m m;; esac") $repo $allow
+# Un cd en cualquier posición después del inicio se bloquea, sin depender de la palabra que lo antecede: command,
+# builtin, time o una asignación también cambian el directorio de la shell.
+Assert-Guard 'cd después de command'           (Bash "command cd '$hooked' && git commit -m m") $repo $block $unresolved
+Assert-Guard 'cd después de builtin'           (Bash "builtin cd '$hooked' && git commit -m m") $repo $block $unresolved
+Assert-Guard 'cd después de time'              (Bash "time cd '$hooked' && git push origin HEAD") $repo $block $unresolved
+Assert-Guard 'cd después de una asignación'    (Bash "FOO=1 cd '$hooked' && git commit -m m") $repo $block $unresolved
+Assert-Guard 'PowerShell: Set-Location después de una asignación' (PowerShell "`$x = 1; Set-Location '$hooked'; git push origin HEAD") $repo $block $unresolved
+# Controles: cd dentro de un mensaje tapado, dentro de una ruta o como parte de una palabra no es cd.
+Assert-Guard 'cd dentro del mensaje de un commit' (Bash 'git commit -m "usa cd al inicio"') $repo $allow
+Assert-Guard 'cd dentro de una ruta'           (Bash "git add src/cd/x.cs && git commit -m m") $repo $allow
+Assert-Guard 'palabra que contiene cd'         (Bash "npx cdk-lint && git commit -m m") $repo $allow
 # Un cd justo después de una comilla (bash -c "cd ...", sh -c 'cd ...', pwsh -c "Set-Location ...").
 Assert-Guard 'cd dentro de bash -c'            (Bash "bash -c `"cd '$repo' && git push origin HEAD`"") $hooked $block $unresolved
 Assert-Guard 'cd dentro de sh -c con comillas simples' (Bash "sh -c 'cd $repo; git commit -m y'") $hooked $block $unresolved
