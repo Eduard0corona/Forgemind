@@ -62,9 +62,10 @@ function Resolve-CommandPath([string] $raw, [string] $base) {
 # git config alias.ci "commit -m") nunca abre un mensaje. El argumento puede ser "$(cat <<'EOF' ... EOF)", cuyo
 # cuerpo lleva comillas dobles. Lo que va entre comillas en otros lugares (bash -c "...") sí se revisa.
 function Hide-MessageText([string] $command) {
-    # Las opciones cortas combinadas con m son solo las de git commit (-am, -sam, -vm, -qm): -cm o -em de bash
-    # llevan un comando, no un mensaje, y esa cadena se revisa.
-    $opt = '(?:^|(?<=\s))(?:-[asvq]*m|--message|--body|--title|-b|-t|--notes)(?:\s+|=)?'
+    # Las opciones cortas combinadas con m (-am, -sam, -vm, -qm) se tapan solo como mensaje de git commit, tag, merge
+    # o stash, en el mismo comando. En otro contexto (bash -cm, bash -vm, foo -am "$(…)") la cadena puede ejecutarse
+    # y se revisa.
+    $opt = '(?:^|(?<=\s))(?<o>-[asvq]*m|--message|--body|--title|-b|-t|--notes)(?:\s+|=)?'
     $heredoc = "`"\`$\(cat\s*<<-?\s*(?<q>['`"])(?<t>[^'`"\s]+)\k<q>[^\n]*\n.*?\n\t*\k<t>[ \t]*\n\s*\)`""
     # En PowerShell, \ no escapa: el escape es el acento grave y una comilla se duplica ("" o '').
     # Con el escape de bash, "C:\repo\" seguiría hasta la siguiente comilla y taparía el comando que sigue.
@@ -73,6 +74,10 @@ function Hide-MessageText([string] $command) {
         param($m)
         $v = $m.Groups['v']
         if (-not $v.Success) { return $m.Value }
+        if ($m.Groups['o'].Value -cmatch '^-[asvq]+m$') {
+            $segment = ($command.Substring(0, $m.Index) -split '[;&|\n]')[-1]
+            if ($segment -notmatch '(?i)(?<![\w.-])git(?:\.exe)?[''"]?\s[^;&|\n]*\b(?:commit|tag|merge|stash)\b') { return $m.Value }
+        }
         $m.Value.Substring(0, $v.Index - $m.Index) + [string]$v.Value[0] + ('x' * ($v.Length - 2)) + [string]$v.Value[-1]
     }
     return [regex]::Replace($command, "(?s)$opt(?<v>$heredoc|$quoted)|$quoted", $evaluator)

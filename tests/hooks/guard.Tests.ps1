@@ -161,6 +161,11 @@ Assert-Guard 'cd en el mensaje de commit -sam'  (Bash "git commit -sam 'usa cd a
 Assert-Guard 'bash -cm no es un mensaje'       (Bash "bash -cm `"cd '$hooked' && git push origin HEAD`"") $repo $block $unresolved
 Assert-Guard 'bash -em no es un mensaje'       (Bash "bash -em `"cd '$hooked' && git push origin HEAD`"") $repo $block $unresolved
 Assert-Guard 'bash -cm con git -C sí se revisa' (Bash "bash -cm `"git -C '$hooked' commit -m x`"") $repo $block
+# La opción combinada se tapa solo como mensaje de git commit, tag, merge o stash; en otro comando se revisa.
+Assert-Guard 'bash -vm no es un mensaje de git' (Bash "bash -vm `"cd '$hooked' && git push origin HEAD`"") $repo $block $unresolved
+Assert-Guard 'otro comando con -am y $(git -C …)' (Bash "foo -am `"`$(git -C '$hooked' commit -m x)`"") $repo $block
+Assert-Guard 'git commit -am con cd en el mensaje, con -C' (Bash "git -C '$repo' commit -am `"usa cd al inicio`"") $repo $allow
+Assert-Guard 'git tag -am con cd en el mensaje' (Bash "git tag -am `"cd en la nota`" v1 && git push origin v1") $repo $allow
 # Controles: cd dentro de un mensaje tapado, dentro de una ruta o como parte de una palabra no es cd.
 Assert-Guard 'cd dentro del mensaje de un commit' (Bash 'git commit -m "usa cd al inicio"') $repo $allow
 Assert-Guard 'cd dentro de una ruta'           (Bash "git add src/cd/x.cs && git commit -m m") $repo $allow
