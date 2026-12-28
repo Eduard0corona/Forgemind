@@ -134,7 +134,7 @@ function Test-ImplementarText([string] $SkillText) {
     # No fusiona: lo dice al inicio y ningún bloque de código fusiona.
     Add-Check 'no-fusiona' '/implementar: no fusiona, y ningún bloque de código hace merge' (
         $intro -match '\*\*No fusiona:\*\* en F3 el merge lo hace el propietario' -and
-        @(Get-CodeBlocks $text | Where-Object { $_ -match '/merges?\b|\bgh pr merge\b|mergePullRequest|mergeBranch|\bgit merge\b|auto_merge|enablePullRequestAutoMerge' }).Count -eq 0)
+        @(Get-CodeBlocks $text | Where-Object { $_ -match '/merges?\b|\bgh pr merge\b|mergePullRequest|mergeBranch|\bgit(?:\.exe)?(?:\s+(?:-[Cc]\s*\S+|--?[A-Za-z]\S*))*\s+merge\b|auto_merge|enablePullRequestAutoMerge' }).Count -eq 0)
 
     $results
 }
@@ -215,6 +215,8 @@ $implementarFixtures = @(
        Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push -u origin tNN-tema-corto`n   gh pr merge N --squash`n" }
     @{ Nombre = 'un bloque con mergePullRequest'; Clave = 'no-fusiona'
        Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push -u origin tNN-tema-corto`n   gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: `"x`"}) { clientMutationId } }'`n" }
+    @{ Nombre = 'un bloque con git -C … merge'; Clave = 'no-fusiona'
+       Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push -u origin tNN-tema-corto`n   git -C /ruta/al/clon merge tNN-tema-corto`n" }
     @{ Nombre = 'un bloque con git merge'; Clave = 'no-fusiona'
        Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push -u origin tNN-tema-corto`n   git checkout main && git merge tNN-tema-corto`n" }
     @{ Nombre = 'un bloque con auto_merge'; Clave = 'no-fusiona'

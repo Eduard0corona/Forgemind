@@ -205,7 +205,8 @@ function Get-ExistingDir([string] $path) {
 function Test-UncPath([string] $path) {
     # //servidor/recurso o \\servidor\recurso. No se resuelve: en Windows, tocarla abre una conexión SMB o WebDAV.
     # Solo con forma de //servidor/recurso: un texto como "\\d+" o "// nota" no es una ruta de red.
-    return $path.Trim().Trim([char]39, [char]34) -match '^[\\/]{2}[\w.$-]+[\\/][^\\/\s]'
+    # \\?\UNC\servidor\recurso (ruta de red larga de Windows) también lo es.
+    return $path.Trim().Trim([char]39, [char]34) -match '^[\\/]{2}[\w.$-]+[\\/][^\\/\s]|^\\\\[?.]\\UNC\\'
 }
 
 function Get-CommandTargetDirs([string] $command, [string] $dir) {
@@ -248,7 +249,7 @@ function Get-CommandTargetDirs([string] $command, [string] $dir) {
     # Una ruta entre comillas es un solo token, aunque tenga espacios (C:\Users\Ana Ruiz\…, /home/u/mis repos/…).
     foreach ($m in [regex]::Matches($command, '"(?<p>[^"\n]+)"|''(?<p>[^''\n]+)''')) {
         $q = $m.Groups['p'].Value
-        if ($q -match '^(?:/|~/|[A-Za-z]:[\\/]|\\\\)' -or $q -match $ProtectedInCommandPattern) { $paths.Add($q) }
+        if ($q -match '^(?:/|~/|[A-Za-z]:[\\/]|\\\\)|[\\/]|^\.\.$' -or $q -match $ProtectedInCommandPattern) { $paths.Add($q) }
     }
     $dirs = [System.Collections.Generic.List[string]]::new()
     $dirs.Add($dir)

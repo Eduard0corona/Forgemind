@@ -372,6 +372,11 @@ Assert-Guard 'R4 otro clon: ruta absoluta entre comillas con espacios' (Bash "ec
 Assert-Guard 'R4 otro clon: ruta absoluta entre comillas simples con espacios' (Bash "cp /tmp/ci.yml '$(Join-Path $spacedFactory '.claude/settings.json')'") $forge $block
 Assert-Guard 'PowerShell: Set-Content -Path entre comillas con espacios' (PowerShell "Set-Content -Path `"$(Join-Path $spacedFactory '.github/workflows/ci.yml')`" -Value x") $forge $block
 Assert-Guard 'R4 clon sin marcador: ruta entre comillas con espacios' (Bash "echo x > `"$(Join-Path $spacedPlain '.github/workflows/ci.yml')`"") $forge $allow
+# Una ruta relativa entre comillas con espacios también es un solo token.
+$relSpacedFactory = [IO.Path]::GetRelativePath($forge, $spacedFactory) -replace '\\', '/'
+$relSpacedPlain = [IO.Path]::GetRelativePath($forge, $spacedPlain) -replace '\\', '/'
+Assert-Guard 'R4 otro clon: cp a una ruta relativa entre comillas con espacios' (Bash "cp CLAUDE.md `"$relSpacedFactory/`"") $forge $block
+Assert-Guard 'R4 clon sin marcador: cp a una ruta relativa entre comillas con espacios' (Bash "cp CLAUDE.md `"$relSpacedPlain/`"") $forge $allow
 # La carpeta .github entera (rm -rf, cp -r) también es protegida en una ruta relativa.
 Assert-Guard 'R4 otro clon: rm -rf de .github relativo' (Bash "rm -rf ../$otherLeaf/.github") $forge $block
 Assert-Guard 'R4 otro clon: cp -r a .github relativo'   (Bash "cp -r /tmp/gh ../$otherLeaf/.github") $forge $block
@@ -461,6 +466,8 @@ Assert-Guard 'R4 cd a una ruta UNC'                (Bash 'cd "//servidor/recurso
 Assert-Guard 'R4 Write de una ruta UNC protegida'   (WriteFile '//servidor/recurso/repo/.claude/settings.json') $forge $block
 Assert-Guard 'R4 Write de una ruta UNC con barras invertidas' (WriteFile '\\servidor.invalid\recurso\repo\.claude\settings.json') $forge $block
 Assert-Guard 'R4 Set-Content a una ruta UNC con barras invertidas' (PowerShell 'Set-Content \\servidor.invalid\recurso\repo\.github\workflows\x.yml x') $forge $block
+Assert-Guard 'R4 Set-Content a una ruta UNC larga (\\?\UNC\)' (PowerShell "Set-Content -Path '\\?\UNC\srv\share\clon\.github\workflows\ci.yml' x") $forge $block
+Assert-Guard 'R4 Write de una ruta UNC larga (\\?\UNC\)' (WriteFile '\\?\UNC\srv\share\clon\.claude\settings.json') $forge $block
 $netPlain = if ($IsWindows) { '//servidor.invalid/recurso/repo' } else { '/' + ($otherPlain -replace '\\', '/') }
 Assert-Guard 'R4 cd a la ruta de red de un clon sin marcador' (Bash "cd $netPlain && echo x > .github/workflows/x.yml") $forge $block
 Assert-Guard 'R4 cd a la ruta local del mismo clon'          (Bash "cd `"$otherPlain`" && echo x > .github/workflows/x.yml") $forge $allow
