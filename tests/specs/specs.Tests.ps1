@@ -21,12 +21,23 @@ Assert-True 'La skill /discovery existe' ($skillText.Length -gt 0)
 $front = [regex]::Match($skillText, '\A---\r?\n(?<f>(?:.*\r?\n)*?)---\r?\n').Groups['f'].Value
 Assert-True 'La skill se llama discovery' ($front -match '(?m)^name:[ \t]*discovery[ \t]*\r?$')
 Assert-True 'La skill tiene descripción' ($front -match '(?m)^description:[ \t]*\S')
+# La regla del número SPEC-NNN lee los PRs abiertos y sus archivos; sin paginar, gh api solo ve los primeros 30 elementos.
+$pullCalls = @([regex]::Matches($skillText, 'gh api [^`]*pulls[^`]*') | ForEach-Object Value)
+$unpaged = @($pullCalls | Where-Object { $_ -notmatch 'per_page=100&page=N' })
+Assert-True 'La skill pagina los dos gh api de la regla del número' ($pullCalls.Count -ge 2 -and $unpaged.Count -eq 0) ($unpaged -join ' / ')
+
+# PLAN-003 §7: los permisos de discovery incluyen la lectura de PRs abiertos que exige la regla del número.
+$plan = Get-Content -Raw -Encoding utf8 (Join-Path $root 'docs/PLAN-003-Fabrica-con-agentes.md')
+$permisos = [regex]::Match($plan, '(?m)^- \*\*Permisos por fase\.\*\*.*$').Value
+Assert-True 'PLAN-003 §7 permite a discovery leer PRs abiertos con gh api, solo GET' ($permisos -match 'PRs abiertos' -and $permisos -match '`gh api`' -and $permisos -match '\bGET\b')
 
 # Las specs
 # Todos los .md de docs/specs, en cualquier subcarpeta y con cualquier capitalización: el caso del nombre rechaza los mal nombrados.
 $specs = @(Get-ChildItem (Join-Path $root 'docs/specs') -Filter '*.md' -File -Recurse -ErrorAction SilentlyContinue)
 Assert-True 'Hay al menos una spec en docs/specs' ($specs.Count -gt 0)
-# Cada número SPEC-NNN es único entre docs/ y docs/specs/ (dos discoveries en paralelo no pueden quedar con el mismo).
+# Cada número SPEC-NNN es único entre docs/ y docs/specs/ del árbol probado. Detecta el duplicado cuando el segundo PR
+# se pone al día con main. Que dos PRs en paralelo no se fusionen con el mismo número depende de los checks estrictos
+# o de la merge queue de PLAN-003 §5, condición 1, que se configuran en F3.
 $numbers = @(Get-ChildItem (Join-Path $root 'docs') -Filter '*.md' -File -Recurse |
     Where-Object { $_.Name -match '^SPEC-(\d{3})' } | ForEach-Object { $Matches[1] })
 $repeated = @($numbers | Group-Object | Where-Object Count -gt 1 | ForEach-Object Name)
