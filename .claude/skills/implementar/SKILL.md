@@ -56,7 +56,15 @@ El PR queda terminado con la CI en verde, sin BLOCKER ni MAJOR abiertos. Entonce
 
 ## Rutas protegidas
 
-Si la tarea necesita tocar `.github/workflows/`, `.claude/`, `.githooks/`, `CLAUDE.md`, `.mcp.json`, `CODEOWNERS` o la configuración de la revisión automática (por ejemplo, la tarea que crea la CI), el PR lo dice en su primera línea. Un PR así lo fusiona el propietario, aunque el proyecto ya tenga merge automático (PLAN-003 §5, condición 4).
+La fábrica **no edita** `.github/workflows/`, `.claude/`, `.githooks/`, `CLAUDE.md`, `.mcp.json`, `CODEOWNERS` ni la configuración de la revisión automática (PLAN-003 §5, condición 4, y §7). En un proyecto de la fábrica, la guarda R4 lo niega, y la identidad de la fábrica no tiene el permiso `workflows`, así que GitHub rechaza el push.
+
+Si la tarea necesita una de esas rutas (por ejemplo, la que crea la CI):
+1. Implementa y prueba todo lo demás de la tarea.
+2. No escribas el archivo protegido. Pon su contenido completo, propuesto, en el cuerpo del PR, bajo «Para el propietario», con la ruta exacta.
+3. Deja el PR en borrador. Su primera línea dice que espera al propietario. El propietario agrega el archivo en su propia sesión, lee el PR y lo fusiona (§7).
+4. Si la guarda o GitHub bloquean algo, no busques otra vía: repórtalo en el PR y detente.
+
+La CI del PR no puede quedar en verde sin el workflow. En ese caso, «Terminada cuando» se cumple después de que el propietario agrega el archivo, y la evidencia del PR incluye la suite en verde corrida en local.
 
 ## Errores comunes
 
@@ -67,3 +75,4 @@ Si la tarea necesita tocar `.github/workflows/`, `.claude/`, `.githooks/`, `CLAU
 | Marcar el PR como listo con la CI en rojo | Primero la CI en verde en el último commit |
 | Adelantar trabajo de otro issue | Solo lo que piden los criterios y «Terminada cuando» del issue |
 | Fusionar el PR | En F3 fusiona el propietario |
+| Escribir un workflow o un archivo de `.claude/` | Proponer su contenido en el PR y dejar que lo agregue el propietario |
