@@ -84,13 +84,14 @@ function Hide-MessageText([string] $command) {
         # con una antes del mensaje o en él tampoco se sabe qué cadenas se emparejan, así que no se tapa.
         if ($script:tool -ne 'PowerShell' -and $command.Substring(0, $m.Index + $m.Length) -match "\`$'|\\['`"]") { return $m.Value }
         # Frontera explícita: el mensaje solo se tapa si el texto de antes no tiene nada que cambie cómo se emparejan
-        # las comillas. En bash: una barra invertida (\' \" \EOF), un acento grave, $( o ${ (comillas anidadas), un #
+        # las comillas. En bash: una barra invertida antes de una comilla o de la etiqueta de un heredoc (\' \" <<\EOF;
+        # la de una ruta de Windows no cuenta), un acento grave, $( o ${ (comillas anidadas), un #
         # (comentario) o un heredoc cuyo cuerpo sigue en el comando (etiqueta sin comillas, o entre comillas que
         # Remove-HeredocBodies no quitó). En PowerShell: un acento grave (escape), $( (comillas anidadas), un # o <#
         # (comentario) o un here-string. Con cualquiera de ellos no se sabe dónde termina el mensaje: no se tapa.
         $before = $command.Substring(0, $m.Index)
         if ($script:tool -ne 'PowerShell') {
-            if ($before -match '[\\`#]|\$[({]') { return $m.Value }
+            if ($before -match '[`#]|\$[({]|\\[''"]|<<-?[ \t]*\\') { return $m.Value }
             foreach ($h in [regex]::Matches($before, "(?<!<)<<-?[ \t]*(?<q>['`"]?)(?<t>[^'`"\s<>|;&()\\]+)\k<q>")) {
                 if (-not $h.Groups['q'].Value) { return $m.Value }
                 if ($command.Substring($h.Index) -match ('(?m)^\t*' + [regex]::Escape($h.Groups['t'].Value) + '[ \t]*$')) { return $m.Value }
