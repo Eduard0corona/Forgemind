@@ -247,8 +247,8 @@ Assert-Guard 'bash: ruta de Windows con \ antes del mensaje con cd se sigue tapa
 Assert-Guard 'bash: expansión ${} con comillas anidadas antes de -m' (Bash "v=`"`${v:-`"it's`"}`"; echo '; git commit -m ' && git -C '$hooked' push origin HEAD && echo 'z'") $repo $block $inactive
 # Heredoc antes del mensaje: solo cuenta como quitado el de etiqueta entre comillas que termina la palabra (la forma de
 # Remove-HeredocBodies). <<'EOF'X cierra en EOFX, <<'EO'F en EOF y <<'E F' no es esa forma: su cuerpo sigue.
-Assert-Guard 'bash: heredoc <<''EOF''X antes de -m' (Bash "cat <<'EOF'X | wc -l`nit's`nEOFX`ngit commit -m 'a; git tag -m ' ; git -C '$hooked' push origin HEAD ; echo 'z'") $repo $block $inactive
-Assert-Guard 'bash: heredoc <<''EO''F antes de -m' (Bash "cat <<'EO'F | wc -l`nit's`nEOF`ngit commit -m 'a; git tag -m ' ; git -C '$hooked' push origin HEAD ; echo 'z'") $repo $block $inactive
+Assert-Guard 'bash: heredoc <<''EOF''X antes de -m' (Bash "cat > /tmp/n.txt <<'EOF'X`nit's`nEOFX`ngit commit -m 'a; git tag -m ' ; git -C '$hooked' push origin HEAD ; echo 'z'") $repo $block $inactive
+Assert-Guard 'bash: heredoc <<''EO''F antes de -m' (Bash "cat > /tmp/n.txt <<'EO'F`nit's`nEOF`ngit commit -m 'a; git tag -m ' ; git -C '$hooked' push origin HEAD ; echo 'z'") $repo $block $inactive
 Assert-Guard 'bash: heredoc <<''E F'' antes de -m' (Bash "cat <<'E F' | wc -l`nit's`nE F`ngit commit -m 'a; git tag -m ' ; git -C '$hooked' push origin HEAD ; echo 'z'") $repo $block $inactive
 # Gramática positiva del comando: -m y similares solo se tapan como opción de git commit, tag, merge, stash o notes, o
 # de gh pr, issue o release. git submodule foreach y git bisect run ejecutan lo que sigue.
@@ -260,10 +260,12 @@ Assert-Guard 'bash: git -C repo commit -m con cd en el mensaje se sigue tapando'
 Assert-Guard 'bash: sustitución de proceso después de git commit' (Bash "git commit -m wip <(bash -c -am `"git -C '$hooked' push origin HEAD`")") $repo $block $inactive
 Assert-Guard 'PowerShell: paréntesis después de git commit' (PowerShell "git commit -m wip (bash -c -am `"git -C '$hooked' push origin HEAD`")") $repo $block $inactive
 Assert-Guard 'bash: heredoc de cat a archivo con el cierre con espacio final antes de -m' (Bash "cat > /tmp/n.txt <<'EOF'`nit's`nEOF `ngit commit -m 'a; git tag -m ' ; git -C '$hooked' push origin HEAD ; echo 'z'") $repo $block $inactive
+# Con CRLF, bash toma el \r como parte de la etiqueta y del cierre: el cuerpo puede seguir en el comando. No se tapa.
+Assert-Guard 'bash: heredoc de cat a archivo con CRLF antes de -m' (Bash "cat > /tmp/n.txt <<'E'`r`ngit commit -m '`r`nE`r`ngit -C '$hooked' push origin HEAD # '`r`n") $repo $block $inactive
 Assert-Guard 'bash: acento grave con comillas anidadas antes de -m' (Bash "v=`"``echo `"it's`"```"; echo '; git commit -m ' && git -C '$hooked' push origin HEAD && echo 'z'") $repo $block $inactive
 Assert-Guard 'PowerShell: comilla escapada con acento grave antes de -m' (PowerShell "git commit ``' '; git commit -m ' ; git -C '$hooked' push origin HEAD ; echo ' '") $repo $block $inactive
 Assert-Guard 'PowerShell: variable con llaves y apóstrofo antes de -m' (PowerShell "`${a'} = 1; echo '; git commit -m '; git -C '$hooked' push origin HEAD; echo 'z'") $repo $block $inactive
-Assert-Guard 'PowerShell: --% antes de -m' (PowerShell "git log --% -m '`ngit -C '$hooked' push origin HEAD`ngit log --% '") $repo $block $inactive
+Assert-Guard 'PowerShell: --% antes de -m' (PowerShell "git commit --% -m '`ngit -C '$hooked' push origin HEAD`ngit commit --% '") $repo $block $inactive
 Assert-Guard 'PowerShell: mensaje con cd sin comentario ni here-string antes se sigue tapando' (PowerShell "git status; git commit -m 'usa cd al inicio'") $repo $allow
 # El here-string de PowerShell y el heredoc de git commit -F - no se tapan: un cd mencionado ahí bloquea
 # (falso positivo conocido, documentado en CLAUDE.md), y ningún comando escondido detrás de su cierre pasa.

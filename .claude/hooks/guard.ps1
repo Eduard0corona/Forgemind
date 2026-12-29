@@ -95,6 +95,9 @@ function Hide-MessageText([string] $command) {
         if (($before -replace '\$\w+', '') -notmatch '^[\w\s.,:/=+@%;&|''"(){}<>\\-]*$') { return $m.Value }
         if ($script:tool -ne 'PowerShell') {
             if ($before -match '\\[''"\r\n]|<<-?[ \t]*\\') { return $m.Value }
+            # Con un \r en el comando (CRLF), bash lo toma como parte de la etiqueta y del cierre de un heredoc, y la
+            # guarda no sabe qué cuerpo quitó: no se tapa.
+            if ($command.Contains("`r")) { return $m.Value }
             # Gramática positiva del heredoc: cada << (no <<<) tiene que ser una etiqueta entre comillas que termina la
             # palabra, la misma forma que Remove-HeredocBodies, y su cierre ya no tiene que estar en el comando (el
             # cuerpo se quitó). Cualquier otro << deja el mensaje sin tapar.
