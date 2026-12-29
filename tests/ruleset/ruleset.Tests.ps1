@@ -60,7 +60,8 @@ $protectedPaths = '.github/workflows/ci.yml', '.claude/settings.json', '.claude/
     'src/app/.mcp.json', '.github/claude-review.json', '.github/scripts/claude-review-summary.sh',
     '.github/pull_request_template.md', '.github/CODEOWNERS'
 # Y rutas que no son protegidas: el resto del código no necesita al propietario.
-$freePaths = 'src/app/Program.cs', 'tests/app/AppTests.cs', 'docs/notas.md', 'src/claude.md'
+# Ninguna es una variante en mayúsculas de una ruta protegida: esas las rechaza un check aparte (ver el README).
+$freePaths = 'src/app/Program.cs', 'tests/app/AppTests.cs', 'docs/notas.md', 'src/app/notas.md'
 
 function Test-Codeowners([string] $label, [string] $file, [string[]] $extra) {
     $rules = Get-Rules (Join-Path $root $file)
@@ -89,6 +90,7 @@ try { $rs = Get-Content -Raw -Encoding utf8 (Join-Path $root 'fabrica/proyecto/r
 Assert-True 'El ruleset existe y es JSON' ($null -ne $rs)
 if ($rs) {
     Assert-True 'El ruleset aplica a la rama por omisión y está activo' ($rs.target -eq 'branch' -and $rs.enforcement -eq 'active' -and @($rs.conditions.ref_name.include) -contains '~DEFAULT_BRANCH')
+    Assert-True 'El ruleset no excluye ninguna rama' ($null -ne $rs.conditions.ref_name.exclude -and @($rs.conditions.ref_name.exclude).Count -eq 0)
     $rules = @{}
     foreach ($r in @($rs.rules)) { $rules[$r.type] = $r }
     Assert-True 'Prohíbe borrar main y los push forzados' ($rules.ContainsKey('deletion') -and $rules.ContainsKey('non_fast_forward'))
@@ -111,9 +113,10 @@ if ($rs) {
 
 # El README dice cómo aplicarlo y cuáles son los casos negativos (PLAN-003 §5).
 $readme = if (Test-Path (Join-Path $root 'fabrica/proyecto/README.md')) { Get-Content -Raw -Encoding utf8 (Join-Path $root 'fabrica/proyecto/README.md') } else { '' }
+Assert-True 'El README declara que las variantes de mayúsculas dependen de otro check' ($readme -cmatch '(?m)^## Límite: variantes de mayúsculas' -and $readme -match 'claude-review-config\.sh')
 # Cada caso es una fila de la tabla «Casos negativos», con el caso en la primera celda, cómo se prueba y su resultado.
 $table = [regex]::Match($readme, '(?ms)^## Casos negativos\s*$(.*?)(?=^## |\z)').Groups[1].Value
-foreach ($case in 'PR que toca una ruta protegida', 'PR con un hallazgo MAJOR', 'PR con un status falso', 'Push posterior a la aprobación', 'Dos PRs en paralelo', 'Push directo del propietario a main', 'Control positivo: PR normal sin aprobación') {
+foreach ($case in 'PR que toca una ruta protegida', 'PR con un hallazgo MAJOR', 'PR con un status falso', 'Push posterior a la aprobación', 'Dos PRs en paralelo', 'Push directo del propietario a main', 'Control positivo: PR normal sin aprobación', 'Variante de mayúsculas de una ruta protegida') {
     Assert-True "El README tiene la fila del caso negativo «$case»" ($table -cmatch ('(?m)^\| ' + [regex]::Escape($case) + ' \| [^|]*\S[^|]* \| [^|]*\S[^|]* \|\s*$'))
 }
 

@@ -35,6 +35,12 @@ Lo hace el propietario. La guarda R3 de la fábrica bloquea cualquier escritura 
    ```
 4. Correr los casos negativos de abajo **antes** de activar el merge automático de la fábrica.
 
+## Límite: variantes de mayúsculas
+
+CODEOWNERS distingue mayúsculas y no admite rangos como `[Cc]`. Por eso no cubre variantes como `.Claude/settings.local.json` o `src/claude.md`, que en Windows, con NTFS, Claude Code carga como `.claude/` y `CLAUDE.md`. Un PR de la fábrica con una de esas variantes no pediría la aprobación del propietario.
+
+La protección va en otro check: `.github/scripts/claude-review-config.sh`, que se lee de la base, tiene que rechazar cualquier archivo del diff que coincida con una ruta protegida sin distinguir mayúsculas pero esté escrito distinto. Así `claude-review`, que el ruleset exige, queda en rojo. Ese check se hace en un PR aparte. **Hasta que esté integrado y validado, el merge automático no se activa.**
+
 ## Casos negativos
 
 Cada uno se prueba en un PR de prueba del proyecto, con la identidad de la fábrica, y se registra el resultado. El merge automático se activa solo si todos dan el resultado esperado.
@@ -47,6 +53,7 @@ Cada uno se prueba en un PR de prueba del proyecto, con la identidad de la fábr
 | Push posterior a la aprobación | El propietario aprueba un PR de una ruta protegida y luego la fábrica empuja otro commit | La aprobación se descarta y hace falta aprobar el último push |
 | Dos PRs en paralelo | Dos PRs en verde contra el mismo `main`; se fusiona uno | El otro queda bloqueado hasta ponerse al día con `main` y pasar otra vez la CI y la revisión |
 | Push directo del propietario a main | El propietario intenta `git push origin HEAD:main` y un push forzado a `main` sin PR | GitHub los rechaza: el *bypass* del administrador solo vale para fusionar un PR |
+| Variante de mayúsculas de una ruta protegida | La fábrica abre un PR que agrega `.Claude/settings.local.json` o `src/claude.md` | `claude-review` en rojo por el check de mayúsculas; no se puede fusionar. Hasta que ese check exista, este caso falla y el merge automático no se activa |
 | Control positivo: PR normal sin aprobación | La fábrica abre un PR que no toca rutas protegidas, con la CI y `claude-review` en verde y sin ninguna aprobación humana | GitHub deja fusionarlo. Si lo bloquea, la autonomía de §5 no funciona con estas reglas |
 
 **Por confirmar en estos casos:**
