@@ -117,6 +117,7 @@ function Hide-MessageText([string] $command) {
                 $lineStart = $before.LastIndexOf("`n", $h.Index) + 1
                 $headLine = ($command.Substring($lineStart) -split "`n", 2)[0]
                 if ($headLine -notmatch '^\s*(cat\b[^|;&`$()]*>|tee\b)[^|;&`$()]*$') { return $m.Value }
+                if (($headLine -replace "<<-?\s*['`"][^'`"]+['`"]", '') -match "['`"]") { return $m.Value }
                 if ($command.Substring($h.Index) -match ('(?m)^[ \t]*' + [regex]::Escape($h.Groups['t'].Value) + '[ \t]*$')) { return $m.Value }
             }
         }
@@ -290,7 +291,10 @@ function Remove-HeredocBodies([string] $command) {
         # en EOF\r y la guarda no sabría dónde: no se quita ningún cuerpo.
         $prefix = $command.Substring(0, $m.Index)
         $oneHeredoc = [regex]::Matches($head, '(?<!<)<<(?!<)').Count -eq 1
-        if ($plainWrite -and $oneHeredoc -and $head -notmatch '\\\s*$' -and ($prefix -replace '\$\w+', '') -match '^[\w\s.,:/=+@%;&|''<>\\-]*$' -and -not $command.Contains("`r") -and $prefix -notmatch '\$''|\\''|(?<!<)<<(?!<)' -and ($prefix -replace "'[^']*'", '') -notmatch "'") { return $head }
+        # Fuera de la etiqueta, la cabecera no puede llevar comillas: una abierta lleva el comando a la línea siguiente.
+        $noQuotes = ($head -replace "<<-?\s*['`"][^'`"]+['`"]", '') -notmatch "['`"]"
+
+        if ($plainWrite -and $oneHeredoc -and $noQuotes -and $head -notmatch '\\\s*$' -and ($prefix -replace '\$\w+', '') -match '^[\w\s.,:/=+@%;&|''<>\\-]*$' -and -not $command.Contains("`r") -and $prefix -notmatch '\$''|\\''|(?<!<)<<(?!<)' -and ($prefix -replace "'[^']*'", '') -notmatch "'") { return $head }
         return $m.Value
     })
 }

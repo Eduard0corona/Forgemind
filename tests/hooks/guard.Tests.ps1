@@ -305,6 +305,9 @@ Assert-Guard 'bash: comentario con apóstrofo antes de la cabecera del heredoc' 
 Assert-Guard 'bash: dos heredocs con CRLF y un commit en medio' (Bash "cat > a.txt <<'EOF'`r`nx`r`nEOF`r`ngit -C '$hooked' commit -am y`r`ncat > b.txt <<'EOF'`r`nz`r`nEOF") $repo $block $inactive
 # Un (( abierto en una línea anterior lee la cabecera como parte de una expresión aritmética.
 Assert-Guard 'bash: (( abierto antes de la cabecera del heredoc' (Bash "(( 1 +`ncat > /tmp/f <<'EOF'`n)); git -C '$hooked' push origin HEAD`nEOF") $repo $block $inactive
+# Una comilla abierta en la cabecera después de la etiqueta lleva el comando a la línea siguiente.
+Assert-Guard 'bash: comilla simple abierta en la cabecera después de la etiqueta' (Bash "cat > /tmp/f <<'EOF' 'x`n' ; git -C '$hooked' commit -m y`nEOF") $repo $block $inactive
+Assert-Guard 'bash: comilla doble abierta en la cabecera después de la etiqueta' (Bash "cat > /tmp/f <<'EOF' `"x`n`" ; git -C '$hooked' commit -m y`nEOF") $repo $block $inactive
 # Lado que permite de las opciones globales sin valor o con = opcional.
 Assert-Guard 'bash: git -P commit -m con cd se sigue tapando' (Bash "git -P commit -m 'usa cd al inicio'") $repo $allow
 Assert-Guard 'bash: git --bare commit -m con cd se sigue tapando' (Bash "git --bare commit -m 'usa cd al inicio'") $repo $allow
@@ -314,6 +317,7 @@ Assert-Guard 'bash: git --exec-path=/usr/lib/git-core commit -m con cd se sigue 
 Assert-Guard 'bash: >&git -c > commit -am' (Bash "bash -c >&git -c > commit -am `"git -C '$hooked' push origin HEAD`"") $repo $block $inactive
 Assert-Guard 'bash: >&git commit -am (solo la regla del >&)' (Bash "sh -c 'eval `"`$2`"' >&git commit -am `"git -C '$hooked' push origin HEAD`"") $repo $block $inactive
 Assert-Guard 'bash: >|git … commit -c -am' (Bash "bash >|git --rcfile commit -c -am `"git -C '$hooked' push origin HEAD`"") $repo $block $inactive
+Assert-Guard 'bash: >|git commit -am (solo la regla del >|)' (Bash "sh -c 'eval `"`$2`"' >|git commit -am `"git -C '$hooked' push origin HEAD`"") $repo $block $inactive
 # Una redirección no es el valor de una opción global: con git -c >x commit, bash no da «commit» como subcomando.
 Assert-Guard 'bash: git -c >x commit -am no cuenta como git commit' (Bash "git -c >/tmp/o commit -am 'usa cd al inicio'") $repo $block $unresolved
 # -c y -C siempre llevan su valor: la clave de configuración (commit.gpgsign) no es el subcomando.
