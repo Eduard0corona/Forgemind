@@ -218,6 +218,9 @@ Assert-Guard 'RH commit con --git-dir y --work-tree' (Bash "git --git-dir '$hook
 Assert-Guard 'RH push con --git-dir=' (Bash "git --git-dir='$hooked/.git' push origin HEAD") $repo $block $inactive
 Assert-Guard 'RH commit con --git-dir y --work-tree de repositorios distintos' (Bash "git --git-dir '$repo/.git' --work-tree '$hooked' commit -m x") $repo $block $unresolved
 Assert-Guard 'RH commit con --git-dir y --work-tree hacia hooks activos' (Bash "git --git-dir '$repo/.git' --work-tree '$repo' commit -m x") $hooked $allow
+# Con solo --work-tree, git busca el repositorio desde el directorio actual: se revisan los hooks de ese repositorio.
+Assert-Guard 'RH solo --work-tree desde hooks inactivos' (Bash "git --work-tree '$repo' commit -m x") $hooked $block $inactive
+Assert-Guard 'RH solo --work-tree desde hooks activos' (Bash "git --work-tree '$hooked' commit -m x") $repo $allow
 # Una opción global conocida sin valor (--no-pager, -P) no toma el subcomando como valor: commit -C <commit> no es -C <ruta>.
 Assert-Guard 'RH --no-pager commit -C HEAD con los hooks activos' (Bash 'git --no-pager commit -C HEAD --amend') $repo $allow
 Assert-Guard 'RH -P commit -C HEAD con los hooks activos' (Bash 'git -P commit -C HEAD --amend') $repo $allow
