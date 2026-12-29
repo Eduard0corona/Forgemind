@@ -6,7 +6,12 @@ name: Claude Code Review
 # `claude-review` termina en ROJO ("sin revisar"), no omitido: un job omitido cuenta como aprobado, y si este check se
 # vuelve obligatorio en main, el check omitido de un run en borrador podría dejar fusionar un PR recién marcado como
 # listo mientras la revisión aún corre. Un check rojo viejo, en cambio, bloquea hasta que lo reemplaza el nuevo.
-# Dependabot y los forks se omiten porque no reciben secretos.
+# Dependabot y los forks no reciben secretos: su check termina en ROJO («sin revisión posible»), no omitido, para
+# que no cuenten como revisados (PLAN-003 §6, cambio 4). Las áreas, la lista de documentos de reglas y la escala del
+# proyecto salen de .github/claude-review.json, leído desde el SHA de la base del evento (§6, cambio 2). El contenido
+# de esos documentos, en cambio, Claude lo lee del checkout del PR. Que un PR no los cambie a su favor lo cuidarán
+# CODEOWNERS y el ruleset (§5, condición 4), que todavía no están configurados: hasta entonces, el propietario revisa
+# esos cambios antes de fusionar.
 on:
   pull_request:
     types: [opened, synchronize, ready_for_review, reopened]
@@ -18,10 +23,50 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # La configuración de la revisión del proyecto, leída desde el SHA de la base del evento y no desde la cabeza del PR:
+  # un PR no puede cambiar las áreas, la lista de reglas ni la escala con que lo revisa su propio revisor (PLAN-003 §5,
+  # condición 4, y §6, cambio 2). El script de la base la valida y exige que sus áreas cubran todo el diff; si no, este
+  # job falla y el check claude-review queda en rojo (paso «Configuración no disponible»).
+  config:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.draft == false &&
+      github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      areas: ${{ steps.read.outputs.areas }}
+      area_ids: ${{ steps.read.outputs.area_ids }}
+      count: ${{ steps.read.outputs.count }}
+      project: ${{ steps.read.outputs.project }}
+      rules: ${{ steps.read.outputs.rules }}
+      hunt: ${{ steps.read.outputs.hunt }}
+      report: ${{ steps.read.outputs.report }}
+      blocker: ${{ steps.read.outputs.blocker }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Read the review configuration from the base
+        id: read
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git show "$BASE_SHA:.github/claude-review.json" > "$RUNNER_TEMP/claude-review.json"
+          git show "$BASE_SHA:.github/scripts/claude-review-config.sh" > "$RUNNER_TEMP/claude-review-config.sh"
+          CONFIG_FILE="$RUNNER_TEMP/claude-review.json" OUTPUT_FILE="$GITHUB_OUTPUT" bash "$RUNNER_TEMP/claude-review-config.sh"
+
   # Un revisor por área del diff, en paralelo. Una sola sesión para un PR completo lee el diff superficialmente y no
   # reporta nada; una revisión por área encuentra errores reales en el mismo código. Son jobs separados, no subagentes:
   # los subagentes corren en segundo plano y el resultado estructurado se fuerza antes de que regresen.
   review:
+    needs: config
     # Borradores: se revisan al marcarlos como listos (ready_for_review).
     # Forks: no se exponen secretos, se omite en lugar de fallar.
     # Dependabot: sus ejecuciones no reciben secretos de Actions, también se omiten.
@@ -40,76 +85,9 @@ jobs:
       id-token: write
     strategy:
       fail-fast: false
-      # El job que publica (claude-review) lista las mismas áreas en REVIEW_AREAS: cambiar ambos a la vez.
+      # Las áreas salen de .github/claude-review.json (job config); el job claude-review recibe la misma lista.
       matrix:
-        include:
-          - area: domain-application
-            title: Dominio y aplicación
-            paths: src/ForgeMind.Domain src/ForgeMind.Application
-            focus: >-
-              estados y transiciones de la ejecución (QUEUED, RUNNING, VALIDATING, COMPLETED, FAILED, CANCELLED,
-              RETRY_PENDING, BLOCKED con su motivo) contra SPEC-001 y PLAN-001; revisiones inmutables y entrada fijada al aceptar la
-              petición; reglas del simulador de descubrimiento (NO_GO cuando el costo mínimo supera el presupuesto,
-              VALIDATE_FIRST cuando falta actor, tarea o indicador o las nubes difieren, GO_WITH_CONDITIONS en otro
-              caso; importes no negativos, comparación sin mayúsculas y con espacios recortados; ningún dictamen
-              autoriza implementación ni cambia COMPLETED); validador Markdown (los once encabezados una vez cada uno,
-              en orden y con contenido, una sola corrección); el resultado simulado siempre visible como SIMULATED y
-              DRAFT; contratos del proveedor (nada que habilite un proveedor distinto de Mock); entrada que termina en
-              excepción en lugar de un error claro.
-          - area: infrastructure-hosts
-            title: Infraestructura, API, Worker y base de datos
-            paths: src/ForgeMind.Infrastructure src/ForgeMind.Api src/ForgeMind.Worker infra
-            focus: >-
-              aislamiento por propietario (401 ante credenciales ausentes o ambiguas, 404 para recursos ajenos,
-              autorizar antes de devolver cualquier ID, LocalUsers con GUID y tokens); idempotencia por propietario,
-              proyecto, operación y clave (repetición idéntica recupera la ejecución, carga distinta devuelve 409, 400
-              antes de reservar la clave, la transacción perdedora relee la ganadora); turnos del Worker (token
-              exclusivo, vigencia, comprobación del turno después de escrituras lentas, reversión del trabajo vencido,
-              máximo de intentos, nunca volver a invocar al proveedor una vez guardada la respuesta); artefacto y
-              COMPLETED en la misma transacción; comportamiento distinto entre SQLite y SQL Server (transacciones,
-              bloqueos, tipos, fechas, índices únicos filtrados); infra/initial.sql coherente con el modelo de EF Core;
-              códigos de estado y entrada de usuario que termina en 500.
-          - area: tests
-            title: Pruebas
-            paths: tests
-            focus: >-
-              pruebas que seguirían pasando con el código mal (aserciones que no comprueban nada, resultados de
-              preparación sin afirmar, dobles que reemplazan lo que se prueba, SQLite donde SQL Server se comporta
-              distinto); pruebas de LocalDB que terminan sin probar nada fuera de FORGEMIND_TEST_LOCALDB=1 y su
-              cobertura real en la CI; aserciones debilitadas o eliminadas; pruebas de concurrencia, recuperación o
-              turnos vencidos que nunca ejercen la carrera; dependencia del reloj o del orden; nombres que prometen más
-              de lo que comprueban. Una rama de src/ sin prueba la reporta el revisor de su área, en su línea.
-          - area: factory-web
-            title: Interfaz web (factory-web)
-            paths: factory-web
-            focus: >-
-              efectos de React 19 (limpieza que falta, temporizadores y sondeos que siguen después de desmontar o de
-              cambiar de proyecto, montar dos veces sin duplicar peticiones si se activa StrictMode), carreras entre
-              peticiones y respuestas viejas que pisan el estado actual; contrato con la API (rutas, métodos, cuerpos y
-              códigos 201, 202, 400, 401, 403, 404 y 409 contra src/ForgeMind.Api/Program.cs y RevisionRoutes.cs);
-              errores HTTP que la UI pierde en lugar de mostrarlos; Idempotency-Key estable al reintentar la misma
-              operación y nueva para una operación distinta; resolución de conflictos de revisión sin perder cambios
-              locales ni remotos; la clave local nunca en localStorage, sessionStorage, URL ni logs; la UI nunca es
-              barrera de acceso (el backend decide); el carácter simulado del resultado (SIMULATED, DRAFT) nunca se
-              oculta y ningún dictamen se presenta como autorización; cambios sin guardar protegidos; Vite y su proxy
-              /api solo en loopback, como pide el README (factory-web/vite.config.js); accesibilidad básica
-              (etiquetas, roles, foco; criterio de buena práctica sin AC propio, reportarlo como MINOR salvo que impida
-              usar la pantalla); pruebas de factory-web/tests/history.mjs que pasarían con la UI rota (esperas fijas,
-              selectores frágiles, aserciones que no comprueban nada); dependencias de factory-web/package.json y su
-              lock.
-          - area: docs-and-rest
-            title: Documentación, workflows y lo demás
-            paths: >-
-              . :(exclude)src/ForgeMind.Domain :(exclude)src/ForgeMind.Application
-              :(exclude)src/ForgeMind.Infrastructure :(exclude)src/ForgeMind.Api :(exclude)src/ForgeMind.Worker
-              :(exclude)infra :(exclude)tests :(exclude)factory-web
-            focus: >-
-              README, CONTRIBUTING, SPEC y PLAN que contradicen el código; cambios a SPEC-001 v0.2 (línea base
-              aprobada que se conserva intacta); demo.ps1 y las instrucciones de demostración (credenciales en el
-              repositorio, tokens débiles, exposición pública de la autenticación local); paquetes y versiones de los
-              csproj y Directory.Build.props (vulnerabilidades, versiones desalineadas de una misma familia,
-              dependencias nuevas sin justificación); cuerpo del PR contra .github/pull_request_template.md; workflows
-              y scripts: inyección, secretos, permisos, actions sin fijar a SHA.
+        include: ${{ fromJSON(needs.config.outputs.areas) }}
 
     steps:
       # La cabeza del PR con su historial: los comentarios en línea van sobre las líneas de la cabeza, y el diff parte
@@ -129,13 +107,15 @@ jobs:
         id: diff
         env:
           AREA_PATHS: ${{ matrix.paths }}
-          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           mkdir -p .claude-review
-          base=$(git merge-base "origin/$BASE_REF" HEAD)
+          base=$(git merge-base "$BASE_SHA" HEAD)
           read -ra paths <<<"$AREA_PATHS"
-          git diff --find-renames "$base" HEAD -- "${paths[@]}" > .claude-review/diff.patch
-          git diff --find-renames --numstat "$base" HEAD -- "${paths[@]}" > .claude-review/files.txt
+          # .gitmodules y .gitattributes vienen de la cabeza del PR: sin estas opciones, un submódulo con ignore = all
+          # desaparecería del diff y un `* -diff` dejaría solo «Binary files differ».
+          git diff --find-renames --ignore-submodules=none -a --no-textconv --no-ext-diff "$base" HEAD -- "${paths[@]}" > .claude-review/diff.patch
+          git diff --find-renames --ignore-submodules=none --numstat "$base" HEAD -- "${paths[@]}" > .claude-review/files.txt
           if [ -s .claude-review/files.txt ]; then
             echo "empty=false" >> "$GITHUB_OUTPUT"
             echo "$(wc -l < .claude-review/files.txt) files, $(wc -l < .claude-review/diff.patch) lines of diff:"
@@ -168,11 +148,8 @@ jobs:
             PR NUMBER: ${{ github.event.pull_request.number }}
             AREA: ${{ matrix.title }}
 
-            You are one of five reviewers of this pull request into main. Each one reviews one area of the diff at
-            the same time; yours is "${{ matrix.title }}". ForgeMind is a .NET 10 API and Worker, with a local React
-            web UI in factory-web, that registers product ideas and runs a recoverable critical analysis of them
-            (today with a simulated provider only), built around a durable queue, worker leases, idempotent requests
-            and per-owner isolation. Your job is to
+            You are one of ${{ needs.config.outputs.count }} reviewers of this pull request into main. Each one reviews one area of the diff at
+            the same time; yours is "${{ matrix.title }}". ${{ needs.config.outputs.project }} Your job is to
             find the bugs before they reach main, not to confirm that the rules are followed.
 
             Work alone and in order in this session: you have no subagents, and do not run any command in the
@@ -185,31 +162,16 @@ jobs:
                whole patch (with Read's offset and limit when it is long).
             2. The checkout is the PR head. Read any file for context (callers, callees, the entity behind a record,
                the test of a runner), but comment only on lines of your patch.
-               Rules: docs/SPEC-001-v0.2.md (the approved baseline: business rules, states and acceptance criteria
-               AC-###), docs/PLAN-001-Entrega-A.md (persistence invariants, HTTP contracts, execution and recovery),
-               README.md (the behavior the current delivery promises: discovery rules, recovery, identity and data)
-               and CONTRIBUTING.md. The code must do what they say: cite the acceptance criterion (AC-###), the open
+               Rules: ${{ needs.config.outputs.rules }} The code must do what they say: cite the acceptance criterion (AC-###), the open
                question (PA-###) or the document section in each finding that rests on one, and read it before you
                cite it. Do not cite IDs the repository does not define.
-            3. Hunt for bugs. For every function, query, endpoint or test your patch adds or changes, ask what can
-               reach it: empty, null, zero, negative, limits and overflow, duplicates, items arriving out of order,
-               overlapping or boundary ranges, retries and two requests or two workers at the same time, an expired
-               lease, a process that dies between two writes, data of another owner, an exception on an error path,
-               SQLite versus SQL Server. Trace each case through the code and decide whether the result is right. In
+            3. Hunt for bugs. For every function, query, endpoint or test your patch adds or changes, ask what can reach it: ${{ needs.config.outputs.hunt }} Trace each case through the code and decide whether the result is right. In
                this area look especially at: ${{ matrix.focus }}
-            4. Report only what you confirmed by tracing it: correctness bugs, broken invariants of the spec and the
-               plan, security issues, contract drift (HTTP status codes and payloads, infra/initial.sql against the EF
-               model), unsafe dependency changes and missing tests for what the PR changes. Drop guesses. Skip style
+            4. Report only what you confirmed by tracing it: ${{ needs.config.outputs.report }} Drop guesses. Skip style
                nits. A rule the documents leave ambiguous is not a finding: say it only if the PR resolved it in the
                less conservative way without saying so.
             5. Severity:
-               - BLOCKER: access to another owner's data or an ID returned before authorization, idempotency that
-                 lets the same request create two executions or invoke the provider twice, a lease or recovery path
-                 that loses, duplicates or overwrites work, an artifact published without COMPLETED in the same
-                 transaction (or the reverse), a provider other than Mock enabled, a simulated result presented as
-                 real research or a verdict presented as an approval, credentials or secrets in the repository,
-                 schema drift between SQLite, SQL Server and infra/initial.sql, a known vulnerable dependency, or
-                 weakened tests.
+               - BLOCKER: ${{ needs.config.outputs.blocker }}
                - MAJOR: any other correctness bug or broken rule of the spec or the plan.
                - MINOR: a concrete low-impact problem (for example a missing test for a case the PR changes).
             6. Read .claude-review/existing-comments.jsonl: the inline comments already on this PR
@@ -284,7 +246,9 @@ jobs:
           echo "::$stop::"
 
       # Un archivo por área para el job claude-review. La action termina sin correr Claude, y sin archivo de ejecución,
-      # cuando el PR cambia este workflow (debe coincidir con el de main): eso es "not-run", no una falla.
+      # cuando el PR cambia este workflow (debe coincidir con el de main): eso es "not-run", y pone el check en rojo
+      # porque el PR necesita una revisión independiente (PLAN-003 §6, cambio 3). Un resultado que no cumple el esquema
+      # cuenta como "failed".
       - name: Save the area's result
         if: always()
         env:
@@ -299,7 +263,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/claude-review-result"
           if [ "$EMPTY" = true ]; then
             status=empty
-          elif [ -n "$RESULT" ] && jq -e 'type == "object"' <<<"$RESULT" > /dev/null 2>&1; then
+          elif [ "$OUTCOME" = success ] && [ -n "$RESULT" ] && jq -e '
+              type == "object"
+              and ([.blocker, .major, .minor] | all(type == "number" and . >= 0 and . == floor))
+              and (.incomplete | type == "boolean") and (.skipped | type == "array") and (.summary | type == "string")' \
+              <<<"$RESULT" > /dev/null 2>&1; then
             status=reviewed
           elif [ "$OUTCOME" = success ] && [ -z "$EXECUTION_FILE" ]; then
             status=not-run
@@ -327,13 +295,12 @@ jobs:
   # Conserva el nombre del check de la revisión: un comentario y un veredicto para todo el PR.
   # Corre también en los borradores del propio repositorio, para fallar de forma explícita (primer paso).
   claude-review:
-    needs: review
-    if: >-
-      !cancelled() && (
-        needs.review.result != 'skipped' ||
-        (github.event.pull_request.draft == true &&
-         github.event.pull_request.head.repo.full_name == github.repository &&
-         github.actor != 'dependabot[bot]'))
+    needs: [config, review]
+    # Corre siempre que el run no se cancele: en un borrador, un fork o un PR de Dependabot termina en rojo a propósito,
+    # y con la configuración inválida o un área sin resultado también. Un run cancelado (por ejemplo, por concurrency
+    # al llegar un push nuevo) sí deja este check omitido hasta que termina el run siguiente; por eso el merge exige el
+    # check del último commit (PLAN-003 §5, condición 1) y en ForgeMind lo hace el propietario.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -352,8 +319,44 @@ jobs:
           echo "::error::PR en borrador: la revisión de Claude no corre hasta marcarlo como listo (Ready). Este check queda en rojo a propósito."
           exit 1
 
+      # Forks y Dependabot no reciben secretos, así que no hay revisión: el check queda en rojo en vez de omitido, para que
+      # un PR sin revisar no cuente como revisado (PLAN-003 §6, cambio 4).
+      - name: Sin revisión posible
+        if: >-
+          github.event.pull_request.head.repo.full_name != github.repository ||
+          github.actor == 'dependabot[bot]'
+        run: |
+          echo "::error::Este PR viene de un fork o de Dependabot: la revisión de Claude no recibe secretos y no corre. Necesita una revisión independiente (CONTRIBUTING.md, paso 4)."
+          exit 1
+
+      # Sin configuración válida no hay revisión: el check queda en rojo, nunca en «sin cambios» (PLAN-003 §5,
+      # condición 2).
+      - name: Configuración no disponible
+        if: needs.config.result != 'success'
+        run: |
+          echo "::error::El job config no terminó bien (resultado: ${{ needs.config.result }}): la configuración de la revisión falta, no es válida o sus áreas no cubren todo el diff. El PR no se revisó."
+          exit 1
+
+      # El script del veredicto se lee del SHA de la base, como la configuración. Este paso y los dos siguientes corren
+      # también después de «Configuración no disponible», para reemplazar el resumen anterior.
+      - name: Checkout repository
+        if: >-
+          always() &&
+          github.event.pull_request.draft == false &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.actor != 'dependabot[bot]'
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
       # Un área cuyo resultado nunca llegó (su job venció o falló antes de guardarlo) cuenta como fallida más abajo.
       - name: Download the areas' results
+        if: >-
+          always() &&
+          github.event.pull_request.draft == false &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.actor != 'dependabot[bot]'
         continue-on-error: true
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
@@ -361,89 +364,50 @@ jobs:
           path: ${{ runner.temp }}/claude-review-results
           merge-multiple: true
 
-      # Crea o actualiza un solo comentario de resumen, encontrado por su marca oculta.
+      # Crea o actualiza un solo comentario de resumen, encontrado por su marca oculta. El veredicto lo calcula
+      # .github/scripts/claude-review-summary.sh de la rama base: rojo con BLOCKER, con MAJOR, con la revisión
+      # incompleta o con un área en la que Claude no corrió (PLAN-003 §5, condición 2, y §6, cambio 3).
       - name: Publish review summary
+        # También después de «Configuración no disponible»: el resumen dice entonces «Revisión no realizada» y no queda
+        # a la vista el de un commit anterior. En borradores, forks y Dependabot no se publica.
+        if: >-
+          always() &&
+          github.event.pull_request.draft == false &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.actor != 'dependabot[bot]'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           # El commit que revisaron los jobs de área: queda en el resumen como registro (CONTRIBUTING.md, paso 4).
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          # Las áreas de la matriz del job review, en el mismo orden.
-          REVIEW_AREAS: domain-application infrastructure-hosts tests factory-web docs-and-rest
+          # Las áreas de la configuración, en el mismo orden.
+          REVIEW_AREAS: ${{ needs.config.outputs.area_ids }}
         run: |
           marker='<!-- claude-code-review -->'
-          results="$RUNNER_TEMP/claude-review-results"
-          read -ra areas <<<"$REVIEW_AREAS"
-          # Un área de la matriz ausente de REVIEW_AREAS se publica igual; la lista es lo que detecta un resultado faltante.
-          for file in "$results"/*.json; do
-            [ -e "$file" ] || continue
-            area=$(basename "$file" .json)
-            [[ " ${areas[*]} " == *" $area "* ]] || areas+=("$area")
-          done
-          RESULT=$(for area in "${areas[@]}"; do
-            if [ -f "$results/$area.json" ]; then
-              cat "$results/$area.json"
-            else
-              jq -n --arg area "$area" '{area: $area, title: $area, status: "failed"}'
-            fi
-          done | jq -s '.')
-
-          # Lo que quede en skipped hace incompleta el área, diga lo que diga la bandera. Un área fallida hace
-          # incompleta toda la revisión; las que la action no corrió (un PR que cambia este workflow) no.
-          RESULT=$(jq '
-            map(if .status == "reviewed" then
-                  .incomplete = ((.skipped | length) > 0 or .incomplete)
-                else . end)
-            | {
-                areas: .,
-                blocker: (map(select(.status == "reviewed") | .blocker) | add // 0),
-                major: (map(select(.status == "reviewed") | .major) | add // 0),
-                minor: (map(select(.status == "reviewed") | .minor) | add // 0),
-                incomplete: any(.[]; .status == "failed" or (.status == "reviewed" and .incomplete)),
-                not_run: any(.[]; .status == "not-run")
-              }' <<<"$RESULT")
-          incomplete=$(jq '.incomplete' <<<"$RESULT")
-          body=$(jq -r --arg m "$marker" --arg sha "$HEAD_SHA" '
-            "\($m)\n**BLOCKER** \(.blocker) · **MAJOR** \(.major) · **MINOR** \(.minor)\n\nCommit evaluado: `\($sha)`"
-            + (if .incomplete then
-                "\n\n**Revisión incompleta**: los conteos cubren solo lo revisado. Sin revisar:\n"
-                + ([.areas[] | select(.status == "failed") | "- \(.title): su revisión falló (ver el job `review (\(.area))`)"]
-                   + [.areas[] | select(.status == "reviewed") | .skipped[] | "- \(.)"]
-                   | join("\n"))
-              else "" end)
-            + (if .not_run then
-                "\n\nClaude no corrió en: "
-                + ([.areas[] | select(.status == "not-run") | .title] | join(", "))
-                + ". La action solo corre cuando el workflow del PR es idéntico al de `main`: un PR que lo cambia queda sin revisión automática."
-              else "" end)
-            + ([.areas[] | select(.status == "reviewed") | "\n\n### \(.title)\n\n\(.summary)"] | join(""))
-            + (if all(.areas[]; .status == "empty") then "\n\nEl PR no tiene cambios que revisar." else "" end)
-            + (if any(.areas[]; .status == "empty") and any(.areas[]; .status != "empty") then
-                "\n\nSin cambios en: " + ([.areas[] | select(.status == "empty") | .title] | join(", ")) + "."
-              else "" end)' <<<"$RESULT")
+          export RESULTS_DIR="$RUNNER_TEMP/claude-review-results" BODY_FILE="$RUNNER_TEMP/claude-review-body.md"
+          mkdir -p "$RESULTS_DIR"
+          status=0
+          # Sin el script en la base (por ejemplo, antes de que se fusione) no hay veredicto: el resumen lo dice y el
+          # check queda en rojo, en lugar de dejar a la vista el de un commit anterior.
+          if ! git show "$BASE_SHA:.github/scripts/claude-review-summary.sh" > "$RUNNER_TEMP/claude-review-summary.sh"; then
+            printf '%s\n%s\n\n%s\n' "$marker" \
+              "**Revisión no realizada**: la rama base no tiene el script del veredicto." \
+              "Commit evaluado: \`$HEAD_SHA\`" > "$BODY_FILE"
+            echo "::error::La rama base no tiene el script del veredicto: el PR no se revisó"
+            status=1
+          else
+            bash "$RUNNER_TEMP/claude-review-summary.sh" || status=$?
+          fi
 
           id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
             --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" \
             | tail -n1)
 
           if [ -n "$id" ]; then
-            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -f body="$body" > /dev/null
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$BODY_FILE" > /dev/null
           else
-            gh pr comment "$PR" --body "$body"
-          fi
-
-          # El check se pone rojo con hallazgos BLOCKER o cuando parte del diff quedó sin revisar, así que un run verde
-          # significa una revisión completa. Para que condicione la fusión, el dueño puede marcar `claude-review` como
-          # check obligatorio en la protección de rama de main; el dueño sigue decidiendo cuándo fusionar
-          # (CONTRIBUTING.md). Quitar este bloque si la revisión no debe condicionar la fusión.
-          status=0
-          if [ "$(jq '.blocker' <<<"$RESULT")" -gt 0 ]; then
-            echo "::error::Claude review reported BLOCKER findings"
-            status=1
-          fi
-          if [ "$incomplete" = true ]; then
-            echo "::error::Claude review is incomplete: part of the diff was not reviewed (see the summary comment)"
-            status=1
+            gh pr comment "$PR" --body-file "$BODY_FILE"
           fi
           exit "$status"

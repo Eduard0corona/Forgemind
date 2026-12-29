@@ -1,0 +1,39 @@
+{
+  "project": "ForgeMind is a .NET 10 API and Worker, with a local React web UI in factory-web, that registers product ideas and runs a recoverable critical analysis of them (today with a simulated provider only), built around a durable queue, worker leases, idempotent requests and per-owner isolation.",
+  "rules": "docs/SPEC-001-v0.2.md (the approved baseline: business rules, states and acceptance criteria AC-###), docs/PLAN-001-Entrega-A.md (persistence invariants, HTTP contracts, execution and recovery), README.md (the behavior the current delivery promises: discovery rules, recovery, identity and data) and CONTRIBUTING.md.",
+  "hunt": "empty, null, zero, negative, limits and overflow, duplicates, items arriving out of order, overlapping or boundary ranges, retries and two requests or two workers at the same time, an expired lease, a process that dies between two writes, data of another owner, an exception on an error path, SQLite versus SQL Server.",
+  "report": "correctness bugs, broken invariants of the spec and the plan, security issues, contract drift (HTTP status codes and payloads, infra/initial.sql against the EF model), unsafe dependency changes and missing tests for what the PR changes.",
+  "blocker": "access to another owner's data or an ID returned before authorization, idempotency that lets the same request create two executions or invoke the provider twice, a lease or recovery path that loses, duplicates or overwrites work, an artifact published without COMPLETED in the same transaction (or the reverse), a provider other than Mock enabled, a simulated result presented as real research or a verdict presented as an approval, credentials or secrets in the repository, schema drift between SQLite, SQL Server and infra/initial.sql, a known vulnerable dependency, or weakened tests.",
+  "areas": [
+    {
+      "area": "domain-application",
+      "title": "Dominio y aplicación",
+      "paths": "src/ForgeMind.Domain src/ForgeMind.Application",
+      "focus": "estados y transiciones de la ejecución (QUEUED, RUNNING, VALIDATING, COMPLETED, FAILED, CANCELLED, RETRY_PENDING, BLOCKED con su motivo) contra SPEC-001 y PLAN-001; revisiones inmutables y entrada fijada al aceptar la petición; reglas del simulador de descubrimiento (NO_GO cuando el costo mínimo supera el presupuesto, VALIDATE_FIRST cuando falta actor, tarea o indicador o las nubes difieren, GO_WITH_CONDITIONS en otro caso; importes no negativos, comparación sin mayúsculas y con espacios recortados; ningún dictamen autoriza implementación ni cambia COMPLETED); validador Markdown (los once encabezados una vez cada uno, en orden y con contenido, una sola corrección); el resultado simulado siempre visible como SIMULATED y DRAFT; contratos del proveedor (nada que habilite un proveedor distinto de Mock); entrada que termina en excepción en lugar de un error claro."
+    },
+    {
+      "area": "infrastructure-hosts",
+      "title": "Infraestructura, API, Worker y base de datos",
+      "paths": "src/ForgeMind.Infrastructure src/ForgeMind.Api src/ForgeMind.Worker infra",
+      "focus": "aislamiento por propietario (401 ante credenciales ausentes o ambiguas, 404 para recursos ajenos, autorizar antes de devolver cualquier ID, LocalUsers con GUID y tokens); idempotencia por propietario, proyecto, operación y clave (repetición idéntica recupera la ejecución, carga distinta devuelve 409, 400 antes de reservar la clave, la transacción perdedora relee la ganadora); turnos del Worker (token exclusivo, vigencia, comprobación del turno después de escrituras lentas, reversión del trabajo vencido, máximo de intentos, nunca volver a invocar al proveedor una vez guardada la respuesta); artefacto y COMPLETED en la misma transacción; comportamiento distinto entre SQLite y SQL Server (transacciones, bloqueos, tipos, fechas, índices únicos filtrados); infra/initial.sql coherente con el modelo de EF Core; códigos de estado y entrada de usuario que termina en 500."
+    },
+    {
+      "area": "tests",
+      "title": "Pruebas",
+      "paths": "tests",
+      "focus": "pruebas que seguirían pasando con el código mal (aserciones que no comprueban nada, resultados de preparación sin afirmar, dobles que reemplazan lo que se prueba, SQLite donde SQL Server se comporta distinto); pruebas de LocalDB que terminan sin probar nada fuera de FORGEMIND_TEST_LOCALDB=1 y su cobertura real en la CI; aserciones debilitadas o eliminadas; pruebas de concurrencia, recuperación o turnos vencidos que nunca ejercen la carrera; dependencia del reloj o del orden; nombres que prometen más de lo que comprueban. Una rama de src/ sin prueba la reporta el revisor de su área, en su línea."
+    },
+    {
+      "area": "factory-web",
+      "title": "Interfaz web (factory-web)",
+      "paths": "factory-web",
+      "focus": "efectos de React 19 (limpieza que falta, temporizadores y sondeos que siguen después de desmontar o de cambiar de proyecto, montar dos veces sin duplicar peticiones si se activa StrictMode), carreras entre peticiones y respuestas viejas que pisan el estado actual; contrato con la API (rutas, métodos, cuerpos y códigos 201, 202, 400, 401, 403, 404 y 409 contra src/ForgeMind.Api/Program.cs y RevisionRoutes.cs); errores HTTP que la UI pierde en lugar de mostrarlos; Idempotency-Key estable al reintentar la misma operación y nueva para una operación distinta; resolución de conflictos de revisión sin perder cambios locales ni remotos; la clave local nunca en localStorage, sessionStorage, URL ni logs; la UI nunca es barrera de acceso (el backend decide); el carácter simulado del resultado (SIMULATED, DRAFT) nunca se oculta y ningún dictamen se presenta como autorización; cambios sin guardar protegidos; Vite y su proxy /api solo en loopback, como pide el README (factory-web/vite.config.js); accesibilidad básica (etiquetas, roles, foco; criterio de buena práctica sin AC propio, reportarlo como MINOR salvo que impida usar la pantalla); pruebas de factory-web/tests/history.mjs que pasarían con la UI rota (esperas fijas, selectores frágiles, aserciones que no comprueban nada); dependencias de factory-web/package.json y su lock."
+    },
+    {
+      "area": "docs-and-rest",
+      "title": "Documentación, workflows y lo demás",
+      "paths": ". :(exclude)src/ForgeMind.Domain :(exclude)src/ForgeMind.Application :(exclude)src/ForgeMind.Infrastructure :(exclude)src/ForgeMind.Api :(exclude)src/ForgeMind.Worker :(exclude)infra :(exclude)tests :(exclude)factory-web",
+      "focus": "README, CONTRIBUTING, SPEC y PLAN que contradicen el código; cambios a SPEC-001 v0.2 (línea base aprobada que se conserva intacta); demo.ps1 y las instrucciones de demostración (credenciales en el repositorio, tokens débiles, exposición pública de la autenticación local); paquetes y versiones de los csproj y Directory.Build.props (vulnerabilidades, versiones desalineadas de una misma familia, dependencias nuevas sin justificación); cuerpo del PR contra .github/pull_request_template.md; workflows y scripts: inyección, secretos, permisos, actions sin fijar a SHA."
+    }
+  ]
+}

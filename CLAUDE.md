@@ -23,6 +23,7 @@ Se sigue [CONTRIBUTING.md](CONTRIBUTING.md). En resumen:
 - .NET 10: `dotnet test ForgeMind.slnx -m:1`
 - Web (`factory-web`, Node 24): `npm ci` y `npm test` después de `dotnet build ForgeMind.slnx -c Release`
 - Specs y planes de la fábrica (PowerShell 7): `pwsh -NoProfile -File tests/specs/specs.Tests.ps1` (requiere .NET 10) y `pwsh -NoProfile -File tests/plans/plans.Tests.ps1`
+- Revisión automática por proyecto (PowerShell 7, bash y jq): `pwsh -NoProfile -File tests/review/review.Tests.ps1`
 - Guardas de la fábrica (PowerShell 7): `pwsh -NoProfile -File tests/hooks/guard.Tests.ps1` y `pwsh -NoProfile -File tests/hooks/githooks.Tests.ps1`
 
 ## Guardas (hooks)
