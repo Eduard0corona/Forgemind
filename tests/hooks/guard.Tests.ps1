@@ -268,6 +268,8 @@ Assert-Guard 'PowerShell: CRLF y mensaje con cd se sigue tapando' (PowerShell "g
 Assert-Guard 'PowerShell: here-string con \r suelto antes de -m' (PowerShell "`$x = @'`rit's`r'@`recho '; git commit -m '; git -C '$hooked' push origin HEAD; 'Q'") $repo $block $inactive
 # El ) corta el segmento: en if (git commit --dry-run) then bash -c -m "…", el comando del -m es bash, no git.
 Assert-Guard 'bash: ) corta el segmento después de git commit' (Bash "if (git commit --dry-run) then bash -c -m `"git -C '$hooked' push origin HEAD`"; fi") $repo $block $inactive
+Assert-Guard 'bash: | corta el segmento después de git commit' (Bash "git commit --dry-run | bash -c -m `"git -C '$hooked' push origin HEAD`"") $repo $block $inactive
+Assert-Guard 'bash: salto de línea corta el segmento después de git commit' (Bash "git commit -a`nbash -c -m `"git -C '$hooked' push origin HEAD`"") $repo $block $inactive
 # $x = git … es una asignación solo en PowerShell; en bash, el comando es el valor de $x (eval, por ejemplo).
 Assert-Guard 'bash: $x = git commit -m no es git' (Bash "x=eval; `$x = git commit -m `"x || git -C '$hooked' push origin HEAD`"") $repo $block $inactive
 # Falso positivo conocido y a propósito: un # u otro carácter fuera de la lista en un mensaje anterior deja sin tapar
