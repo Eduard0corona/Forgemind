@@ -250,6 +250,15 @@ Assert-Guard 'bash: expansión ${} con comillas anidadas antes de -m' (Bash "v=`
 Assert-Guard 'bash: heredoc <<''EOF''X antes de -m' (Bash "cat <<'EOF'X | wc -l`nit's`nEOFX`ngit commit -m 'a; git tag -m ' ; git -C '$hooked' push origin HEAD ; echo 'z'") $repo $block $inactive
 Assert-Guard 'bash: heredoc <<''EO''F antes de -m' (Bash "cat <<'EO'F | wc -l`nit's`nEOF`ngit commit -m 'a; git tag -m ' ; git -C '$hooked' push origin HEAD ; echo 'z'") $repo $block $inactive
 Assert-Guard 'bash: heredoc <<''E F'' antes de -m' (Bash "cat <<'E F' | wc -l`nit's`nE F`ngit commit -m 'a; git tag -m ' ; git -C '$hooked' push origin HEAD ; echo 'z'") $repo $block $inactive
+# Gramática positiva del comando: -m y similares solo se tapan como opción de git commit, tag, merge, stash o notes, o
+# de gh pr, issue o release. git submodule foreach y git bisect run ejecutan lo que sigue.
+Assert-Guard 'bash: git submodule foreach bash -c -m' (Bash "git submodule foreach bash -c -m `"git -C '$hooked' push origin HEAD`"") $repo $block $inactive
+Assert-Guard 'bash: git bisect run bash -c -m' (Bash "git bisect run bash -c -m `"git -C '$hooked' push origin HEAD`"") $repo $block $inactive
+Assert-Guard 'bash: git tag -a -m con cd en el mensaje se sigue tapando' (Bash "git tag -a v1 -m 'usa cd al inicio' && git push origin v1") $repo $allow
+Assert-Guard 'bash: git -C repo commit -m con cd en el mensaje se sigue tapando' (Bash "git -C '$repo' commit -m 'usa cd al inicio'") $repo $allow
+# El ( corta el segmento aunque no haya $( antes: una sustitución de proceso o un paréntesis no heredan el git anterior.
+Assert-Guard 'bash: sustitución de proceso después de git commit' (Bash "git commit -m wip <(bash -c -am `"git -C '$hooked' push origin HEAD`")") $repo $block $inactive
+Assert-Guard 'PowerShell: paréntesis después de git commit' (PowerShell "git commit -m wip (bash -c -am `"git -C '$hooked' push origin HEAD`")") $repo $block $inactive
 Assert-Guard 'bash: heredoc de cat a archivo con el cierre con espacio final antes de -m' (Bash "cat > /tmp/n.txt <<'EOF'`nit's`nEOF `ngit commit -m 'a; git tag -m ' ; git -C '$hooked' push origin HEAD ; echo 'z'") $repo $block $inactive
 Assert-Guard 'bash: acento grave con comillas anidadas antes de -m' (Bash "v=`"``echo `"it's`"```"; echo '; git commit -m ' && git -C '$hooked' push origin HEAD && echo 'z'") $repo $block $inactive
 Assert-Guard 'PowerShell: comilla escapada con acento grave antes de -m' (PowerShell "git commit ``' '; git commit -m ' ; git -C '$hooked' push origin HEAD ; echo ' '") $repo $block $inactive

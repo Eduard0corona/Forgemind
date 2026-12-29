@@ -129,11 +129,13 @@ function Hide-MessageText([string] $command) {
         # Se corta al abrir y al cerrar una sustitución, una condición o un bloque: ( ) { }. Si el comando de la
         # opción no es inequívocamente git o gh, el texto no se tapa y se revisa.
         $segment = (([regex]::Replace($prefix, $quoted, '""')) -split '[;&|\n`(){}]')[-1]
-        if ($m.Groups['o'].Value -cmatch '^-[asvq]+m$') {
-            if ($segment -notmatch ($lead + 'git(?:\.exe)?[''"]?\s[^;&|\n]*\b(?:commit|tag|merge|stash)\b')) { return $m.Value }
-        }
-        # -m, -b, -t y las opciones largas son mensajes solo de git o gh; con bash -c -m "…" la cadena se ejecuta.
-        elseif ($segment -notmatch ($lead + '(?:git|gh)(?:\.exe)?[''"]?\s')) { return $m.Value }
+        # Gramática positiva del comando: el subcomando (la primera palabra que no es opción después de git o gh) tiene
+        # que ser uno que solo guarda el texto: git commit, tag, merge, stash o notes; gh pr, issue o release. Con
+        # bash -c -m "…", git submodule foreach o git bisect run, la cadena se ejecuta: no se tapa.
+        $gitOpts = '(?:\s+(?:-[Cc]\s+\S+|--?[A-Za-z][\w-]*(?:=\S*)?))*'
+        $known = $lead + '(?:git(?:\.exe)?[''"]?' + $gitOpts + '\s+(?:commit|tag|merge|stash|notes)|gh(?:\.exe)?[''"]?\s+(?:pr|issue|release))\b'
+        if ($segment -notmatch $known) { return $m.Value }
+        if ($m.Groups['o'].Value -cmatch '^-[asvq]+m$' -and $segment -notmatch ($lead + 'git(?:\.exe)?[''"]?' + $gitOpts + '\s+(?:commit|tag|merge|stash)\b')) { return $m.Value }
         # Si la etiqueta aparece en el cuerpo del heredoc (una continuación \ unida antes de la guarda pudo pegar el cierre
         # real a la línea anterior), no se sabe dónde termina: no se tapa.
         if ($m.Groups['q'].Success -and [regex]::Matches($v.Value, '(?m)(?:^|\s)' + [regex]::Escape($m.Groups['t'].Value) + '(?:\s|$)').Count -gt 1) { return $m.Value }
