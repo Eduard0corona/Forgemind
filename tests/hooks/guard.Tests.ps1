@@ -85,10 +85,6 @@ Assert-Guard 'am -n con --shallow-file y el valor separado' (Bash 'git --shallow
 # Una opción global desconocida con el valor separado no corta la lectura: se prueba con y sin valor (falla cerrado).
 Assert-Guard 'am -n con una opción global desconocida y su valor' (Bash 'git --opcion-futura valor am -n 0001-x.patch') $repo $block
 Assert-Guard 'am sin -n con una opción global desconocida y su valor' (Bash 'git --opcion-futura valor am -3 0001-x.patch') $repo $allow
-# RH lee el -C con la misma gramática: una opción con el valor separado antes del -C no lo esconde.
-Assert-Guard 'RH -C después de una opción con valor separado' (Bash "git --namespace x -C '$hooked' commit -m x") $repo $block $inactive
-Assert-Guard 'RH -C después de --attr-source con valor' (Bash "git --attr-source HEAD -C '$hooked' push origin HEAD") $repo $block $inactive
-Assert-Guard 'RH -C hacia hooks activos después de una opción con valor' (Bash "git --namespace x -C '$repo' commit -m x") $hooked $allow
 Assert-Guard 'am sin -n con --git-dir y el valor separado' (Bash 'git --git-dir .git am -3 0001-x.patch') $repo $allow
 Assert-Guard 'PowerShell: am -n con git en una ruta entre comillas' (PowerShell '& "C:\Program Files\Git\cmd\git.exe" am -n 0001-x.patch') $repo $block
 Assert-Guard 'am con --3way (no es --no-verify)' (Bash 'git am --3way 0001-x.patch') $repo $allow
@@ -210,6 +206,17 @@ Assert-Guard 'PowerShell: cadena que termina en -m no tapa el git -C que sigue' 
 # am, merge y pull también crean commits: R2 corre en pre-applypatch y pre-merge-commit, que necesitan los hooks activos.
 Assert-Guard 'git am con los hooks inactivos'  (Bash "git -C '$hooked' am 0001-x.patch") $repo $block $inactive
 Assert-Guard 'git am con los hooks activos'    (Bash "git -C '$repo' am 0001-x.patch") $hooked $allow
+# RH lee el -C con la misma gramática: una opción con el valor separado antes del -C no lo esconde.
+Assert-Guard 'RH -C después de una opción con valor separado' (Bash "git --namespace x -C '$hooked' commit -m x") $repo $block $inactive
+Assert-Guard 'RH -C después de --attr-source con valor' (Bash "git --attr-source HEAD -C '$hooked' push origin HEAD") $repo $block $inactive
+Assert-Guard 'RH -C hacia hooks activos después de una opción con valor' (Bash "git --namespace x -C '$repo' commit -m x") $hooked $allow
+# --git-dir y --work-tree cambian el repositorio donde se confirma: RH revisa ese repositorio, y bloquea si no se
+# resuelve o si apuntan a repositorios distintos.
+Assert-Guard 'RH commit con --git-dir y --work-tree' (Bash "git --git-dir '$hooked/.git' --work-tree '$hooked' commit -m x") $repo $block $inactive
+Assert-Guard 'RH push con --git-dir=' (Bash "git --git-dir='$hooked/.git' push origin HEAD") $repo $block $inactive
+Assert-Guard 'RH commit con --git-dir y --work-tree de repositorios distintos' (Bash "git --git-dir '$repo/.git' --work-tree '$hooked' commit -m x") $repo $block $unresolved
+Assert-Guard 'RH commit con --git-dir y --work-tree hacia hooks activos' (Bash "git --git-dir '$repo/.git' --work-tree '$repo' commit -m x") $hooked $allow
+Assert-Guard 'RH log con --git-dir no confirma' (Bash "git --git-dir '$hooked/.git' log -1") $repo $allow
 Assert-Guard 'git merge --no-ff con los hooks inactivos' (Bash "git -C '$hooked' merge --no-ff otra") $repo $block $inactive
 Assert-Guard 'git merge --no-ff con los hooks activos' (Bash "git -C '$repo' merge --no-ff otra") $hooked $allow
 Assert-Guard 'git pull con los hooks inactivos' (Bash 'git pull origin main') $hooked $block $inactive
@@ -367,6 +374,16 @@ Assert-Guard 'R4 marcador que es una carpeta: Write de un workflow' (WriteFile (
 $noGitDirMarker = New-Folder 'nogitdirmarker'
 New-Item -ItemType Directory (Join-Path $noGitDirMarker '.claude/fabrica.json') -Force | Out-Null
 Assert-Guard 'R4 sin .git, marcador que es una carpeta: Write de un workflow' (WriteFile (Join-Path $noGitDirMarker '.github/workflows/x.yml')) $forge $block
+# Sin permiso para listar .claude/ (Linux, sin root), el marcador no se puede dar por ausente.
+if ($IsLinux -and (& id -u) -ne '0') {
+    $noAccess = New-Repo
+    New-Item -ItemType Directory (Join-Path $noAccess '.claude') | Out-Null
+    Set-Content (Join-Path $noAccess '.claude/fabrica.json') '{ "proyectoFabrica": true }'
+    & chmod 000 (Join-Path $noAccess '.claude')
+    Assert-Guard 'R4 .claude sin permiso de acceso: Write de un workflow' (WriteFile (Join-Path $noAccess '.github/workflows/x.yml')) $forge $block
+    & chmod 755 (Join-Path $noAccess '.claude')
+}
+else { Write-Host 'skip R4 .claude sin permiso de acceso (requiere Linux sin root)' }
 # Un repositorio que git no puede leer es indeterminado. Sin root: core.repositoryformatversion desconocida (git sale
 # con «Expected git repo version», no con «not a git repository»); corre en Linux y en Windows.
 $unreadable = New-Repo

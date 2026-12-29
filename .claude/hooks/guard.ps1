@@ -132,6 +132,28 @@ function Get-TargetRepoRoots([string] $command, [string] $dir) {
     $gitCmd = '(?<![\w./\\:-])(?:"[^"\n]*[/\\]|''[^''\n]*[/\\]|[\w./\\:~-]*[/\\])?(?i:git(?:\.exe)?)[''"]?(?![\w.-])'
     # El nombre no distingue mayúsculas (Git, GIT.EXE resuelven a git.exe en Windows); -C y -c sí.
     foreach ($m in [regex]::Matches($command, "$gitCmd(?<opts>$globalOpts)")) {
+        # --git-dir y --work-tree cambian el repositorio donde se confirma. Con --work-tree, el repositorio de esa
+        # carpeta; con solo --git-dir, la carpeta que contiene ese .git. Si no se resuelven, apuntan a repositorios
+        # distintos o van con -C, se bloquea.
+        $opts = $m.Groups['opts'].Value
+        $workTree = [regex]::Match($opts, "(?:^|\s)--work-tree(?:\s+|=)(?<p>$pathToken)")
+        $gitDirOpt = [regex]::Match($opts, "(?:^|\s)--git-dir(?:\s+|=)(?<p>$pathToken)")
+        if ($opts -match '(?:^|\s)--(?:git-dir|work-tree)\b') {
+            if ($opts -match '(?:^|\s)-C' -or -not ($workTree.Success -or $gitDirOpt.Success)) { return $null }
+            $fromGitDir = $null
+            if ($gitDirOpt.Success) {
+                $g = Resolve-CommandPath $gitDirOpt.Groups['p'].Value $base
+                if (-not $g -or (Split-Path -Leaf $g) -ne '.git') { return $null }
+                $fromGitDir = Split-Path -Parent $g
+            }
+            $candidate = if ($workTree.Success) { Resolve-CommandPath $workTree.Groups['p'].Value $base } else { $fromGitDir }
+            if (-not $candidate) { return $null }
+            $root = (& git -C $candidate rev-parse --show-toplevel 2>$null)
+            if ($LASTEXITCODE -ne 0 -or -not $root) { return $null }
+            if ($fromGitDir -and ((Resolve-Path -LiteralPath $fromGitDir).Path -ne (Resolve-Path -LiteralPath $root).Path)) { return $null }
+            $roots += $root
+            continue
+        }
         $paths = [regex]::Matches($m.Groups['opts'].Value, "(?:^|\s)-C\s*(?<p>$pathToken)")
         if ($paths.Count -eq 0) { $usesBase = $true; continue }
         $current = $base
@@ -208,7 +230,16 @@ function Get-RepoRoot([string] $dir) {
 # del proveedor, o un objeto que no es un archivo, quedan indeterminados.
 function Get-PathKind([string] $path) {
     try { $item = Get-Item -LiteralPath $path -Force -ErrorAction Stop }
-    catch [System.Management.Automation.ItemNotFoundException] { return 'ausente' }
+    catch [System.Management.Automation.ItemNotFoundException] {
+        # En Unix, .NET puede reportar como inexistente un archivo al que no se tiene acceso (EACCES). Si la carpeta
+        # existe y no se puede listar, la ausencia no está demostrada.
+        $parent = [IO.Path]::GetDirectoryName($path)
+        if ($parent -and [IO.Directory]::Exists($parent)) {
+            try { $null = [IO.Directory]::EnumerateFileSystemEntries($parent) | Select-Object -First 1 }
+            catch { return 'indeterminado' }
+        }
+        return 'ausente'
+    }
     catch { return 'indeterminado' }
     if ($item -is [System.IO.FileInfo]) { return 'archivo' }
     return 'indeterminado'
