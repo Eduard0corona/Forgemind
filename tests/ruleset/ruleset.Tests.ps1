@@ -29,10 +29,10 @@ function Get-Rules([string] $path) {
 }
 
 # Si un patrón coincide con una ruta, como lo aplica GitHub para los patrones que usan estos archivos:
-# «/x» se ancla en la raíz y «x» coincide en cualquier carpeta; «x/» es una carpeta y todo lo que tiene. Distingue
+# «/x» y «x/y» se anclan en la raíz; «x» y «x/» coinciden en cualquier carpeta; «x/» es una carpeta y todo lo que tiene. Distingue
 # mayúsculas. Un comodín no está soportado aquí y hace fallar la prueba de patrones.
 function Test-Match([string] $pattern, [string] $path) {
-    $anchored = $pattern.StartsWith('/')
+    $anchored = $pattern.StartsWith('/') -or $pattern.TrimEnd('/').Contains('/')
     $p = $pattern.TrimStart('/')
     $dir = $p.EndsWith('/')
     $p = $p.TrimEnd('/')
@@ -52,6 +52,17 @@ function Get-OwnersOf($rules, [string] $path) {
     foreach ($r in $rules) { if (Test-Match $r.Pattern $path) { $owners = $r.Owners } }
     , $owners
 }
+
+# El modelo de coincidencia, con las reglas de gitignore que usa GitHub: un patrón con una «/» al inicio o en medio
+# queda anclado a la raíz; sin otra «/» que la final, coincide en cualquier carpeta.
+$matchCases = @(
+    @('.claude/', 'src/app/.claude/x', $true), @('.claude/', '.claude/x', $true),
+    @('/.claude/', 'src/app/.claude/x', $false), @('.claude/skills/', '.claude/skills/x/SKILL.md', $true),
+    @('.claude/skills/', 'src/app/.claude/skills/x/SKILL.md', $false), @('docs/x.md', 'src/docs/x.md', $false),
+    @('CLAUDE.md', 'src/app/CLAUDE.md', $true), @('CLAUDE.md', 'src/app/claude.md', $false)
+)
+$wrong = @($matchCases | Where-Object { (Test-Match $_[0] $_[1]) -ne $_[2] } | ForEach-Object { "$($_[0]) ~ $($_[1])" })
+Assert-True 'Test-Match ancla los patrones con «/» al inicio o en medio, como GitHub' ($wrong.Count -eq 0) ($wrong -join ', ')
 
 # Rutas de ejemplo que tienen que quedar a nombre del propietario. Claude Code carga CLAUDE.md y .claude/ también de
 # subcarpetas, como la guarda R4, así que se protegen en cualquier nivel.
