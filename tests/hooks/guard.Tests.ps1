@@ -278,6 +278,19 @@ Assert-Guard 'bash: llave suelta antes de git commit -m' (Bash "sh -c 'eval `"`$
 Assert-Guard 'bash: \; antes de git commit -m' (Bash "sh -c 'eval `"`$5`"' x \; git commit -m `"git -C '$hooked' push origin HEAD`"") $repo $block $inactive
 # Con \\ al final de la línea, bash lee una barra literal y el salto de línea sigue separando comandos.
 Assert-Guard 'bash: \\ al final de la línea antes de bash -c -am' (Bash "git commit -m x \\`nbash -c -am `"git -C '$hooked' push origin HEAD`"") $repo $block $inactive
+# \ + CRLF no es continuación en bash (escapa el \r), y \ + salto de línea no lo es en PowerShell.
+Assert-Guard 'bash: \ + CRLF antes de bash -c -am' (Bash "git commit --dry-run \`r`nbash -c -am `"git -C '$hooked' push origin HEAD`"") $repo $block $inactive
+Assert-Guard 'PowerShell: \ + salto de línea antes de bash -c -am' (PowerShell "git commit --dry-run \`nbash -c -am `"git -C '$hooked' push origin HEAD`"") $repo $block $inactive
+# Dentro de $(…), bash acepta el cierre del heredoc seguido de ) en la misma línea (EOF)).
+Assert-Guard 'bash: heredoc de -m cerrado con EOF) y otro mensaje después' (Bash "git commit -m `"`$(cat <<'EOF'`nuno`nEOF)`" && git -C '$hooked' push origin HEAD && git -C '$hooked' commit -m `"`$(cat <<'EOF'`ndos`nEOF`n)`"") $repo $block $inactive
+# Lado que permite de la gramática positiva: cada subcomando y forma combinada, con cd en el mensaje.
+Assert-Guard 'git merge -m con cd en el mensaje se tapa' (Bash "git merge --no-ff feature -m 'usa cd al inicio'") $repo $allow
+Assert-Guard 'git commit -vm con cd en el mensaje se tapa' (Bash "git commit -vm 'usa cd al inicio'") $repo $allow
+Assert-Guard 'git commit -qm con cd en el mensaje se tapa' (Bash "git commit -qm 'usa cd al inicio'") $repo $allow
+Assert-Guard 'git stash push -m con cd en el mensaje se tapa' (Bash "git stash push -m 'usa cd al inicio' && git commit -m x") $repo $allow
+Assert-Guard 'git notes add -m con cd en el mensaje se tapa' (Bash "git notes add -m 'usa cd al inicio' && git commit -m x") $repo $allow
+Assert-Guard 'gh issue create --body con cd en el cuerpo se tapa' (Bash "gh issue create --title x --body 'usa cd al inicio' && git commit -m x") $repo $allow
+Assert-Guard 'gh release create --notes con cd en las notas se tapa' (Bash "gh release create v1 --notes 'usa cd al inicio' && git commit -m x") $repo $allow
 # En PowerShell, { y } cortan el segmento: el -m del else es de bash, no del git commit del if.
 Assert-Guard 'PowerShell: } else { corta el segmento después de git commit' (PowerShell "if (`$true) { git commit -a } else { bash -c -m `"git -C '$hooked' push origin HEAD`" }") $repo $block $inactive
 # $x = git … es una asignación solo en PowerShell; en bash, el comando es el valor de $x (eval, por ejemplo).

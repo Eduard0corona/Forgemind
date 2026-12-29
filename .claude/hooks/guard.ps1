@@ -152,6 +152,9 @@ function Hide-MessageText([string] $command) {
         # Si la etiqueta aparece en el cuerpo del heredoc (una continuación \ unida antes de la guarda pudo pegar el cierre
         # real a la línea anterior), no se sabe dónde termina: no se tapa.
         if ($m.Groups['q'].Success -and [regex]::Matches($v.Value, '(?m)(?:^|\s)' + [regex]::Escape($m.Groups['t'].Value) + '(?:\s|$)').Count -gt 1) { return $m.Value }
+        # Tampoco si otra línea del cuerpo empieza con la etiqueta, aunque la siga otra cosa: dentro de $(…), bash acepta
+        # EOF) como cierre.
+        if ($m.Groups['q'].Success -and [regex]::Matches($v.Value, '(?m)^\t*' + [regex]::Escape($m.Groups['t'].Value)).Count -gt 1) { return $m.Value }
         $m.Value.Substring(0, $v.Index - $m.Index) + [string]$v.Value[0] + ('x' * ($v.Length - 2)) + [string]$v.Value[-1]
     }
     return [regex]::Replace($command, "(?s)$opt(?<v>$heredoc|$quoted)|$quoted", $evaluator)
@@ -284,8 +287,10 @@ try {
     if ($tool -eq 'Bash' -or $tool -eq 'PowerShell') {
         # Une las continuaciones de línea antes de analizar (\ en bash, acento grave en PowerShell).
         # Primero se quitan los heredocs: una continuación dentro del cuerpo no debe comerse la línea de cierre.
-        $command = (Remove-HeredocBodies ([string]$event.tool_input.command)) -replace '\\\r?\n', ' '
-        if ($tool -eq 'PowerShell') { $command = $command -replace '`\r?\n', ' ' }
+        # En bash solo \ + LF es continuación: \ + CRLF escapa el \r y el LF termina el comando. En PowerShell, \ es un
+        # carácter literal y la continuación es el acento grave.
+        $command = Remove-HeredocBodies ([string]$event.tool_input.command)
+        if ($tool -eq 'PowerShell') { $command = $command -replace '`\r?\n', ' ' } else { $command = $command -replace '\\\n', ' ' }
         $reason = Test-GitHooks $command $dir
         if (-not $reason) { $reason = Test-RepoSettings $command }
         if (-not $reason -and (Test-FactoryProject $dir) -and $command -match $ProtectedInCommandPattern -and $command -match $WriteIndicator) {
