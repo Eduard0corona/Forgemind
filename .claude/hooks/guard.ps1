@@ -123,7 +123,8 @@ function Hide-MessageText([string] $command) {
         elseif ($before -match '--%|@[''"]\s*[\r\n]') { return $m.Value }
         # Entre comillas dobles, bash expande $(...) y el acento grave, y PowerShell expande $(...): eso se ejecuta y
         # se revisa. Solo se tapa el heredoc de cat con la etiqueta entre comillas, cuyo cuerpo es texto.
-        $expands = if ($script:tool -eq 'PowerShell') { '\$\(' } else { '\$\(|`' }
+        # En bash, cualquier $ que no sea una variable simple (${x@P}, $[…], $(…)) puede ejecutar código.
+        $expands = if ($script:tool -eq 'PowerShell') { '\$\(' } else { '\$(?!\w)|`' }
         if ($v.Value[0] -eq [char]34 -and -not $m.Groups['q'].Success -and $v.Value -match $expands) { return $m.Value }
         # Una sustitución ($(…), acento grave, paréntesis) abre otro comando: no hereda el contexto del git anterior.
         # git o gh tienen que ser el comando del segmento: al inicio, después de asignaciones de variables, de una
