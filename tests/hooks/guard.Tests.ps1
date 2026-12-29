@@ -300,6 +300,10 @@ Assert-Guard 'bash: git -c commit.gpgsign=false commit -m con cd en el mensaje s
 # Las opciones globales con valor separado (--namespace, --git-dir, --work-tree, --config-env…) lo consumen siempre.
 Assert-Guard 'bash: git --namespace commit submodule foreach bash -c -m' (Bash "git --namespace commit submodule foreach bash -c -m `"git -C '$hooked' push origin HEAD`"") $repo $block $inactive
 Assert-Guard 'bash: git --namespace x commit -m con cd en el mensaje se sigue tapando' (Bash "git --namespace x commit -m 'usa cd al inicio'") $repo $allow
+Assert-Guard 'bash: git --shallow-file commit submodule foreach bash -c -am' (Bash "git --shallow-file commit submodule foreach bash -c -am `"git -C '$hooked' push origin HEAD`"") $repo $block $inactive
+# Una opción global desconocida no se adivina: el mensaje no se tapa (falla cerrado).
+Assert-Guard 'bash: git con una opción global desconocida antes de commit -m no tapa' (Bash "git --opcion-futura commit submodule foreach bash -c -m `"git -C '$hooked' push origin HEAD`"") $repo $block $inactive
+Assert-Guard 'bash: git --no-pager commit -m con cd en el mensaje se sigue tapando' (Bash "git --no-pager commit -m 'usa cd al inicio'") $repo $allow
 # Un salto de línea entre -m y su argumento termina el comando en bash: lo de la línea siguiente no es el mensaje.
 Assert-Guard 'bash: -m al final de la línea y "cd" en la siguiente' (Bash "git commit -m`n`"cd`" '$hooked' && git push origin HEAD") $repo $block $unresolved
 # En bash, un $ entre comillas dobles que no es una variable simple (${x@P}, $[…]) puede ejecutar código: no se tapa.

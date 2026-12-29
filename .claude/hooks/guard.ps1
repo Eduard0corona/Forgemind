@@ -150,7 +150,9 @@ function Hide-MessageText([string] $command) {
         # El valor de una opción no puede ser una redirección (< o >): bash la lee aparte y se come la palabra siguiente.
         # -c, -C y las opciones globales con valor (--namespace, --git-dir, --work-tree, --config-env…) siempre lo
         # llevan: sin él, la clave o el valor (commit.x, commit) contaría como subcomando.
-        $gitOpts = '(?:\s+(?:-[Cc]\s+[^\s<>]+|--(?:namespace|git-dir|work-tree|config-env|super-prefix|exec-path|attr-source|list-cmds)(?:=[^\s<>]*|\s+[^\s<>]+)|--?(?![Cc]\b|(?:namespace|git-dir|work-tree|config-env|super-prefix|exec-path|attr-source|list-cmds)\b)[A-Za-z][\w-]*(?:=[^\s<>]*)?))*'
+        # Gramática positiva de las opciones globales: solo las conocidas, cada una con su aridad. Una desconocida no se
+        # adivina: el subcomando no se reconoce y el mensaje no se tapa (falla cerrado).
+        $gitOpts = '(?:\s+(?:-[Cc]\s+[^\s<>]+|--(?:namespace|git-dir|work-tree|config-env|super-prefix|shallow-file|attr-source|list-cmds)(?:=[^\s<>]*|\s+[^\s<>]+)|--(?:exec-path|html-path|man-path|info-path)(?:=[^\s<>]*)?(?=\s)|(?:-p|--paginate|-P|--no-pager|--no-replace-objects|--no-lazy-fetch|--no-optional-locks|--no-advice|--bare|--literal-pathspecs|--glob-pathspecs|--noglob-pathspecs|--icase-pathspecs)(?=\s)))*'
         $known = $lead + '(?:git(?:\.exe)?[''"]?' + $gitOpts + '\s+(?:commit|tag|merge|stash|notes)|gh(?:\.exe)?[''"]?\s+(?:pr|issue|release))\b'
         if ($segment -notmatch $known) { return $m.Value }
         if ($m.Groups['o'].Value -cmatch '^-[asvq]+m$' -and $segment -notmatch ($lead + 'git(?:\.exe)?[''"]?' + $gitOpts + '\s+(?:commit|tag|merge|stash)\b')) { return $m.Value }
