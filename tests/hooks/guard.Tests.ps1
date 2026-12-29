@@ -351,7 +351,14 @@ $falseMarker = New-Repo
 New-Item -ItemType Directory (Join-Path $falseMarker '.claude') | Out-Null
 Set-Content (Join-Path $falseMarker '.claude/fabrica.json') '{ "proyectoFabrica": false }'
 Assert-Guard 'R4 marcador con proyectoFabrica false: Write de un workflow' (WriteFile (Join-Path $falseMarker '.github/workflows/x.yml')) $forge $allow
-# Un repositorio que git no puede leer (dubious ownership: otro dueño) es indeterminado. Solo se arma como root en Linux.
+# Un repositorio que git no puede leer es indeterminado. Sin root: core.repositoryformatversion desconocida (git sale
+# con «Expected git repo version», no con «not a git repository»); corre en Linux y en Windows.
+$unreadable = New-Repo
+New-Item -ItemType Directory (Join-Path $unreadable '.github/workflows') -Force | Out-Null
+git -C $unreadable config core.repositoryformatversion 99
+Assert-Guard 'R4 repositorio que git no puede leer: Write de un workflow' (WriteFile (Join-Path $unreadable '.github/workflows/x.yml')) $forge $block
+Assert-Guard 'R4 repositorio que git no puede leer: redirección a un workflow' (Bash "echo x > '$(Join-Path $unreadable '.github/workflows/x.yml')'") $forge $block
+# Dubious ownership (otro dueño): solo se arma como root en Linux; si no, se avisa que se salta.
 if ($IsLinux -and (& id -u) -eq '0') {
     $foreign = New-Repo
     New-Item -ItemType Directory (Join-Path $foreign '.github/workflows') -Force | Out-Null
@@ -359,6 +366,7 @@ if ($IsLinux -and (& id -u) -eq '0') {
     Assert-Guard 'R4 repositorio de otro dueño: Write de un workflow' (WriteFile (Join-Path $foreign '.github/workflows/x.yml')) $forge $block
     Assert-Guard 'R4 repositorio de otro dueño: redirección a un workflow' (Bash "echo x > '$(Join-Path $foreign '.github/workflows/x.yml')'") $forge $block
 }
+else { Write-Host 'skip R4 repositorio de otro dueño (requiere root en Linux)' }
 Assert-Guard 'R4 otro clon: cd y redirección a un workflow'   (Bash "cd `"$otherFactory`" && echo x > .github/workflows/x.yml") $forge $block
 Assert-Guard 'R4 otro clon: cd sin comillas y sed -i'         (Bash "cd $otherFactory && sed -i 's/a/b/' CLAUDE.md") $forge $block
 Assert-Guard 'R4 otro clon: git -C rm de un workflow'         (Bash "git -C `"$otherFactory`" rm .github/workflows/ci.yml") $forge $block
