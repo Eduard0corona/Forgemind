@@ -85,6 +85,10 @@ Assert-Guard 'am -n con --shallow-file y el valor separado' (Bash 'git --shallow
 # Una opción global desconocida con el valor separado no corta la lectura: se prueba con y sin valor (falla cerrado).
 Assert-Guard 'am -n con una opción global desconocida y su valor' (Bash 'git --opcion-futura valor am -n 0001-x.patch') $repo $block
 Assert-Guard 'am sin -n con una opción global desconocida y su valor' (Bash 'git --opcion-futura valor am -3 0001-x.patch') $repo $allow
+# RH lee el -C con la misma gramática: una opción con el valor separado antes del -C no lo esconde.
+Assert-Guard 'RH -C después de una opción con valor separado' (Bash "git --namespace x -C '$hooked' commit -m x") $repo $block $inactive
+Assert-Guard 'RH -C después de --attr-source con valor' (Bash "git --attr-source HEAD -C '$hooked' push origin HEAD") $repo $block $inactive
+Assert-Guard 'RH -C hacia hooks activos después de una opción con valor' (Bash "git --namespace x -C '$repo' commit -m x") $hooked $allow
 Assert-Guard 'am sin -n con --git-dir y el valor separado' (Bash 'git --git-dir .git am -3 0001-x.patch') $repo $allow
 Assert-Guard 'PowerShell: am -n con git en una ruta entre comillas' (PowerShell '& "C:\Program Files\Git\cmd\git.exe" am -n 0001-x.patch') $repo $block
 Assert-Guard 'am con --3way (no es --no-verify)' (Bash 'git am --3way 0001-x.patch') $repo $allow

@@ -127,7 +127,8 @@ function Get-TargetRepoRoots([string] $command, [string] $dir) {
     $usesBase = $false
     # Solo las opciones globales, antes del subcomando: commit -C <commit> es otra cosa.
     # git puede ir con su ruta (/usr/bin/git, "C:\Program Files\Git\cmd\git.exe") o como git.exe.
-    $globalOpts = "(?:\s+(?:-C\s*(?:$pathToken)|-c\s*(?:$pathToken)|--?[A-Za-z][^\s;&|]*))*"
+    # La misma gramática que $GitGlobalOptions: cualquier otra opción con o sin un valor separado (--namespace x -C …).
+    $globalOpts = "(?:\s+(?:-C\s*(?:$pathToken)|-c\s*(?:$pathToken)|--?[A-Za-z][^\s;&|]*(?:\s+(?:'[^']*'|`"[^`"]*`"|[^-\s;&|][^\s;&|]*))?))*"
     $gitCmd = '(?<![\w./\\:-])(?:"[^"\n]*[/\\]|''[^''\n]*[/\\]|[\w./\\:~-]*[/\\])?(?i:git(?:\.exe)?)[''"]?(?![\w.-])'
     # El nombre no distingue mayúsculas (Git, GIT.EXE resuelven a git.exe en Windows); -C y -c sí.
     foreach ($m in [regex]::Matches($command, "$gitCmd(?<opts>$globalOpts)")) {
