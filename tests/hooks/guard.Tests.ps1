@@ -288,6 +288,8 @@ Assert-Guard 'bash: heredoc de -m cerrado con EOF) y otro mensaje después' (Bas
 # Con \ al final de la cabecera, bash une la línea siguiente al comando y el cuerpo empieza después: no se quita.
 Assert-Guard 'bash: cabecera de heredoc terminada en \' (Bash "cat > /tmp/f <<'EOF' \`n&& git -C '$hooked' push origin HEAD`nhola`nEOF") $repo $block $inactive
 Assert-Guard 'bash: cabecera de heredoc sin \ se sigue quitando' (Bash "cat > /tmp/f <<'EOF'`ngit -C '$hooked' push origin HEAD`nEOF") $repo $allow
+# Con \ al final de la línea anterior, cat queda como argumento de otro comando, que es el que consume el cuerpo.
+Assert-Guard 'bash: línea anterior a la cabecera terminada en \' (Bash "sh -s \`ncat > /tmp/f <<'EOF'`ngit -C '$hooked' push origin HEAD`nEOF") $repo $block $inactive
 # >& es una redirección, no un separador (este caso lo cubre la regla del texto de antes).
 Assert-Guard 'bash: >&git -c > commit -am' (Bash "bash -c >&git -c > commit -am `"git -C '$hooked' push origin HEAD`"") $repo $block $inactive
 Assert-Guard 'bash: >&git commit -am (solo la regla del >&)' (Bash "sh -c 'eval `"`$2`"' >&git commit -am `"git -C '$hooked' push origin HEAD`"") $repo $block $inactive

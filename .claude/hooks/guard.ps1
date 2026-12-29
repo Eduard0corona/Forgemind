@@ -275,12 +275,13 @@ function Remove-HeredocBodies([string] $command) {
     # cuerpo no se quita y se revisa de más.
     # Solo con la etiqueta entre comillas: sin comillas, bash expande $(...) y `...` dentro del cuerpo.
     # (?<!<) descarta los here-strings (<<<); la comilla de cierre tiene que terminar la palabra (<<'EOF'X cierra en EOFX).
-    $pattern = '(?ms)^(?<head>[^\n]*(?<!<)<<-?\s*(?<q>[''"])(?<tag>[^\s''"<>|;&()\\]+)\k<q>(?=[\s;&|<>]|$)[^\n]*)\n.*?^\t*\k<tag>$'
+    $pattern = '(?ms)^(?<!\\\r?\n)(?<head>[^\n]*(?<!<)<<-?\s*(?<q>[''"])(?<tag>[^\s''"<>|;&()\\]+)\k<q>(?=[\s;&|<>]|$)[^\n]*)\n.*?^\t*\k<tag>$'
     return [regex]::Replace($command, $pattern, {
         param($m)
         $head = $m.Groups['head'].Value
         $plainWrite = $head -match '^\s*(cat\b[^|;&`$()]*>|tee\b)[^|;&`$()]*$'
         # Con \ al final de la cabecera, bash une la línea siguiente al comando y el cuerpo empieza después: no se quita.
+        # Tampoco si la línea anterior termina en \ (el lookbehind del patrón): cat sería argumento de otro comando.
         if ($plainWrite -and $head -notmatch '\\\s*$') { return $head }
         return $m.Value
     })
