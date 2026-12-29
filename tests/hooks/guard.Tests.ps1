@@ -85,6 +85,8 @@ Assert-Guard 'am -n con --shallow-file y el valor separado' (Bash 'git --shallow
 # Una opción global desconocida con el valor separado no corta la lectura: se prueba con y sin valor (falla cerrado).
 Assert-Guard 'am -n con una opción global desconocida y su valor' (Bash 'git --opcion-futura valor am -n 0001-x.patch') $repo $block
 Assert-Guard 'am sin -n con una opción global desconocida y su valor' (Bash 'git --opcion-futura valor am -3 0001-x.patch') $repo $allow
+Assert-Guard 'log con -P y am -n en el patrón no es am -n' (Bash 'git -P log --grep am -n 3') $repo $allow
+Assert-Guard 'am -n con --no-pager antes sigue bloqueado' (Bash 'git --no-pager am -n 0001-x.patch') $repo $block
 Assert-Guard 'am sin -n con --git-dir y el valor separado' (Bash 'git --git-dir .git am -3 0001-x.patch') $repo $allow
 Assert-Guard 'PowerShell: am -n con git en una ruta entre comillas' (PowerShell '& "C:\Program Files\Git\cmd\git.exe" am -n 0001-x.patch') $repo $block
 Assert-Guard 'am con --3way (no es --no-verify)' (Bash 'git am --3way 0001-x.patch') $repo $allow
@@ -216,6 +218,9 @@ Assert-Guard 'RH commit con --git-dir y --work-tree' (Bash "git --git-dir '$hook
 Assert-Guard 'RH push con --git-dir=' (Bash "git --git-dir='$hooked/.git' push origin HEAD") $repo $block $inactive
 Assert-Guard 'RH commit con --git-dir y --work-tree de repositorios distintos' (Bash "git --git-dir '$repo/.git' --work-tree '$hooked' commit -m x") $repo $block $unresolved
 Assert-Guard 'RH commit con --git-dir y --work-tree hacia hooks activos' (Bash "git --git-dir '$repo/.git' --work-tree '$repo' commit -m x") $hooked $allow
+# Una opción global conocida sin valor (--no-pager, -P) no toma el subcomando como valor: commit -C <commit> no es -C <ruta>.
+Assert-Guard 'RH --no-pager commit -C HEAD con los hooks activos' (Bash 'git --no-pager commit -C HEAD --amend') $repo $allow
+Assert-Guard 'RH -P commit -C HEAD con los hooks activos' (Bash 'git -P commit -C HEAD --amend') $repo $allow
 Assert-Guard 'RH log con --git-dir no confirma' (Bash "git --git-dir '$hooked/.git' log -1") $repo $allow
 Assert-Guard 'git merge --no-ff con los hooks inactivos' (Bash "git -C '$hooked' merge --no-ff otra") $repo $block $inactive
 Assert-Guard 'git merge --no-ff con los hooks activos' (Bash "git -C '$repo' merge --no-ff otra") $hooked $allow

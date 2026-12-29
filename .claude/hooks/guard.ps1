@@ -28,10 +28,14 @@ $HooksPathAllowed = '^\s*git\s+(-C\s+("[^"$`]*"|''[^'']*''|[\w./~:\\-]+)\s+)?con
 # Una invocación de git: con su ruta (también entre comillas, como "C:\Program Files\Git\cmd\git.exe"), como git.exe
 # y sin distinguir mayúsculas en el nombre. Es la misma forma que reconoce Get-TargetRepoRoots.
 $GitInvocation = '(?<![\w./\\:-])(?:"[^"\n]*[/\\]|''[^''\n]*[/\\]|[\w./\\:~-]*[/\\])?(?i:git(?:\.exe)?)[''"]?(?![\w.-])'
-# Opciones globales de git antes del subcomando, una sola gramática para RH y R4: -C y -c con su valor, y cualquier
-# otra opción con o sin un valor separado (--git-dir x, --attr-source x, una opción futura). El valor es opcional y
-# la regex prueba las dos lecturas, así que una opción desconocida no corta el análisis: falla cerrado.
-$GitGlobalOptions = '(?:\s+(?:-[Cc]\s*(?:"[^"]*"|''[^'']*''|\S+)|--?[A-Za-z][^\s;&|]*(?:\s+(?:"[^"]*"|''[^'']*''|[^-\s;&|][^\s;&|]*))?))*'
+# Opciones globales de git antes del subcomando, una sola gramática para RH y R4. Las conocidas se leen por su aridad:
+# sin valor (--no-pager, -P…), con valor (-C, -c, --git-dir, --attr-source…, separado o con =). Una desconocida se lee
+# con y sin un valor separado (la regex prueba las dos lecturas), así que no corta el análisis y falla cerrado; una
+# conocida sin valor nunca toma el subcomando como valor (git --no-pager commit -C <commit> no es -C <ruta>).
+$GitNoValueOptions = '(?:-p|--paginate|-P|--no-pager|--no-replace-objects|--no-lazy-fetch|--no-optional-locks|--no-advice|--bare|--literal-pathspecs|--glob-pathspecs|--noglob-pathspecs|--icase-pathspecs|--exec-path|--html-path|--man-path|--info-path|-v|--version|-h|--help)(?=\s|$)'
+$GitValueOptions = '--(?:git-dir|work-tree|namespace|attr-source|config-env|shallow-file|super-prefix)'
+$GitOptionValue = '(?:"[^"]*"|''[^'']*''|[^-\s;&|][^\s;&|]*)'
+$GitGlobalOptions = '(?:\s+(?:-[Cc]\s*(?:"[^"]*"|''[^'']*''|\S+)|' + $GitNoValueOptions + '|' + $GitValueOptions + '(?:=\S*|\s+' + $GitOptionValue + ')|--?[A-Za-z][^\s;&|=]*=\S*|(?!' + $GitNoValueOptions + ')--?[A-Za-z][^\s;&|]*(?:\s+' + $GitOptionValue + ')?))*'
 
 function Test-GitHooks([string] $command, [string] $dir) {
     # git acepta prefijos únicos de una opción larga: --no-veri, --no-verif.
@@ -128,7 +132,7 @@ function Get-TargetRepoRoots([string] $command, [string] $dir) {
     # Solo las opciones globales, antes del subcomando: commit -C <commit> es otra cosa.
     # git puede ir con su ruta (/usr/bin/git, "C:\Program Files\Git\cmd\git.exe") o como git.exe.
     # La misma gramática que $GitGlobalOptions: cualquier otra opción con o sin un valor separado (--namespace x -C …).
-    $globalOpts = "(?:\s+(?:-C\s*(?:$pathToken)|-c\s*(?:$pathToken)|--?[A-Za-z][^\s;&|]*(?:\s+(?:'[^']*'|`"[^`"]*`"|[^-\s;&|][^\s;&|]*))?))*"
+    $globalOpts = "(?:\s+(?:-C\s*(?:$pathToken)|-c\s*(?:$pathToken)|$GitNoValueOptions|$GitValueOptions(?:=\S*|\s+(?:$pathToken))|--?[A-Za-z][^\s;&|=]*=\S*|(?!$GitNoValueOptions)--?[A-Za-z][^\s;&|]*(?:\s+$GitOptionValue)?))*"
     $gitCmd = '(?<![\w./\\:-])(?:"[^"\n]*[/\\]|''[^''\n]*[/\\]|[\w./\\:~-]*[/\\])?(?i:git(?:\.exe)?)[''"]?(?![\w.-])'
     # El nombre no distingue mayúsculas (Git, GIT.EXE resuelven a git.exe en Windows); -C y -c sí.
     foreach ($m in [regex]::Matches($command, "$gitCmd(?<opts>$globalOpts)")) {
@@ -231,13 +235,14 @@ function Get-RepoRoot([string] $dir) {
 function Get-PathKind([string] $path) {
     try { $item = Get-Item -LiteralPath $path -Force -ErrorAction Stop }
     catch [System.Management.Automation.ItemNotFoundException] {
-        # En Unix, .NET puede reportar como inexistente un archivo al que no se tiene acceso (EACCES). Si la carpeta
-        # existe y no se puede listar, la ausencia no está demostrada.
+        # En Unix, .NET puede reportar como inexistente un archivo al que no se tiene acceso (EACCES). La ausencia solo
+        # queda demostrada si la carpeta existente más cercana (la del marcador o, si falta .claude, la del proyecto)
+        # se puede listar; si no, queda indeterminada.
         $parent = [IO.Path]::GetDirectoryName($path)
-        if ($parent -and [IO.Directory]::Exists($parent)) {
-            try { $null = [IO.Directory]::EnumerateFileSystemEntries($parent) | Select-Object -First 1 }
-            catch { return 'indeterminado' }
-        }
+        while ($parent -and -not [IO.Directory]::Exists($parent)) { $parent = [IO.Path]::GetDirectoryName($parent) }
+        if (-not $parent) { return 'indeterminado' }
+        try { $null = [IO.Directory]::EnumerateFileSystemEntries($parent) | Select-Object -First 1 }
+        catch { return 'indeterminado' }
         return 'ausente'
     }
     catch { return 'indeterminado' }
