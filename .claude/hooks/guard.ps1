@@ -98,8 +98,9 @@ function Hide-MessageText([string] $command) {
         if ($script:tool -ne 'PowerShell') {
             # Una \ antes de una comilla, un salto de línea o un metacarácter (\; \& \| \( …) cambia cómo se leen las
             # comillas o los separadores; una \ seguida de espacio puede venir de unir \\ con el salto de línea, que en bash
-            # sigue separando comandos; y una llave puede ser una palabra literal, no un bloque. No se tapa.
-            if ($before -match '\\[''"\r\n;&|(){}<>]|\\(?:\s|$)|<<-?[ \t]*\\|[{}]') { return $m.Value }
+            # sigue separando comandos; una llave puede ser una palabra literal, no un bloque; y el & de >& o &> es parte
+            # de una redirección, no un separador. No se tapa.
+            if ($before -match '\\[''"\r\n;&|(){}<>]|\\(?:\s|$)|<<-?[ \t]*\\|[{}]|[<>]&|&[<>]') { return $m.Value }
             # Con un \r en el comando (CRLF), bash lo toma como parte de la etiqueta y del cierre de un heredoc, y la
             # guarda no sabe qué cuerpo quitó: no se tapa.
             if ($command.Contains("`r")) { return $m.Value }
@@ -145,7 +146,8 @@ function Hide-MessageText([string] $command) {
         # Gramática positiva del comando: el subcomando (la primera palabra que no es opción después de git o gh) tiene
         # que ser uno que solo guarda el texto: git commit, tag, merge, stash o notes; gh pr, issue o release. Con
         # bash -c -m "…", git submodule foreach o git bisect run, la cadena se ejecuta: no se tapa.
-        $gitOpts = '(?:\s+(?:-[Cc]\s+\S+|--?[A-Za-z][\w-]*(?:=\S*)?))*'
+        # El valor de una opción no puede ser una redirección (< o >): bash la lee aparte y se come la palabra siguiente.
+        $gitOpts = '(?:\s+(?:-[Cc]\s+[^\s<>]+|--?[A-Za-z][\w-]*(?:=[^\s<>]*)?))*'
         $known = $lead + '(?:git(?:\.exe)?[''"]?' + $gitOpts + '\s+(?:commit|tag|merge|stash|notes)|gh(?:\.exe)?[''"]?\s+(?:pr|issue|release))\b'
         if ($segment -notmatch $known) { return $m.Value }
         if ($m.Groups['o'].Value -cmatch '^-[asvq]+m$' -and $segment -notmatch ($lead + 'git(?:\.exe)?[''"]?' + $gitOpts + '\s+(?:commit|tag|merge|stash)\b')) { return $m.Value }
