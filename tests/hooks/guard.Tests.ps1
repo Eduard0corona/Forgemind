@@ -290,6 +290,8 @@ Assert-Guard 'bash: cabecera de heredoc sin \ se sigue quitando' (Bash "cat > /t
 # >& es una redirección, no un separador; y un > después de -c es otra redirección, no el valor de la opción.
 Assert-Guard 'bash: >&git -c > commit -am' (Bash "bash -c >&git -c > commit -am `"git -C '$hooked' push origin HEAD`"") $repo $block $inactive
 Assert-Guard 'bash: >&git commit -am (solo la regla del >&)' (Bash "sh -c 'eval `"`$2`"' >&git commit -am `"git -C '$hooked' push origin HEAD`"") $repo $block $inactive
+Assert-Guard 'bash: >|git … commit -c -am' (Bash "bash >|git --rcfile commit -c -am `"git -C '$hooked' push origin HEAD`"") $repo $block $inactive
+Assert-Guard 'bash: git commit con cd en el mensaje y >| después se sigue tapando' (Bash "git commit -m 'usa cd al inicio' >|/tmp/salida") $repo $allow
 Assert-Guard 'bash: redirección 2>&1 después del commit con cd en el mensaje se sigue tapando' (Bash "git commit -m 'usa cd al inicio' 2>&1") $repo $allow
 # Lado que permite de la gramática positiva: cada subcomando y forma combinada, con cd en el mensaje.
 Assert-Guard 'git merge -m con cd en el mensaje se tapa' (Bash "git merge --no-ff feature -m 'usa cd al inicio'") $repo $allow
