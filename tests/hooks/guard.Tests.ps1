@@ -287,12 +287,15 @@ Assert-Guard 'bash: heredoc de -m cerrado con EOF) y otro mensaje después' (Bas
 # Con \ al final de la cabecera, bash une la línea siguiente al comando y el cuerpo empieza después: no se quita.
 Assert-Guard 'bash: cabecera de heredoc terminada en \' (Bash "cat > /tmp/f <<'EOF' \`n&& git -C '$hooked' push origin HEAD`nhola`nEOF") $repo $block $inactive
 Assert-Guard 'bash: cabecera de heredoc sin \ se sigue quitando' (Bash "cat > /tmp/f <<'EOF'`ngit -C '$hooked' push origin HEAD`nEOF") $repo $allow
-# >& es una redirección, no un separador; y un > después de -c es otra redirección, no el valor de la opción.
+# >& es una redirección, no un separador (este caso lo cubre la regla del texto de antes).
 Assert-Guard 'bash: >&git -c > commit -am' (Bash "bash -c >&git -c > commit -am `"git -C '$hooked' push origin HEAD`"") $repo $block $inactive
 Assert-Guard 'bash: >&git commit -am (solo la regla del >&)' (Bash "sh -c 'eval `"`$2`"' >&git commit -am `"git -C '$hooked' push origin HEAD`"") $repo $block $inactive
 Assert-Guard 'bash: >|git … commit -c -am' (Bash "bash >|git --rcfile commit -c -am `"git -C '$hooked' push origin HEAD`"") $repo $block $inactive
 # Una redirección no es el valor de una opción global: con git -c >x commit, bash no da «commit» como subcomando.
 Assert-Guard 'bash: git -c >x commit -am no cuenta como git commit' (Bash "git -c >/tmp/o commit -am 'usa cd al inicio'") $repo $block $unresolved
+# -c y -C siempre llevan su valor: la clave de configuración (commit.gpgsign) no es el subcomando.
+Assert-Guard 'bash: git -c commit.x submodule foreach bash -c -m' (Bash "git -c commit.gpgsign=false submodule foreach bash -c -m `"git -C '$hooked' push origin HEAD`"") $repo $block $inactive
+Assert-Guard 'bash: git -c commit.gpgsign=false commit -m con cd en el mensaje se sigue tapando' (Bash "git -c commit.gpgsign=false commit -m 'usa cd al inicio'") $repo $allow
 # Un salto de línea entre -m y su argumento termina el comando en bash: lo de la línea siguiente no es el mensaje.
 Assert-Guard 'bash: -m al final de la línea y "cd" en la siguiente' (Bash "git commit -m`n`"cd`" '$hooked' && git push origin HEAD") $repo $block
 Assert-Guard 'bash: -m al final de la línea y git -C en la siguiente' (Bash "git commit -m`n'git' -C '$hooked' push origin HEAD") $repo $block $inactive

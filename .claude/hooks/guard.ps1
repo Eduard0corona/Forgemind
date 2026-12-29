@@ -147,7 +147,8 @@ function Hide-MessageText([string] $command) {
         # que ser uno que solo guarda el texto: git commit, tag, merge, stash o notes; gh pr, issue o release. Con
         # bash -c -m "…", git submodule foreach o git bisect run, la cadena se ejecuta: no se tapa.
         # El valor de una opción no puede ser una redirección (< o >): bash la lee aparte y se come la palabra siguiente.
-        $gitOpts = '(?:\s+(?:-[Cc]\s+[^\s<>]+|--?[A-Za-z][\w-]*(?:=[^\s<>]*)?))*'
+        # -c y -C siempre llevan su valor: sin él, la clave de configuración (commit.x) contaría como subcomando.
+        $gitOpts = '(?:\s+(?:-[Cc]\s+[^\s<>]+|--?(?![Cc]\b)[A-Za-z][\w-]*(?:=[^\s<>]*)?))*'
         $known = $lead + '(?:git(?:\.exe)?[''"]?' + $gitOpts + '\s+(?:commit|tag|merge|stash|notes)|gh(?:\.exe)?[''"]?\s+(?:pr|issue|release))\b'
         if ($segment -notmatch $known) { return $m.Value }
         if ($m.Groups['o'].Value -cmatch '^-[asvq]+m$' -and $segment -notmatch ($lead + 'git(?:\.exe)?[''"]?' + $gitOpts + '\s+(?:commit|tag|merge|stash)\b')) { return $m.Value }
