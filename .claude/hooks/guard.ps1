@@ -83,9 +83,19 @@ function Hide-MessageText([string] $command) {
         # En bash, $'…' admite \' adentro, y una comilla escapada (\' o \") es un carácter, no abre ni cierra una cadena:
         # con una antes del mensaje o en él tampoco se sabe qué cadenas se emparejan, así que no se tapa.
         if ($script:tool -ne 'PowerShell' -and $command.Substring(0, $m.Index + $m.Length) -match "\`$'|\\['`"]") { return $m.Value }
-        # Tampoco con un heredoc con la etiqueta sin comillas (su cuerpo sigue en el comando) ni con un comentario # antes
-        # del mensaje: una comilla ahí no abre ninguna cadena en bash.
-        if ($script:tool -ne 'PowerShell' -and $command.Substring(0, $m.Index) -match "<<-?[ \t]*[^'`"\s<]|(?:^|[\s;&|(])#") { return $m.Value }
+        # Tampoco con un comentario # antes del mensaje, ni con un heredoc cuyo cuerpo sigue en el comando: el de etiqueta
+        # sin comillas, o el de etiqueta entre comillas que Remove-HeredocBodies no quitó (su cierre sigue en el
+        # comando). Una comilla ahí no abre ninguna cadena en bash.
+        if ($script:tool -ne 'PowerShell') {
+            $before = $command.Substring(0, $m.Index)
+            if ($before -match '(?:^|[\s;&|(])#') { return $m.Value }
+            foreach ($h in [regex]::Matches($before, "(?<!<)<<-?[ \t]*(?<q>['`"]?)(?<t>[^'`"\s<>|;&()\\]+)\k<q>")) {
+                if (-not $h.Groups['q'].Value) { return $m.Value }
+                if ($command.Substring($h.Index) -match ('(?m)^\t*' + [regex]::Escape($h.Groups['t'].Value) + '[ \t]*$')) { return $m.Value }
+            }
+        }
+        # En PowerShell, lo mismo con un comentario (# o <# #>) o un here-string antes del mensaje.
+        if ($script:tool -eq 'PowerShell' -and $command.Substring(0, $m.Index) -match "(?:^|[\s;&|(])#|<#|@['`"][ \t]*\r?\n") { return $m.Value }
         # Entre comillas dobles, bash expande $(...) y el acento grave, y PowerShell expande $(...): eso se ejecuta y
         # se revisa. Solo se tapa el heredoc de cat con la etiqueta entre comillas, cuyo cuerpo es texto.
         $expands = if ($script:tool -eq 'PowerShell') { '\$\(' } else { '\$\(|`' }

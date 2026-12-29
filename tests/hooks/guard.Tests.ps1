@@ -228,6 +228,14 @@ Assert-Guard 'bash: mensaje sin comillas escapadas se sigue tapando' (Bash "git 
 Assert-Guard 'bash: heredoc sin comillas con apóstrofo antes de -m' (Bash "cat > /tmp/n.txt <<EOF`nit's`nEOF`ngit commit -m 'a; git tag -m ' ; git -C '$hooked' push origin HEAD ; echo 'z'") $repo $block $inactive
 Assert-Guard 'bash: comentario con apóstrofo antes de -m' (Bash "git status # it's`ngit commit -m 'a; git tag -m ' ; git -C '$hooked' push origin HEAD ; echo 'z'") $repo $block $inactive
 Assert-Guard 'bash: heredoc con la etiqueta entre comillas antes de -m se sigue tapando' (Bash "cat > /tmp/n.txt <<'EOF'`nit's`nEOF`ngit commit -m 'usa cd al inicio'") $repo $allow
+# Un heredoc con la etiqueta entre comillas cuyo cuerpo sigue en el comando (otro consumidor que cat > archivo) también.
+Assert-Guard 'bash: heredoc entre comillas leído por una tubería antes de -m' (Bash "cat <<'EOF' | wc -l`nit's`nEOF`ngit commit -m 'a; git tag -m ' ; git -C '$hooked' push origin HEAD ; echo 'z'") $repo $block $inactive
+Assert-Guard 'bash: heredoc entre comillas de grep antes de -m' (Bash "grep -c x <<'A'`nit's`nA`ngit commit -m 'a; git tag -m ' ; git -C '$hooked' push origin HEAD ; echo 'z'") $repo $block $inactive
+# En PowerShell, una comilla en un comentario (# o <# #>) o en un here-string antes del mensaje tampoco abre una cadena.
+Assert-Guard 'PowerShell: comentario # con apóstrofo antes de -m' (PowerShell "git status # it's`ngit commit -m 'a; git tag -m ' ; git -C '$hooked' push origin HEAD ; echo 'z'") $repo $block $inactive
+Assert-Guard 'PowerShell: comentario de bloque con apóstrofo antes de -m' (PowerShell "<# it's #>`ngit commit -m 'a; git tag -m ' ; git -C '$hooked' push origin HEAD ; echo 'z'") $repo $block $inactive
+Assert-Guard 'PowerShell: here-string con apóstrofo antes de -m' (PowerShell "`$x = @`"`nit's`n`"@`ngit commit -m 'a; git tag -m ' ; git -C '$hooked' push origin HEAD ; echo 'z'") $repo $block $inactive
+Assert-Guard 'PowerShell: mensaje con cd sin comentario ni here-string antes se sigue tapando' (PowerShell "git status; git commit -m 'usa cd al inicio'") $repo $allow
 # El here-string de PowerShell y el heredoc de git commit -F - no se tapan: un cd mencionado ahí bloquea
 # (falso positivo conocido, documentado en CLAUDE.md), y ningún comando escondido detrás de su cierre pasa.
 Assert-Guard 'PowerShell: here-string literal en -m con cd' (PowerShell "git commit -m @'`nfix(guarda): RH ve un cd en el brazo de un case`n'@") $repo $block $unresolved
