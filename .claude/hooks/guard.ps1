@@ -125,7 +125,9 @@ function Hide-MessageText([string] $command) {
         # git o gh tienen que ser el comando del segmento: al inicio, después de asignaciones de variables, de una
         # palabra reservada o de un prefijo que lanza el comando siguiente (then, else, sudo, time, $x = …), y con su
         # ruta si la llevan. A=git bash -c -am "…" o sudo bash -c -m "…" no son mensajes de git.
-        $lead = '(?i)^\s*(?:\w+=\S*\s+|\$\w+\s*=\s*|(?:then|do|else|if|while|until|elif|time|command|builtin|sudo|exec|nohup)\s+|[!{&]\s*)*(?:[\w./\\:~-]*[/\\])?'
+        # $x = … es una asignación solo en PowerShell: en bash, $x sería el comando.
+        $assign = if ($script:tool -eq 'PowerShell') { '\$\w+\s*=\s*|' } else { '' }
+        $lead = '(?i)^\s*(?:\w+=\S*\s+|' + $assign + '(?:then|do|else|if|while|until|elif|time|command|builtin|sudo|exec|nohup)\s+|[!{&]\s*)*(?:[\w./\\:~-]*[/\\])?'
         # El segmento se mide sin las cadenas entre comillas de antes: un ( o un ; dentro de un mensaje anterior
         # (--title "fix(x): …", -m "a; b") no corta el comando.
         # Una ruta entre comillas que termina en git o gh ("C:\Program Files\Git\cmd\git.exe") se lee como git; las
