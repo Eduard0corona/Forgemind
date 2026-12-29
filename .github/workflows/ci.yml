@@ -98,6 +98,9 @@ jobs:
       # PLAN-003, F2: las skills /plan y /tasking existen y cada plan de docs/plans/ traza todos los criterios de su spec a tareas con issue.
       - run: pwsh -NoProfile -NonInteractive -File tests/plans/plans.Tests.ps1
         shell: pwsh
+      # PLAN-003 §6, cambios 2 a 4: configuración de la revisión por proyecto y veredicto del check claude-review.
+      - run: pwsh -NoProfile -NonInteractive -File tests/review/review.Tests.ps1
+        shell: pwsh
 
   hooks:
     strategy:
