@@ -197,10 +197,52 @@ function Get-RepoRoot([string] $dir) {
     return $dir
 }
 
+# Estado del marcador: 'fabrica' con "proyectoFabrica": true, 'externo' sin marcador o con false, e 'indeterminado'
+# si está vacío, no es JSON o proyectoFabrica no es booleano.
+function Get-MarkerState([string] $marker) {
+    if (-not (Test-Path -LiteralPath $marker -PathType Leaf)) { return 'externo' }
+    try { $value = (Get-Content -LiteralPath $marker -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop).proyectoFabrica }
+    catch { return 'indeterminado' }
+    if ($value -is [bool]) { if ($value) { return 'fabrica' } else { return 'externo' } }
+    return 'indeterminado'
+}
+# Estado del proyecto de una carpeta. En un repositorio, el marcador de su raíz. Fuera de uno (git dice «not a git
+# repository»), el primer marcador de las carpetas padre. Cualquier otro error de git (dubious ownership, permisos)
+# deja el destino indeterminado. No se cambia la configuración de git para leerlo.
+function Get-ProjectState([string] $dir) {
+    $savedLang = $env:LC_ALL
+    $env:LC_ALL = 'C'
+    try {
+        $errors = [System.Collections.Generic.List[string]]::new()
+        $root = & git -C $dir rev-parse --show-toplevel 2>&1 | ForEach-Object {
+            if ($_ -is [System.Management.Automation.ErrorRecord]) { $errors.Add("$_") } else { "$_" }
+        }
+        $code = $LASTEXITCODE
+    }
+    finally { $env:LC_ALL = $savedLang }
+    if ($code -eq 0 -and $root) { return Get-MarkerState (Join-Path ([string]$root) '.claude/fabrica.json') }
+    # Dentro de la carpeta .git (la de --git-dir), el proyecto es el de la carpeta que la contiene.
+    if ((& git -C $dir rev-parse --is-inside-git-dir 2>$null) -eq 'true') {
+        $gitDir = & git -C $dir rev-parse --absolute-git-dir 2>$null
+        if ($LASTEXITCODE -eq 0 -and $gitDir -and (Split-Path -Leaf $gitDir) -eq '.git') {
+            return Get-MarkerState (Join-Path (Split-Path -Parent $gitDir) '.claude/fabrica.json')
+        }
+        return 'indeterminado'
+    }
+    if (-not (($errors -join "`n") -match 'not a git repository')) { return 'indeterminado' }
+    $d = $dir
+    while ($d) {
+        $marker = Join-Path $d '.claude/fabrica.json'
+        if (Test-Path -LiteralPath $marker) { return Get-MarkerState $marker }
+        $parent = [IO.Path]::GetDirectoryName($d)
+        if (-not $parent -or $parent -eq $d) { break }
+        $d = $parent
+    }
+    return 'externo'
+}
+# Falla cerrado: un destino indeterminado cuenta como de la fábrica.
 function Test-FactoryProject([string] $dir) {
-    $marker = Join-Path (Get-RepoRoot $dir) '.claude/fabrica.json'
-    if (-not (Test-Path $marker)) { return $false }
-    return [bool]((Get-Content $marker -Raw | ConvertFrom-Json).proyectoFabrica)
+    return (Get-ProjectState $dir) -ne 'externo'
 }
 
 function Resolve-TargetPath([string] $path, [string] $dir) {

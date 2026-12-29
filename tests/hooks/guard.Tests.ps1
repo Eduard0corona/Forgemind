@@ -324,6 +324,41 @@ Assert-Guard 'R4 otro clon: editar .claude/settings.json'     (Edit (Join-Path $
 Assert-Guard 'R4 otro clon: ruta relativa desde la sesión'    (WriteFile ([IO.Path]::GetRelativePath($forge, $wf))) $forge $block
 Assert-Guard 'R4 clon sin marcador: Write de un workflow con ruta absoluta' (WriteFile (Join-Path $otherPlain '.github/workflows/x.yml')) $forge $allow
 Assert-Guard 'R4 clon sin marcador: Write de un workflow con ruta relativa' (WriteFile ([IO.Path]::GetRelativePath($forge, (Join-Path $otherPlain '.github/workflows/x.yml')))) $forge $allow
+# Falla cerrado: el proyecto del destino es de la fábrica, externo o indeterminado. Sin .git, el marcador se busca en
+# las carpetas padre; un marcador vacío, inválido o sin proyectoFabrica booleano, o un error de git que no sea «no es un
+# repositorio», cuentan como indeterminados y bloquean.
+function New-Folder([string] $name) {
+    $d = Join-Path ([IO.Path]::GetTempPath()) ("guard-$name-" + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory (Join-Path $d '.github/workflows') -Force | Out-Null
+    return $d
+}
+$noGitFactory = New-Folder 'nogit'
+New-Item -ItemType Directory (Join-Path $noGitFactory '.claude') | Out-Null
+Set-Content (Join-Path $noGitFactory '.claude/fabrica.json') '{ "proyectoFabrica": true }'
+$noGitPlain = New-Folder 'nogitplain'
+Assert-Guard 'R4 fábrica sin .git: Write de un workflow con la carpeta existente' (WriteFile (Join-Path $noGitFactory '.github/workflows/x.yml')) $forge $block
+Assert-Guard 'R4 fábrica sin .git: redirección a un workflow' (Bash "echo x > '$(Join-Path $noGitFactory '.github/workflows/x.yml')'") $forge $block
+Assert-Guard 'R4 carpeta sin .git ni marcador: Write de un workflow' (WriteFile (Join-Path $noGitPlain '.github/workflows/x.yml')) $forge $allow
+Assert-Guard 'R4 carpeta sin .git ni marcador: redirección a un workflow' (Bash "echo x > '$(Join-Path $noGitPlain '.github/workflows/x.yml')'") $forge $allow
+foreach ($case in @(@('vacío', ''), @('JSON inválido', '{ proyectoFabrica'), @('sin proyectoFabrica', '{ }'), @('proyectoFabrica no booleano', '{ "proyectoFabrica": "sí" }'))) {
+    $r = New-Repo
+    New-Item -ItemType Directory (Join-Path $r '.claude') | Out-Null
+    Set-Content (Join-Path $r '.claude/fabrica.json') $case[1]
+    Assert-Guard "R4 marcador $($case[0]): Write de un workflow" (WriteFile (Join-Path $r '.github/workflows/x.yml')) $forge $block
+    Assert-Guard "R4 marcador $($case[0]): redirección a CLAUDE.md" (Bash "echo x > '$(Join-Path $r 'CLAUDE.md')'") $forge $block
+}
+$falseMarker = New-Repo
+New-Item -ItemType Directory (Join-Path $falseMarker '.claude') | Out-Null
+Set-Content (Join-Path $falseMarker '.claude/fabrica.json') '{ "proyectoFabrica": false }'
+Assert-Guard 'R4 marcador con proyectoFabrica false: Write de un workflow' (WriteFile (Join-Path $falseMarker '.github/workflows/x.yml')) $forge $allow
+# Un repositorio que git no puede leer (dubious ownership: otro dueño) es indeterminado. Solo se arma como root en Linux.
+if ($IsLinux -and (& id -u) -eq '0') {
+    $foreign = New-Repo
+    New-Item -ItemType Directory (Join-Path $foreign '.github/workflows') -Force | Out-Null
+    & chown nobody $foreign
+    Assert-Guard 'R4 repositorio de otro dueño: Write de un workflow' (WriteFile (Join-Path $foreign '.github/workflows/x.yml')) $forge $block
+    Assert-Guard 'R4 repositorio de otro dueño: redirección a un workflow' (Bash "echo x > '$(Join-Path $foreign '.github/workflows/x.yml')'") $forge $block
+}
 Assert-Guard 'R4 otro clon: cd y redirección a un workflow'   (Bash "cd `"$otherFactory`" && echo x > .github/workflows/x.yml") $forge $block
 Assert-Guard 'R4 otro clon: cd sin comillas y sed -i'         (Bash "cd $otherFactory && sed -i 's/a/b/' CLAUDE.md") $forge $block
 Assert-Guard 'R4 otro clon: git -C rm de un workflow'         (Bash "git -C `"$otherFactory`" rm .github/workflows/ci.yml") $forge $block
