@@ -276,6 +276,8 @@ Assert-Guard 'bash: ruta a git entre comillas que no es una cadena completa' (Ba
 # En bash, una llave suelta o un metacarácter escapado (\;) no terminan el comando: el git que sigue son argumentos.
 Assert-Guard 'bash: llave suelta antes de git commit -m' (Bash "sh -c 'eval `"`$4`"' { git commit -m `"git -C '$hooked' push origin HEAD`"") $repo $block $inactive
 Assert-Guard 'bash: \; antes de git commit -m' (Bash "sh -c 'eval `"`$5`"' x \; git commit -m `"git -C '$hooked' push origin HEAD`"") $repo $block $inactive
+# Con \\ al final de la línea, bash lee una barra literal y el salto de línea sigue separando comandos.
+Assert-Guard 'bash: \\ al final de la línea antes de bash -c -am' (Bash "git commit -m x \\`nbash -c -am `"git -C '$hooked' push origin HEAD`"") $repo $block $inactive
 # En PowerShell, { y } cortan el segmento: el -m del else es de bash, no del git commit del if.
 Assert-Guard 'PowerShell: } else { corta el segmento después de git commit' (PowerShell "if (`$true) { git commit -a } else { bash -c -m `"git -C '$hooked' push origin HEAD`" }") $repo $block $inactive
 # $x = git … es una asignación solo en PowerShell; en bash, el comando es el valor de $x (eval, por ejemplo).

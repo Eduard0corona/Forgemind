@@ -97,8 +97,9 @@ function Hide-MessageText([string] $command) {
         if (($before -replace '\$\w+', '') -notmatch '^[\w\s.,:/=+@%;&|''"(){}<>\\-]*$') { return $m.Value }
         if ($script:tool -ne 'PowerShell') {
             # Una \ antes de una comilla, un salto de línea o un metacarácter (\; \& \| \( …) cambia cómo se leen las
-            # comillas o los separadores; y una llave puede ser una palabra literal, no un bloque. No se tapa.
-            if ($before -match '\\[''"\r\n;&|(){}<>]|<<-?[ \t]*\\|[{}]') { return $m.Value }
+            # comillas o los separadores; una \ seguida de espacio puede venir de unir \\ con el salto de línea, que en bash
+            # sigue separando comandos; y una llave puede ser una palabra literal, no un bloque. No se tapa.
+            if ($before -match '\\[''"\r\n;&|(){}<>]|\\(?:\s|$)|<<-?[ \t]*\\|[{}]') { return $m.Value }
             # Con un \r en el comando (CRLF), bash lo toma como parte de la etiqueta y del cierre de un heredoc, y la
             # guarda no sabe qué cuerpo quitó: no se tapa.
             if ($command.Contains("`r")) { return $m.Value }
