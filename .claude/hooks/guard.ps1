@@ -284,10 +284,11 @@ function Remove-HeredocBodies([string] $command) {
         # Tampoco si la línea anterior termina en \ (el lookbehind del patrón): cat sería argumento de otro comando.
         # Tampoco con otro << en la cabecera (bash lee antes el cuerpo del primero), ni si antes de la cabecera queda
         # algo que la meta en una cadena o en otro cuerpo: comilla doble, acento grave, $(, un << anterior o una comilla
-        # simple sin cerrar (con \' o $' antes no se sabe cuáles cierran: tampoco).
+        # simple sin cerrar (con \' o $' antes no se sabe cuáles cierran: tampoco). Lo de antes tiene que pasar la
+        # misma lista blanca que el texto antes de un mensaje: un #, un acento grave, un $( o una comilla doble no.
         $prefix = $command.Substring(0, $m.Index)
         $oneHeredoc = [regex]::Matches($head, '(?<!<)<<(?!<)').Count -eq 1
-        if ($plainWrite -and $oneHeredoc -and $head -notmatch '\\\s*$' -and $prefix -notmatch '["`]|\$\(|\$''|\\''|(?<!<)<<(?!<)' -and ($prefix -replace "'[^']*'", '') -notmatch "'") { return $head }
+        if ($plainWrite -and $oneHeredoc -and $head -notmatch '\\\s*$' -and ($prefix -replace '\$\w+', '') -match '^[\w\s.,:/=+@%;&|''(){}<>\\-]*$' -and $prefix -notmatch '\$''|\\''|(?<!<)<<(?!<)' -and ($prefix -replace "'[^']*'", '') -notmatch "'") { return $head }
         return $m.Value
     })
 }
