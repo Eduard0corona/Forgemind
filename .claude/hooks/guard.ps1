@@ -68,7 +68,7 @@ function Hide-MessageText([string] $command) {
     # Las opciones cortas combinadas con m (-am, -sam, -vm, -qm) se tapan solo como mensaje de git commit, tag, merge
     # o stash, en el mismo comando. En otro contexto (bash -cm, bash -vm, foo -am "$(…)") la cadena puede ejecutarse
     # y se revisa.
-    $opt = '(?:^|(?<=\s))(?<o>-[asvq]*m|--message|--body|--title|-b|-t|--notes)(?:\s+|=)?'
+    $opt = '(?:^|(?<=\s))(?<o>-[asvq]*m|--message|--body|--title|-b|-t|--notes)(?:[ \t]+|=)?'
     $heredoc = "`"\`$\(cat\s*<<-?\s*(?<q>['`"])(?<t>[^'`"\s]+)\k<q>[ \t]*(?:\n(?!\t*\k<t>[ \t]*\n)[^\n]*)+\n\t*\k<t>[ \t]*\n\s*\)`""
     # En PowerShell, \ no escapa: el escape es el acento grave y una comilla se duplica ("" o '').
     # Con el escape de bash, "C:\repo\" seguiría hasta la siguiente comilla y taparía el comando que sigue.

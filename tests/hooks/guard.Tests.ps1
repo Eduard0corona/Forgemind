@@ -291,6 +291,11 @@ Assert-Guard 'bash: cabecera de heredoc sin \ se sigue quitando' (Bash "cat > /t
 Assert-Guard 'bash: >&git -c > commit -am' (Bash "bash -c >&git -c > commit -am `"git -C '$hooked' push origin HEAD`"") $repo $block $inactive
 Assert-Guard 'bash: >&git commit -am (solo la regla del >&)' (Bash "sh -c 'eval `"`$2`"' >&git commit -am `"git -C '$hooked' push origin HEAD`"") $repo $block $inactive
 Assert-Guard 'bash: >|git … commit -c -am' (Bash "bash >|git --rcfile commit -c -am `"git -C '$hooked' push origin HEAD`"") $repo $block $inactive
+# Una redirección no es el valor de una opción global: con git -c >x commit, bash no da «commit» como subcomando.
+Assert-Guard 'bash: git -c >x commit -am no cuenta como git commit' (Bash "git -c >/tmp/o commit -am 'usa cd al inicio'") $repo $block $unresolved
+# Un salto de línea entre -m y su argumento termina el comando en bash: lo de la línea siguiente no es el mensaje.
+Assert-Guard 'bash: -m al final de la línea y "cd" en la siguiente' (Bash "git commit -m`n`"cd`" '$hooked' && git push origin HEAD") $repo $block
+Assert-Guard 'bash: -m al final de la línea y git -C en la siguiente' (Bash "git commit -m`n'git' -C '$hooked' push origin HEAD") $repo $block $inactive
 Assert-Guard 'bash: git commit con cd en el mensaje y >| después se sigue tapando' (Bash "git commit -m 'usa cd al inicio' >|/tmp/salida") $repo $allow
 Assert-Guard 'bash: redirección 2>&1 después del commit con cd en el mensaje se sigue tapando' (Bash "git commit -m 'usa cd al inicio' 2>&1") $repo $allow
 # Lado que permite de la gramática positiva: cada subcomando y forma combinada, con cd en el mensaje.
