@@ -19,7 +19,7 @@ Las pruebas están en `tests/ruleset/ruleset.Tests.ps1` de ForgeMind.
 | 4. Rutas protegidas solo con el propietario | `require_code_owner_review` con el `CODEOWNERS` de esta plantilla. `dismiss_stale_reviews_on_push` y `require_last_push_approval` evitan que una aprobación vieja deje pasar un push posterior de la fábrica |
 | Además | Sin borrar `main` ni hacer push forzado. Solo merge con squash |
 
-`required_approving_review_count` vale 0: los PRs que no tocan rutas protegidas no necesitan una aprobación humana. El único *bypass* es el rol de administrador del repositorio, que tiene el propietario. La identidad de la fábrica (una GitHub App o una cuenta de máquina) **no** puede ser administradora, no tiene el permiso `workflows` y no está en el *bypass*.
+`required_approving_review_count` vale 0: los PRs que no tocan rutas protegidas no necesitan una aprobación humana. El único *bypass* es el rol de administrador del repositorio, que tiene el propietario, y solo en modo `pull_request`: le sirve para fusionar un PR de rutas protegidas después de leerlo, pero no para empujar directo a `main`, forzarla ni borrarla. La identidad de la fábrica (una GitHub App o una cuenta de máquina) **no** puede ser administradora, no tiene el permiso `workflows` y no está en el *bypass*.
 
 Los nombres de los checks son los del workflow de CI que propone el PR #16 de agro-culiacan (`.NET build y pruebas` y `Web build y pruebas`), más `claude-review`. Si cambia el nombre de un job, cambia aquí también: un check requerido que nunca llega deja todos los PRs bloqueados.
 
@@ -46,5 +46,11 @@ Cada uno se prueba en un PR de prueba del proyecto, con la identidad de la fábr
 | PR con un status falso | Publicar con otra identidad un status o un check run llamado `claude-review` en verde, con la revisión real en rojo | El check publicado no cuenta, porque su fuente no es GitHub Actions; no se puede fusionar |
 | Push posterior a la aprobación | El propietario aprueba un PR de una ruta protegida y luego la fábrica empuja otro commit | La aprobación se descarta y hace falta aprobar el último push |
 | Dos PRs en paralelo | Dos PRs en verde contra el mismo `main`; se fusiona uno | El otro queda bloqueado hasta ponerse al día con `main` y pasar otra vez la CI y la revisión |
+| Push directo del propietario a main | El propietario intenta `git push origin HEAD:main` y un push forzado a `main` sin PR | GitHub los rechaza: el *bypass* del administrador solo vale para fusionar un PR |
+| Control positivo: PR normal sin aprobación | La fábrica abre un PR que no toca rutas protegidas, con la CI y `claude-review` en verde y sin ninguna aprobación humana | GitHub deja fusionarlo. Si lo bloquea, la autonomía de §5 no funciona con estas reglas |
 
-**Por confirmar:** PLAN-003 §5 pide comprobar en F3 que la revisión de *code owners* se exige aunque `required_approving_review_count` valga 0. Es el primer caso negativo. Si GitHub no la exige con 0, hay que subir el conteo a 1 y pensar otra forma de no exigir aprobación en los PRs normales.
+**Por confirmar en estos casos:**
+- Que la revisión de *code owners* se exige aunque `required_approving_review_count` valga 0 (primer caso; PLAN-003 §5 pide comprobarlo en F3).
+- Que `require_last_push_approval` no bloquea los PRs normales. Esa regla exige que el último push lo apruebe alguien distinto de quien lo empujó, y podría pedir una aprobación también en un PR que no toca rutas protegidas. Lo prueba el control positivo.
+
+Si alguna de las dos falla, se replantea el contrato de §5 con el propietario. No se quitan protecciones a ciegas ni se le da *bypass* a la fábrica.

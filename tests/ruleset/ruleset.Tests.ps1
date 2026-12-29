@@ -56,7 +56,7 @@ function Get-OwnersOf($rules, [string] $path) {
 # Rutas de ejemplo que tienen que quedar a nombre del propietario. Claude Code carga CLAUDE.md y .claude/ también de
 # subcarpetas, como la guarda R4, así que se protegen en cualquier nivel.
 $protectedPaths = '.github/workflows/ci.yml', '.claude/settings.json', '.claude/skills/x/SKILL.md',
-    'src/app/.claude/skills/x/SKILL.md', 'CLAUDE.md', 'src/app/CLAUDE.md', '.githooks/pre-push', '.mcp.json',
+    'src/app/.claude/skills/x/SKILL.md', 'CLAUDE.md', 'src/app/CLAUDE.md', 'CLAUDE.local.md', 'src/app/CLAUDE.local.md', '.githooks/pre-push', '.mcp.json',
     'src/app/.mcp.json', '.github/claude-review.json', '.github/scripts/claude-review-summary.sh',
     '.github/pull_request_template.md', '.github/CODEOWNERS'
 # Y rutas que no son protegidas: el resto del código no necesita al propietario.
@@ -106,13 +106,14 @@ if ($rs) {
     Assert-True 'Cada check fija su fuente en GitHub Actions (integration_id 15368)' ($checks.Count -gt 1 -and $noSource.Count -eq 0) ($noSource -join ', ')
     $bypass = @($rs.bypass_actors)
     Assert-True 'El único bypass es el rol de administrador (el propietario), nunca una app' ($bypass.Count -eq 1 -and $bypass[0].actor_type -eq 'RepositoryRole' -and $bypass[0].actor_id -eq 5)
+    Assert-True 'El bypass solo sirve para fusionar un PR, no para empujar, forzar ni borrar main' ($bypass.Count -eq 1 -and $bypass[0].bypass_mode -ceq 'pull_request')
 }
 
 # El README dice cómo aplicarlo y cuáles son los casos negativos (PLAN-003 §5).
 $readme = if (Test-Path (Join-Path $root 'fabrica/proyecto/README.md')) { Get-Content -Raw -Encoding utf8 (Join-Path $root 'fabrica/proyecto/README.md') } else { '' }
 # Cada caso es una fila de la tabla «Casos negativos», con el caso en la primera celda, cómo se prueba y su resultado.
 $table = [regex]::Match($readme, '(?ms)^## Casos negativos\s*$(.*?)(?=^## |\z)').Groups[1].Value
-foreach ($case in 'PR que toca una ruta protegida', 'PR con un hallazgo MAJOR', 'PR con un status falso', 'Push posterior a la aprobación', 'Dos PRs en paralelo') {
+foreach ($case in 'PR que toca una ruta protegida', 'PR con un hallazgo MAJOR', 'PR con un status falso', 'Push posterior a la aprobación', 'Dos PRs en paralelo', 'Push directo del propietario a main', 'Control positivo: PR normal sin aprobación') {
     Assert-True "El README tiene la fila del caso negativo «$case»" ($table -cmatch ('(?m)^\| ' + [regex]::Escape($case) + ' \| [^|]*\S[^|]* \| [^|]*\S[^|]* \|\s*$'))
 }
 
