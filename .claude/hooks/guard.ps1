@@ -96,7 +96,9 @@ function Hide-MessageText([string] $command) {
         # grave, $ ni \) se vacían antes: un # o un carácter no ASCII dentro de un mensaje anterior ((#25) en un título)
         # no cambia cómo se emparejan las comillas. Las demás reglas (\', heredoc, CRLF, --%, here-string) miran el
         # texto original.
-        $inert = [regex]::Replace($before, "'[^']*'|`"[^`"``$\\]*`"", "''")
+        # Un solo recorrido con $quoted, de izquierda a derecha: las cadenas no inertes se consumen enteras y quedan
+        # como están, así que un apóstrofo dentro de ellas no abre otra cadena.
+        $inert = [regex]::Replace($before, $quoted, { param($q) if ($q.Value[0] -eq [char]39 -or $q.Value -notmatch '[`$\\]') { "''" } else { $q.Value } })
         if (($inert -replace '\$\w+', '') -notmatch '^[\w\s.,:/=+@%;&|''"(){}<>\\-]*$') { return $m.Value }
         if ($script:tool -ne 'PowerShell') {
             if ($before -match '\\[''"\r\n]|<<-?[ \t]*\\') { return $m.Value }

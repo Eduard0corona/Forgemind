@@ -270,6 +270,9 @@ Assert-Guard 'bash: segundo -m después de un título con (#25)' (Bash 'git comm
 Assert-Guard 'PowerShell: segundo -m después de un título con (#25)' (PowerShell 'git commit -m "fix(guarda): x (#25)" -m "RH ve un cd en if"') $repo $allow
 Assert-Guard 'bash: segundo -m después de un título con #, ¿ y «»' (Bash "git commit -m 'fix: x (#25) ¿y «esto»?' -m 'usa cd al inicio'") $repo $allow
 Assert-Guard 'bash: # fuera de comillas antes del mensaje sigue sin taparse' (Bash "git status # it's`ngit commit -m 'a; git tag -m ' ; git -C '$hooked' push origin HEAD ; echo 'z'") $repo $block $inactive
+# Una cadena doble no inerte (con $) se consume entera: su apóstrofo no abre otra cadena que vacíe un # de afuera.
+Assert-Guard 'bash: apóstrofo dentro de una cadena doble con $ y # después' (Bash "echo `"it's `$x`" # it's`necho '; git commit x -m ' ; git -C '$hooked' push origin HEAD ; echo 'y'") $repo $block $inactive
+Assert-Guard 'PowerShell: apóstrofo dentro de una cadena doble con $ y # después' (PowerShell "echo `"it's `$x`" # it's`necho '; git commit x -m ' ; git -C '$hooked' push origin HEAD ; echo 'y'") $repo $block $inactive
 Assert-Guard 'bash: acento grave con comillas anidadas antes de -m' (Bash "v=`"``echo `"it's`"```"; echo '; git commit -m ' && git -C '$hooked' push origin HEAD && echo 'z'") $repo $block $inactive
 Assert-Guard 'PowerShell: comilla escapada con acento grave antes de -m' (PowerShell "git commit ``' '; git commit -m ' ; git -C '$hooked' push origin HEAD ; echo ' '") $repo $block $inactive
 Assert-Guard 'PowerShell: variable con llaves y apóstrofo antes de -m' (PowerShell "`${a'} = 1; echo '; git commit -m '; git -C '$hooked' push origin HEAD; echo 'z'") $repo $block $inactive
