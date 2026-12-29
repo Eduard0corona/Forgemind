@@ -265,6 +265,9 @@ Assert-Guard 'bash: heredoc de cat a archivo con CRLF antes de -m' (Bash "cat > 
 # En PowerShell, un \r suelto también termina la sentencia: corta el segmento.
 Assert-Guard 'PowerShell: \r suelto antes de bash -c -m' (PowerShell "git commit -a`rbash -c -m `"git -C '$hooked' push origin HEAD`"") $repo $block $inactive
 Assert-Guard 'PowerShell: CRLF y mensaje con cd se sigue tapando' (PowerShell "git status`r`ngit commit -m 'usa cd al inicio'") $repo $allow
+Assert-Guard 'PowerShell: here-string con \r suelto antes de -m' (PowerShell "`$x = @'`rit's`r'@`recho '; git commit -m '; git -C '$hooked' push origin HEAD; 'Q'") $repo $block $inactive
+# El ) corta el segmento: en if (git commit --dry-run) then bash -c -m "…", el comando del -m es bash, no git.
+Assert-Guard 'bash: ) corta el segmento después de git commit' (Bash "if (git commit --dry-run) then bash -c -m `"git -C '$hooked' push origin HEAD`"; fi") $repo $block $inactive
 # Falso positivo conocido y a propósito: un # u otro carácter fuera de la lista en un mensaje anterior deja sin tapar
 # los siguientes (vaciar las cadenas anteriores exigiría un análisis léxico por shell). Falla cerrado.
 Assert-Guard 'bash: segundo -m después de un título con (#25) bloquea (falso positivo conocido)' (Bash 'git commit -m "fix(guarda): x (#25)" -m "RH ve un cd en if"') $repo $block $unresolved

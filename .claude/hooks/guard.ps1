@@ -116,7 +116,7 @@ function Hide-MessageText([string] $command) {
                 if ($command.Substring($h.Index) -match ('(?m)^[ \t]*' + [regex]::Escape($h.Groups['t'].Value) + '[ \t]*$')) { return $m.Value }
             }
         }
-        elseif ($before -match '--%|@[''"][ \t]*\r?\n') { return $m.Value }
+        elseif ($before -match '--%|@[''"]\s*[\r\n]') { return $m.Value }
         # Entre comillas dobles, bash expande $(...) y el acento grave, y PowerShell expande $(...): eso se ejecuta y
         # se revisa. Solo se tapa el heredoc de cat con la etiqueta entre comillas, cuyo cuerpo es texto.
         $expands = if ($script:tool -eq 'PowerShell') { '\$\(' } else { '\$\(|`' }
