@@ -270,6 +270,9 @@ Assert-Guard 'PowerShell: here-string con \r suelto antes de -m' (PowerShell "`$
 Assert-Guard 'bash: ) corta el segmento después de git commit' (Bash "if (git commit --dry-run) then bash -c -m `"git -C '$hooked' push origin HEAD`"; fi") $repo $block $inactive
 Assert-Guard 'bash: | corta el segmento después de git commit' (Bash "git commit --dry-run | bash -c -m `"git -C '$hooked' push origin HEAD`"") $repo $block $inactive
 Assert-Guard 'bash: salto de línea corta el segmento después de git commit' (Bash "git commit -a`nbash -c -m `"git -C '$hooked' push origin HEAD`"") $repo $block $inactive
+# Una ruta a git entre comillas solo se lee como git si es una cadena completa: el reemplazo no puede empezar en una
+# comilla de cierre y comerse un ; de afuera.
+Assert-Guard 'bash: ruta a git entre comillas que no es una cadena completa' (Bash "git commit -m `"A`"; bash --rcfile /usr/bin/git`"`" -c -m `"git -C '$hooked' push origin HEAD`"") $repo $block $inactive
 # $x = git … es una asignación solo en PowerShell; en bash, el comando es el valor de $x (eval, por ejemplo).
 Assert-Guard 'bash: $x = git commit -m no es git' (Bash "x=eval; `$x = git commit -m `"x || git -C '$hooked' push origin HEAD`"") $repo $block $inactive
 # Falso positivo conocido y a propósito: un # u otro carácter fuera de la lista en un mensaje anterior deja sin tapar

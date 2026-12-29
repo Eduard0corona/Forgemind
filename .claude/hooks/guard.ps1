@@ -132,11 +132,13 @@ function Hide-MessageText([string] $command) {
         # (--title "fix(x): …", -m "a; b") no corta el comando.
         # Una ruta entre comillas que termina en git o gh ("C:\Program Files\Git\cmd\git.exe") se lee como git; las
         # demás cadenas se vacían.
-        $prefix = [regex]::Replace($command.Substring(0, $m.Index), '"[^"\n]*[/\\](?i:git|gh)(?:\.exe)?"|''[^''\n]*[/\\](?i:git|gh)(?:\.exe)?''', 'git')
+        # Un solo recorrido con $quoted: solo una cadena completa que termina en git o gh se lee como git, y las demás se
+        # vacían. Así el reemplazo no puede empezar en una comilla de cierre y comerse un separador de afuera.
+        $prefix = [regex]::Replace($command.Substring(0, $m.Index), $quoted, { param($q) if ($q.Value -match '^["''][^\n]*[/\\](?i:git|gh)(?:\.exe)?["'']$') { 'git' } else { '""' } })
         # Se corta al abrir y al cerrar una sustitución, una condición o un bloque: ( ) { }, y en \r (PowerShell lo toma
         # como fin de sentencia). Si el comando de la
         # opción no es inequívocamente git o gh, el texto no se tapa y se revisa.
-        $segment = (([regex]::Replace($prefix, $quoted, '""')) -split '[;&|\r\n`(){}]')[-1]
+        $segment = ($prefix -split '[;&|\r\n`(){}]')[-1]
         # Gramática positiva del comando: el subcomando (la primera palabra que no es opción después de git o gh) tiene
         # que ser uno que solo guarda el texto: git commit, tag, merge, stash o notes; gh pr, issue o release. Con
         # bash -c -m "…", git submodule foreach o git bisect run, la cadena se ejecuta: no se tapa.
