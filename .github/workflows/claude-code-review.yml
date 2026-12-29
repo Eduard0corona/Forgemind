@@ -9,8 +9,9 @@ name: Claude Code Review
 # Dependabot y los forks no reciben secretos: su check termina en ROJO («sin revisión posible»), no omitido, para
 # que no cuenten como revisados (PLAN-003 §6, cambio 4). Las áreas, la lista de documentos de reglas y la escala del
 # proyecto salen de .github/claude-review.json, leído desde el SHA de la base del evento (§6, cambio 2). El contenido
-# de esos documentos, en cambio, Claude lo lee del checkout del PR: que un PR no los cambie a su favor lo cuidan
-# CODEOWNERS y el ruleset (§5, condición 4).
+# de esos documentos, en cambio, Claude lo lee del checkout del PR. Que un PR no los cambie a su favor lo cuidarán
+# CODEOWNERS y el ruleset (§5, condición 4), que todavía no están configurados: hasta entonces, el propietario revisa
+# esos cambios antes de fusionar.
 on:
   pull_request:
     types: [opened, synchronize, ready_for_review, reopened]
@@ -111,8 +112,10 @@ jobs:
           mkdir -p .claude-review
           base=$(git merge-base "$BASE_SHA" HEAD)
           read -ra paths <<<"$AREA_PATHS"
-          git diff --find-renames "$base" HEAD -- "${paths[@]}" > .claude-review/diff.patch
-          git diff --find-renames --numstat "$base" HEAD -- "${paths[@]}" > .claude-review/files.txt
+          # .gitmodules y .gitattributes vienen de la cabeza del PR: sin estas opciones, un submódulo con ignore = all
+          # desaparecería del diff y un `* -diff` dejaría solo «Binary files differ».
+          git diff --find-renames --ignore-submodules=none -a --no-textconv --no-ext-diff "$base" HEAD -- "${paths[@]}" > .claude-review/diff.patch
+          git diff --find-renames --ignore-submodules=none --numstat "$base" HEAD -- "${paths[@]}" > .claude-review/files.txt
           if [ -s .claude-review/files.txt ]; then
             echo "empty=false" >> "$GITHUB_OUTPUT"
             echo "$(wc -l < .claude-review/files.txt) files, $(wc -l < .claude-review/diff.patch) lines of diff:"
@@ -293,8 +296,10 @@ jobs:
   # Corre también en los borradores del propio repositorio, para fallar de forma explícita (primer paso).
   claude-review:
     needs: [config, review]
-    # Corre siempre (salvo cancelado): en un borrador, un fork o un PR de Dependabot termina en rojo a propósito, y
-    # con la configuración inválida o un área sin resultado también; nunca queda omitido.
+    # Corre siempre que el run no se cancele: en un borrador, un fork o un PR de Dependabot termina en rojo a propósito,
+    # y con la configuración inválida o un área sin resultado también. Un run cancelado (por ejemplo, por concurrency
+    # al llegar un push nuevo) sí deja este check omitido hasta que termina el run siguiente; por eso el merge exige el
+    # check del último commit (PLAN-003 §5, condición 1) y en ForgeMind lo hace el propietario.
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -388,7 +393,7 @@ jobs:
           # check queda en rojo, en lugar de dejar a la vista el de un commit anterior.
           if ! git show "$BASE_SHA:.github/scripts/claude-review-summary.sh" > "$RUNNER_TEMP/claude-review-summary.sh"; then
             printf '%s\n%s\n\n%s\n' "$marker" \
-              "**Revisión no realizada**: la rama base no tiene \`.github/scripts/claude-review-summary.sh\`." \
+              "**Revisión no realizada**: la rama base no tiene el script del veredicto." \
               "Commit evaluado: \`$HEAD_SHA\`" > "$BODY_FILE"
             echo "::error::La rama base no tiene el script del veredicto: el PR no se revisó"
             status=1

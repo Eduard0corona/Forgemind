@@ -48,7 +48,7 @@ RESULT=$(jq '
   def valid: (.blocker | count) and (.major | count) and (.minor | count)
     and (.incomplete | type == "boolean") and (.skipped | type == "array") and (.summary | type == "string");
   map(if (.status == "reviewed" and (valid | not))
-         or ([.status] | inside(["reviewed", "empty", "not-run", "failed"]) | not)
+         or ((.status | IN("reviewed", "empty", "not-run", "failed")) | not)
       then {area, title: (.title // .area), status: "failed"} else . end)
   | map(if .status == "reviewed" then
         .incomplete = ((.skipped // [] | length) > 0 or .incomplete)
@@ -89,19 +89,19 @@ if [ "${#extra[@]}" -gt 0 ]; then
   echo "::error::Hay un resultado ajeno a la configuración de la revisión: ${extra[*]}"
   status=1
 fi
-if [ "$(jq '.blocker' <<<"$RESULT")" -gt 0 ]; then
+if jq -e '.blocker > 0' <<<"$RESULT" > /dev/null; then
   echo "::error::La revisión de Claude reportó hallazgos BLOCKER"
   status=1
 fi
-if [ "$(jq '.major' <<<"$RESULT")" -gt 0 ]; then
+if jq -e '.major > 0' <<<"$RESULT" > /dev/null; then
   echo "::error::La revisión de Claude reportó hallazgos MAJOR"
   status=1
 fi
-if [ "$(jq '.incomplete' <<<"$RESULT")" = true ]; then
+if jq -e '.incomplete' <<<"$RESULT" > /dev/null; then
   echo "::error::La revisión de Claude quedó incompleta: parte del diff no se revisó (ver el comentario de resumen)"
   status=1
 fi
-if [ "$(jq '.not_run' <<<"$RESULT")" = true ]; then
+if jq -e '.not_run' <<<"$RESULT" > /dev/null; then
   echo "::error::Claude no corrió en al menos un área: el PR necesita una revisión independiente"
   status=1
 fi

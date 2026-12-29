@@ -73,6 +73,10 @@ Invoke-Summary 'Rojo: resultado «reviewed» sin conteos' @(@{ area = 'a'; title
 Invoke-Summary 'Rojo: resultado con un conteo de texto' @(($clean.Clone()) | ForEach-Object { $_.blocker = '1'; $_ }) 'a' 1 'su revisión falló'
 Invoke-Summary 'Rojo: un resultado limpio de un área que no está en la configuración' @($clean, (($clean.Clone()) | ForEach-Object { $_.area = 'ajena'; $_.title = 'Ajena'; $_ })) 'a' 1 'resultado ajeno'
 Invoke-Summary 'Rojo: el área del resultado no coincide con su archivo' @((($clean.Clone()) | ForEach-Object { $_.area = 'otra'; $_.file = 'a'; $_ })) 'a' 1 'su revisión falló'
+Invoke-Summary 'Rojo: estado que es subcadena de uno válido («view»)' @(@{ area = 'a'; title = 'A'; status = 'view' }) 'a' 1 'su revisión falló'
+Invoke-Summary 'Rojo: estado vacío' @(@{ area = 'a'; title = 'A'; status = '' }) 'a' 1 'su revisión falló'
+Invoke-Summary 'Rojo: un BLOCKER con un conteo enorme' @(($clean.Clone()) | ForEach-Object { $_.blocker = [decimal]'9223372036854775808'; $_ }) 'a' 1 '**BLOCKER** 9223372036854775808'
+Invoke-Summary 'Rojo: un MAJOR con un conteo enorme' @(($clean.Clone()) | ForEach-Object { $_.major = [double]1e20; $_ }) 'a' 1
 Invoke-Summary 'Rojo: resultado con un estado desconocido' @(@{ area = 'a'; title = 'A'; status = 'raro' }) 'a' 1 'su revisión falló'
 
 # La configuración: validación y cobertura del diff, en un repositorio git temporal.
@@ -118,12 +122,39 @@ Invoke-Config 'Rojo: falta un campo' ('{"project": "P", "areas": [{"area": "a", 
 Invoke-Config 'Rojo: no es JSON' 'esto no es json' 1
 Remove-Item -Recurse -Force $repoDir
 
+$subDir = Join-Path ([IO.Path]::GetTempPath()) ('review-sub-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory (Join-Path $subDir 'src') -Force | Out-Null
+& $git -C $subDir init -q -b main
+Set-Content (Join-Path $subDir 'src/a.cs') 'x'
+& $git -C $subDir add -A
+& $git -C $subDir -c core.hooksPath=/dev/null -c user.name=t -c user.email=t@t commit -q -m base
+$subBase = (& $git -C $subDir rev-parse HEAD).Trim()
+Set-Content (Join-Path $subDir '.gitmodules') "[submodule `"sub`"]`n`tpath = sub`n`turl = https://example.invalid/sub.git`n`tignore = all"
+& $git -C $subDir add .gitmodules
+& $git -C $subDir update-index --add --cacheinfo "160000,$subBase,sub"
+& $git -C $subDir -c core.hooksPath=/dev/null -c user.name=t -c user.email=t@t commit -q -m head
+$repoDir = $subDir; $baseSha = $subBase
+Invoke-Config 'Rojo: un submódulo fuera de las áreas, aunque .gitmodules diga ignore = all' ('{' + $common + ', "areas": [{"area": "code", "title": "Código", "paths": "src .gitmodules", "focus": "f"}]}') 1 'sub'
+Remove-Item -Recurse -Force $subDir
+
 # El workflow
 $wf = Get-Content -Raw -Encoding utf8 (Join-Path $root '.github/workflows/claude-code-review.yml')
 Assert-True 'El workflow lee la configuración desde el SHA de la base' ($wf -match 'git show "\$BASE_SHA:\.github/claude-review\.json"')
 Assert-True 'El workflow lee el script de la configuración desde el SHA de la base' ($wf -match 'git show "\$BASE_SHA:\.github/scripts/claude-review-config\.sh"')
 Assert-True 'El workflow lee el script del veredicto desde el SHA de la base' ($wf -match 'git show "\$BASE_SHA:\.github/scripts/claude-review-summary\.sh"')
 Assert-True 'El diff de cada área parte del SHA de la base del evento' ($wf -match 'git merge-base "\$BASE_SHA" HEAD' -and $wf -notmatch 'origin/\$BASE_REF')
+$areaDiff = [regex]::Match($wf, '(?ms)^      - name: Build the area.s diff\r?\n(.*?)(?=^      - name: )').Groups[1].Value
+Assert-True 'El diff de cada área no oculta submódulos ni usa filtros de .gitattributes' ($areaDiff -match 'git diff --find-renames --ignore-submodules=none -a --no-textconv --no-ext-diff "\$base" HEAD' -and $areaDiff -match 'git diff --find-renames --ignore-submodules=none --numstat')
+Assert-True 'La cobertura no oculta submódulos' ((Get-Content -Raw $configScript) -match '(?s)--ignore-submodules=none --no-renames --name-only "\$base" HEAD \|.*--ignore-submodules=none --no-renames --name-only "\$base" HEAD --')
+# Fuera de comentarios y de las líneas `git show "$BASE_SHA:…" > "$RUNNER_TEMP/…"`, el workflow no puede nombrar la
+# configuración ni los scripts de la cabeza: lo que se ejecuta es la copia de la base en $RUNNER_TEMP.
+$code = ($wf -split "`n" | Where-Object { $_ -notmatch '^\s*#' }) -join "`n"
+$fetches = @([regex]::Matches($code, 'git show "\$BASE_SHA:\.github/(claude-review\.json|scripts/claude-review-(config|summary)\.sh)" > "\$RUNNER_TEMP/[\w.-]+"'))
+Assert-True 'La configuración y los dos scripts se copian de la base a $RUNNER_TEMP' ($fetches.Count -eq 3)
+$rest = $code
+foreach ($f in $fetches) { $rest = $rest.Replace($f.Value, '') }
+Assert-True 'El workflow no usa la configuración ni los scripts de la cabeza del PR' ($rest -notmatch '\.github/(claude-review\.json|scripts/)') (([regex]::Matches($rest, '.*\.github/(claude-review\.json|scripts/).*') | ForEach-Object { $_.Value.Trim() }) -join ' / ')
+Assert-True 'Se ejecutan las copias de la base' ($rest -match 'CONFIG_FILE="\$RUNNER_TEMP/claude-review\.json"[^\n]*bash "\$RUNNER_TEMP/claude-review-config\.sh"' -and $rest -match 'bash "\$RUNNER_TEMP/claude-review-summary\.sh"')
 # Pasos en rojo: cada uno con su condición y terminando en exit 1 (no solo su nombre).
 function Get-Step([string] $title) { [regex]::Match($wf, '(?ms)^      - name: ' + [regex]::Escape($title) + '\r?\n(.*?)(?=^      - name: |\z)').Groups[1].Value }
 $noReview = Get-Step 'Sin revisión posible'
