@@ -96,7 +96,9 @@ function Hide-MessageText([string] $command) {
         # (falso positivo conocido: un # en un mensaje anterior deja sin tapar los siguientes).
         if (($before -replace '\$\w+', '') -notmatch '^[\w\s.,:/=+@%;&|''"(){}<>\\-]*$') { return $m.Value }
         if ($script:tool -ne 'PowerShell') {
-            if ($before -match '\\[''"\r\n]|<<-?[ \t]*\\') { return $m.Value }
+            # Una \ antes de una comilla, un salto de línea o un metacarácter (\; \& \| \( …) cambia cómo se leen las
+            # comillas o los separadores; y una llave puede ser una palabra literal, no un bloque. No se tapa.
+            if ($before -match '\\[''"\r\n;&|(){}<>]|<<-?[ \t]*\\|[{}]') { return $m.Value }
             # Con un \r en el comando (CRLF), bash lo toma como parte de la etiqueta y del cierre de un heredoc, y la
             # guarda no sabe qué cuerpo quitó: no se tapa.
             if ($command.Contains("`r")) { return $m.Value }
