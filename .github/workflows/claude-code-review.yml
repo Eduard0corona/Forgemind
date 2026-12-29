@@ -297,9 +297,10 @@ jobs:
   claude-review:
     needs: [config, review]
     # Corre siempre que el run no se cancele: en un borrador, un fork o un PR de Dependabot termina en rojo a propósito,
-    # y con la configuración inválida o un área sin resultado también. Un run cancelado (por ejemplo, por concurrency
-    # al llegar un push nuevo) sí deja este check omitido hasta que termina el run siguiente; por eso el merge exige el
-    # check del último commit (PLAN-003 §5, condición 1) y en ForgeMind lo hace el propietario.
+    # y con la configuración inválida o un área sin resultado también. En un run cancelado (por ejemplo, por concurrency
+    # al llegar un push nuevo) este check termina «cancelled», no omitido: no satisface un check obligatorio, pero
+    # tampoco es el veredicto del commit nuevo. Por eso el merge exige el check del último commit (PLAN-003 §5,
+    # condición 1) y en ForgeMind lo hace el propietario.
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
