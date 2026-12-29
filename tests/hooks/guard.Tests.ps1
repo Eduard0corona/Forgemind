@@ -265,6 +265,11 @@ Assert-Guard 'bash: heredoc de cat a archivo con CRLF antes de -m' (Bash "cat > 
 # En PowerShell, un \r suelto también termina la sentencia: corta el segmento.
 Assert-Guard 'PowerShell: \r suelto antes de bash -c -m' (PowerShell "git commit -a`rbash -c -m `"git -C '$hooked' push origin HEAD`"") $repo $block $inactive
 Assert-Guard 'PowerShell: CRLF y mensaje con cd se sigue tapando' (PowerShell "git status`r`ngit commit -m 'usa cd al inicio'") $repo $allow
+# Un # u otro carácter inerte dentro de un mensaje anterior ya cerrado no impide tapar el siguiente: (#25) en el título.
+Assert-Guard 'bash: segundo -m después de un título con (#25)' (Bash 'git commit -m "fix(guarda): x (#25)" -m "RH ve un cd en if"') $repo $allow
+Assert-Guard 'PowerShell: segundo -m después de un título con (#25)' (PowerShell 'git commit -m "fix(guarda): x (#25)" -m "RH ve un cd en if"') $repo $allow
+Assert-Guard 'bash: segundo -m después de un título con #, ¿ y «»' (Bash "git commit -m 'fix: x (#25) ¿y «esto»?' -m 'usa cd al inicio'") $repo $allow
+Assert-Guard 'bash: # fuera de comillas antes del mensaje sigue sin taparse' (Bash "git status # it's`ngit commit -m 'a; git tag -m ' ; git -C '$hooked' push origin HEAD ; echo 'z'") $repo $block $inactive
 Assert-Guard 'bash: acento grave con comillas anidadas antes de -m' (Bash "v=`"``echo `"it's`"```"; echo '; git commit -m ' && git -C '$hooked' push origin HEAD && echo 'z'") $repo $block $inactive
 Assert-Guard 'PowerShell: comilla escapada con acento grave antes de -m' (PowerShell "git commit ``' '; git commit -m ' ; git -C '$hooked' push origin HEAD ; echo ' '") $repo $block $inactive
 Assert-Guard 'PowerShell: variable con llaves y apóstrofo antes de -m' (PowerShell "`${a'} = 1; echo '; git commit -m '; git -C '$hooked' push origin HEAD; echo 'z'") $repo $block $inactive

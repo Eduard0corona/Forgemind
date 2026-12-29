@@ -92,7 +92,12 @@ function Hide-MessageText([string] $command) {
         # comillas que Remove-HeredocBodies no quitó); en PowerShell, --% (las comillas son literales hasta el fin de
         # línea) o un here-string.
         $before = $command.Substring(0, $m.Index)
-        if (($before -replace '\$\w+', '') -notmatch '^[\w\s.,:/=+@%;&|''"(){}<>\\-]*$') { return $m.Value }
+        # Las cadenas ya cerradas cuyo contenido es inerte en los dos shells (entre comillas simples, o dobles sin acento
+        # grave, $ ni \) se vacían antes: un # o un carácter no ASCII dentro de un mensaje anterior ((#25) en un título)
+        # no cambia cómo se emparejan las comillas. Las demás reglas (\', heredoc, CRLF, --%, here-string) miran el
+        # texto original.
+        $inert = [regex]::Replace($before, "'[^']*'|`"[^`"``$\\]*`"", "''")
+        if (($inert -replace '\$\w+', '') -notmatch '^[\w\s.,:/=+@%;&|''"(){}<>\\-]*$') { return $m.Value }
         if ($script:tool -ne 'PowerShell') {
             if ($before -match '\\[''"\r\n]|<<-?[ \t]*\\') { return $m.Value }
             # Con un \r en el comando (CRLF), bash lo toma como parte de la etiqueta y del cierre de un heredoc, y la
