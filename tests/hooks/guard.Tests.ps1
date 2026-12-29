@@ -245,6 +245,12 @@ Assert-Guard 'bash: dos commits simples con cd en el mensaje se siguen tapando' 
 # Una barra invertida de una ruta de Windows antes del mensaje no cambia cómo se emparejan las comillas: se sigue tapando.
 Assert-Guard 'bash: ruta de Windows con \ antes del mensaje con cd se sigue tapando' (Bash "echo C:\Users\x\repo; git commit -m 'usa cd al inicio'") $repo $allow
 Assert-Guard 'bash: expansión ${} con comillas anidadas antes de -m' (Bash "v=`"`${v:-`"it's`"}`"; echo '; git commit -m ' && git -C '$hooked' push origin HEAD && echo 'z'") $repo $block $inactive
+# Heredoc antes del mensaje: solo cuenta como quitado el de etiqueta entre comillas que termina la palabra (la forma de
+# Remove-HeredocBodies). <<'EOF'X cierra en EOFX, <<'EO'F en EOF y <<'E F' no es esa forma: su cuerpo sigue.
+Assert-Guard 'bash: heredoc <<''EOF''X antes de -m' (Bash "cat <<'EOF'X | wc -l`nit's`nEOFX`ngit commit -m 'a; git tag -m ' ; git -C '$hooked' push origin HEAD ; echo 'z'") $repo $block $inactive
+Assert-Guard 'bash: heredoc <<''EO''F antes de -m' (Bash "cat <<'EO'F | wc -l`nit's`nEOF`ngit commit -m 'a; git tag -m ' ; git -C '$hooked' push origin HEAD ; echo 'z'") $repo $block $inactive
+Assert-Guard 'bash: heredoc <<''E F'' antes de -m' (Bash "cat <<'E F' | wc -l`nit's`nE F`ngit commit -m 'a; git tag -m ' ; git -C '$hooked' push origin HEAD ; echo 'z'") $repo $block $inactive
+Assert-Guard 'bash: heredoc de cat a archivo con el cierre con espacio final antes de -m' (Bash "cat > /tmp/n.txt <<'EOF'`nit's`nEOF `ngit commit -m 'a; git tag -m ' ; git -C '$hooked' push origin HEAD ; echo 'z'") $repo $block $inactive
 Assert-Guard 'bash: acento grave con comillas anidadas antes de -m' (Bash "v=`"``echo `"it's`"```"; echo '; git commit -m ' && git -C '$hooked' push origin HEAD && echo 'z'") $repo $block $inactive
 Assert-Guard 'PowerShell: comilla escapada con acento grave antes de -m' (PowerShell "git commit ``' '; git commit -m ' ; git -C '$hooked' push origin HEAD ; echo ' '") $repo $block $inactive
 Assert-Guard 'PowerShell: variable con llaves y apóstrofo antes de -m' (PowerShell "`${a'} = 1; echo '; git commit -m '; git -C '$hooked' push origin HEAD; echo 'z'") $repo $block $inactive

@@ -95,9 +95,20 @@ function Hide-MessageText([string] $command) {
         if (($before -replace '\$\w+', '') -notmatch '^[\w\s.,:/=+@%;&|''"(){}<>\\-]*$') { return $m.Value }
         if ($script:tool -ne 'PowerShell') {
             if ($before -match '\\[''"\r\n]|<<-?[ \t]*\\') { return $m.Value }
-            foreach ($h in [regex]::Matches($before, "(?<!<)<<-?[ \t]*(?<q>['`"]?)(?<t>[^'`"\s<>|;&()\\]+)\k<q>")) {
-                if (-not $h.Groups['q'].Value) { return $m.Value }
-                if ($command.Substring($h.Index) -match ('(?m)^\t*' + [regex]::Escape($h.Groups['t'].Value) + '[ \t]*$')) { return $m.Value }
+            # Gramática positiva del heredoc: cada << (no <<<) tiene que ser una etiqueta entre comillas que termina la
+            # palabra, la misma forma que Remove-HeredocBodies, y su cierre ya no tiene que estar en el comando (el
+            # cuerpo se quitó). Cualquier otro << deja el mensaje sin tapar.
+            $strict = "(?<!<)<<-?\s*(?<q>['`"])(?<t>[^\s'`"<>|;&()\\]+)\k<q>(?=[\s;&|<>]|$)"
+            $all = [regex]::Matches($before, '(?<!<)<<(?!<)').Count
+            $ok = [regex]::Matches($before, $strict)
+            if ($ok.Count -ne $all) { return $m.Value }
+            foreach ($h in $ok) {
+                # Remove-HeredocBodies solo quita el cuerpo cuando cat o tee lo escriben a un archivo; con otro
+                # consumidor, o si queda en el comando una línea que se parece al cierre, el cuerpo sigue.
+                $lineStart = $before.LastIndexOf("`n", $h.Index) + 1
+                $headLine = ($command.Substring($lineStart) -split "`n", 2)[0]
+                if ($headLine -notmatch '^\s*(cat\b[^|;&`$()]*>|tee\b)[^|;&`$()]*$') { return $m.Value }
+                if ($command.Substring($h.Index) -match ('(?m)^[ \t]*' + [regex]::Escape($h.Groups['t'].Value) + '[ \t]*$')) { return $m.Value }
             }
         }
         elseif ($before -match '--%|@[''"][ \t]*\r?\n') { return $m.Value }
