@@ -301,6 +301,10 @@ Assert-Guard 'bash: cadena simple cerrada en la línea anterior y heredoc de cat
 Assert-Guard 'bash: \'' antes de la cabecera del heredoc' (Bash "echo \'a 'b`ncat > /tmp/f <<'EOF'`n'; git -C '$hooked' push origin HEAD`nEOF") $repo $block $inactive
 Assert-Guard 'bash: $''…\''…'' antes de la cabecera del heredoc' (Bash "echo `$'it\'s`ncat > /tmp/f <<'EOF'`n'; git -C '$hooked' push origin HEAD`nEOF") $repo $block $inactive
 Assert-Guard 'bash: comentario con apóstrofo antes de la cabecera del heredoc' (Bash "echo hola # it's`necho 'b`ncat > /tmp/f <<'EOF'`n'; git -C '$hooked' push origin HEAD`nEOF") $repo $block $inactive
+# Con CRLF, bash cierra el heredoc en EOF\r; la guarda no quita ningún cuerpo si el comando trae \r.
+Assert-Guard 'bash: dos heredocs con CRLF y un commit en medio' (Bash "cat > a.txt <<'EOF'`r`nx`r`nEOF`r`ngit -C '$hooked' commit -am y`r`ncat > b.txt <<'EOF'`r`nz`r`nEOF") $repo $block $inactive
+# Un (( abierto en una línea anterior lee la cabecera como parte de una expresión aritmética.
+Assert-Guard 'bash: (( abierto antes de la cabecera del heredoc' (Bash "(( 1 +`ncat > /tmp/f <<'EOF'`n)); git -C '$hooked' push origin HEAD`nEOF") $repo $block $inactive
 # Lado que permite de las opciones globales sin valor o con = opcional.
 Assert-Guard 'bash: git -P commit -m con cd se sigue tapando' (Bash "git -P commit -m 'usa cd al inicio'") $repo $allow
 Assert-Guard 'bash: git --bare commit -m con cd se sigue tapando' (Bash "git --bare commit -m 'usa cd al inicio'") $repo $allow
