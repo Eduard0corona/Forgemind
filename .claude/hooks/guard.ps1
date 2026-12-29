@@ -83,6 +83,9 @@ function Hide-MessageText([string] $command) {
         # En bash, $'…' admite \' adentro, y una comilla escapada (\' o \") es un carácter, no abre ni cierra una cadena:
         # con una antes del mensaje o en él tampoco se sabe qué cadenas se emparejan, así que no se tapa.
         if ($script:tool -ne 'PowerShell' -and $command.Substring(0, $m.Index + $m.Length) -match "\`$'|\\['`"]") { return $m.Value }
+        # Tampoco con un heredoc con la etiqueta sin comillas (su cuerpo sigue en el comando) ni con un comentario # antes
+        # del mensaje: una comilla ahí no abre ninguna cadena en bash.
+        if ($script:tool -ne 'PowerShell' -and $command.Substring(0, $m.Index) -match "<<-?[ \t]*[^'`"\s<]|(?:^|[\s;&|(])#") { return $m.Value }
         # Entre comillas dobles, bash expande $(...) y el acento grave, y PowerShell expande $(...): eso se ejecuta y
         # se revisa. Solo se tapa el heredoc de cat con la etiqueta entre comillas, cuyo cuerpo es texto.
         $expands = if ($script:tool -eq 'PowerShell') { '\$\(' } else { '\$\(|`' }
