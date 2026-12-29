@@ -35,8 +35,8 @@ function Test-GitHooks([string] $command, [string] $dir) {
     if ($command -cmatch '\bcommit\b[^;&|\n]*\s-(?!-)[abd-ln-zABDEG-Z]*n') { return 'omitir los hooks de git con commit -n' }
     # En git am, -n y cualquier prefijo de --no-verify desde --no-v (am no tiene otra opción --no-v…) omiten
     # pre-applypatch (R2 en am). am tiene que ser el subcomando de git, que puede ir con su ruta, como git.exe y con
-    # opciones globales antes (-C, -c, --no-pager, -P, y --git-dir, --work-tree, --namespace o --attr-source con el valor separado).
-    if ($command -cmatch ($GitInvocation + '(?:\s+(?:-[Cc]\s*(?:"[^"]*"|''[^'']*''|\S+)|--(?:git-dir|work-tree|namespace|attr-source)\s+(?:"[^"]*"|''[^'']*''|\S+)|--?[A-Za-z][^\s;&|]*))*\s+am\b[^;&|\n]*\s(?:-(?!-)[A-Za-z0-9]*n|--no-v)')) { return 'omitir los hooks de git con am -n o --no-verify' }
+    # opciones globales antes (-C, -c, --no-pager, -P, y --git-dir, --work-tree, --namespace, --attr-source, --config-env o --shallow-file con el valor separado).
+    if ($command -cmatch ($GitInvocation + '(?:\s+(?:-[Cc]\s*(?:"[^"]*"|''[^'']*''|\S+)|--(?:git-dir|work-tree|namespace|attr-source|config-env|shallow-file)\s+(?:"[^"]*"|''[^'']*''|\S+)|--?[A-Za-z][^\s;&|]*))*\s+am\b[^;&|\n]*\s(?:-(?!-)[A-Za-z0-9]*n|--no-v)')) { return 'omitir los hooks de git con am -n o --no-verify' }
     # Cada comando que nombra core.hooksPath tiene que ser solo activarlo (.githooks) o leerlo (--get, --get-all).
     foreach ($segment in ($command -split '&&|\|\||[;|\n]')) {
         if ($segment -match 'core\.hookspath' -and $segment -cnotmatch $HooksPathAllowed) { return 'cambio a core.hooksPath' }
@@ -189,7 +189,7 @@ $ProtectedInCommandPattern += '|(?<=^|[\s;&|])(?:' + ($UpperGlobPrefixes -join '
 # '.[0]') no es una ruta.
 $ProtectedInCommandPattern += '|(?<=^|[\s;&|(''"])(?:\.|C)[*?](?=$|[\s;&|)''"])'
 # Los alias cortos (del, ni, mi, copy…) cuentan solo en posición de comando: en un mensaje son palabras comunes.
-$WriteIndicator = '>|\btee\b|\bsed\b[^;&|\n]*\s(?:-[A-Za-z]*i|--in-place)|\[(?:System\.)?IO\.File\]::(?:Write|Append|Delete|Copy|Move|Replace|Create|Open|SetAttributes)|\b(mv|cp|rm|truncate|touch|chmod|ln|dd|install|rsync)\b|' + $GitInvocation + '(?:\s+(?:-[Cc]\s*(?:"[^"]*"|''[^'']*''|\S+)|--(?:git-dir|work-tree|namespace|attr-source)\s+(?:"[^"]*"|''[^'']*''|\S+)|--?[A-Za-z][^\s;&|]*))*\s+(rm|mv|checkout|restore|apply)\b|\b(python3?|perl|ruby|node|deno|pwsh|powershell)\b|Set-Content|Add-Content|Out-File|Remove-Item|Move-Item|Copy-Item|New-Item|Rename-Item|Clear-Content|(?:^|[;&|(){\n=`!]|\b(?:if|elif|while|until|then|do|else|sudo|xargs|exec|command|nohup|time)\s)\s*(rmdir|rd|del|erase|ri|rni|ren|unlink|shred|copy|move|cpi|mi|ni|ac|xcopy|robocopy|patch)\b'
+$WriteIndicator = '>|\btee\b|\bsed\b[^;&|\n]*\s(?:-[A-Za-z]*i|--in-place)|\[(?:System\.)?IO\.File\]::(?:Write|Append|Delete|Copy|Move|Replace|Create|Open|SetAttributes)|\b(mv|cp|rm|truncate|touch|chmod|ln|dd|install|rsync)\b|' + $GitInvocation + '(?:\s+(?:-[Cc]\s*(?:"[^"]*"|''[^'']*''|\S+)|--(?:git-dir|work-tree|namespace|attr-source|config-env|shallow-file)\s+(?:"[^"]*"|''[^'']*''|\S+)|--?[A-Za-z][^\s;&|]*))*\s+(rm|mv|checkout|restore|apply)\b|\b(python3?|perl|ruby|node|deno|pwsh|powershell)\b|Set-Content|Add-Content|Out-File|Remove-Item|Move-Item|Copy-Item|New-Item|Rename-Item|Clear-Content|(?:^|[;&|(){\n=`!]|\b(?:if|elif|while|until|then|do|else|sudo|xargs|exec|command|nohup|time)\s)\s*(rmdir|rd|del|erase|ri|rni|ren|unlink|shred|copy|move|cpi|mi|ni|ac|xcopy|robocopy|patch)\b'
 
 function Get-RepoRoot([string] $dir) {
     $root = (& git -C $dir rev-parse --show-toplevel 2>$null)
@@ -282,7 +282,7 @@ function Get-CommandTargetDirs([string] $command, [string] $dir) {
     $cdPaths = [System.Collections.Generic.List[object]]::new()
     $paths = [System.Collections.Generic.List[string]]::new()
     # git con su ruta o como git.exe, y opciones globales antes de -C, como en Get-TargetRepoRoots.
-    foreach ($m in [regex]::Matches($command, $GitInvocation + '(?<opts>(?:\s+(?:-[Cc]\s*(?:"[^"]*"|''[^'']*''|\S+)|--(?:git-dir|work-tree|namespace|attr-source)(?:\s+|=)(?:"[^"]*"|''[^'']*''|\S+)|--?[A-Za-z][^\s;&|]*))*)')) {
+    foreach ($m in [regex]::Matches($command, $GitInvocation + '(?<opts>(?:\s+(?:-[Cc]\s*(?:"[^"]*"|''[^'']*''|\S+)|--(?:git-dir|work-tree|namespace|attr-source|config-env|shallow-file)(?:\s+|=)(?:"[^"]*"|''[^'']*''|\S+)|--?[A-Za-z][^\s;&|]*))*)')) {
         # Cada -C del bloque, en orden (git los compone), y --work-tree y --git-dir con el valor separado o con =.
         # De --git-dir se toma también la carpeta padre (../clon/.git es el repositorio ../clon).
         $opts = $m.Groups['opts']
