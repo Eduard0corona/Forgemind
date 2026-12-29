@@ -237,7 +237,8 @@ Assert-Guard 'PowerShell: comentario de bloque con apóstrofo antes de -m' (Powe
 Assert-Guard 'PowerShell: here-string literal con apóstrofo antes de -m' (PowerShell "`$x = @'`nit's`n'@`ngit commit -m 'a; git tag -m ' ; git -C '$hooked' push origin HEAD ; echo 'z'") $repo $block $inactive
 Assert-Guard 'PowerShell: here-string doble con comilla doble antes de -m' (PowerShell "`$x = @`"`ndi `"hola it's`n`"@`ngit commit -m 'a; git tag -m ' ; git -C '$hooked' push origin HEAD ; echo 'z'") $repo $block $inactive
 Assert-Guard 'PowerShell: subexpresión con comillas anidadas antes de -m' (PowerShell "`$v = `"`$(echo `"it's`")`"; echo '; git commit -m ' ; git -C '$hooked' push origin HEAD ; echo 'z'") $repo $block $inactive
-# Frontera explícita en bash: antes del mensaje, cualquier \, acento grave, $( o ${, # o heredoc vivo deja el mensaje sin tapar.
+# Frontera en bash: antes del mensaje, un carácter fuera de la lista blanca (acento grave, $(, ${, #…), \', \", <<\, una
+# \ antes de un metacarácter o seguida de espacio, o un heredoc vivo deja el mensaje sin tapar; la \ de una ruta, no.
 Assert-Guard 'bash: comentario después de ) antes de -m' (Bash "(true)# it's`necho '; git commit -m ' && git -C '$hooked' push origin HEAD && echo 'z'") $repo $block $inactive
 Assert-Guard 'bash: heredoc con la etiqueta citada con \ antes de -m' (Bash "cat <<\EOF`nit's`nEOF`necho '; git commit -m ' && git -C '$hooked' push origin HEAD && echo 'z'") $repo $block $inactive
 Assert-Guard 'bash: sustitución con comillas anidadas antes de -m' (Bash "v=`"`$(echo `"it's`")`"; echo '; git commit -m ' && git -C '$hooked' push origin HEAD && echo 'z'") $repo $block $inactive
