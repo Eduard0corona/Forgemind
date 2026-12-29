@@ -7,10 +7,11 @@
 # - El workflow lee la configuración y los scripts desde el SHA de la base del evento, no desde la cabeza del PR, y
 #   un job config fallido deja el check en rojo.
 # - BASE_SHA vale el SHA de la base del evento en los tres pasos que lo usan.
-# - Los pasos «Build the area's diff», «Save the area's result» y «Publish review summary» se extraen del YAML y se
-#   ejecutan con un GITHUB_OUTPUT, un RUNNER_TEMP y un `gh` simulados (sin llamar a GitHub ni a ningún proveedor), y
-#   las condiciones `if:` del job claude-review se evalúan con escenarios simulados (config fallido, borrador, fork,
-#   Dependabot, run cancelado).
+# - Los pasos «Read the review configuration from the base», «Build the area's diff», «Save the area's result» y
+#   «Publish review summary» se extraen del YAML y se ejecutan con un GITHUB_OUTPUT, un RUNNER_TEMP y un `gh` simulados
+#   (sin llamar a GitHub ni a ningún proveedor), y las condiciones `if:` del job claude-review se evalúan con escenarios
+#   simulados (config fallido, borrador, fork, Dependabot, run cancelado), con el success() implícito de Actions y sin
+#   aceptar && y || mezclados sin paréntesis.
 # Uso, desde la raíz del repositorio: pwsh -NoProfile -File tests/review/review.Tests.ps1
 # Requiere bash y jq. Sale con 1 si algún caso falla.
 $ErrorActionPreference = 'Stop'
@@ -213,14 +214,28 @@ function Get-StepIf([string] $step) {
 }
 
 # Evalúa una condición `if:` de GitHub Actions con un contexto simulado. Solo admite lo que usa este workflow:
-# contextos, true, false, literales entre comillas simples, ==, !=, &&, ||, !, always() y cancelled(). Un contexto que el escenario
-# no define es un error, para que una condición nueva no se evalúe a ciegas.
+# contextos, true, false, literales entre comillas simples, ==, !=, &&, ||, !, paréntesis y las funciones de estado
+# always(), success(), failure() y cancelled(). Un contexto que el escenario no define es un error, para que una
+# condición nueva no se evalúe a ciegas. Como en Actions, sin función de estado se antepone success() &&. && y || en
+# el mismo nivel de paréntesis se rechazan: en Actions && va antes que ||, y en PowerShell -and y -or tienen la misma
+# precedencia.
 function Test-Condition([string] $expr, [hashtable] $ctx) {
     $e = $expr.Trim()
     if ($e -match '^\$\{\{(.*)\}\}$') { $e = $Matches[1] }
     $tokens = "'[^']*'|\b(?:true|false)\b|\b(?:github|needs|steps|matrix|inputs|env|secrets|vars)\.[\w.\[\]-]+"
-    $skeleton = ([regex]::Replace($e, $tokens, ' ')).Replace('always()', ' ').Replace('cancelled()', ' ')
+    $statusFunctions = 'always()', 'success()', 'failure()', 'cancelled()'
+    $skeleton = [regex]::Replace($e, $tokens, ' ')
+    if (-not ($statusFunctions | Where-Object { $skeleton.Contains($_) })) { $e = "success() && ($e)"; $skeleton = "success() && ($skeleton)" }
+    foreach ($f in $statusFunctions) { $skeleton = $skeleton.Replace($f, ' ') }
     if ($skeleton -notmatch '^[\s()!=&|]*$') { throw "expresión no admitida: $expr" }
+    $levels = [Collections.Generic.List[object]]::new(); $levels.Add(@{})
+    foreach ($op in [regex]::Matches($skeleton, '\(|\)|&&|\|\|')) {
+        switch ($op.Value) {
+            '(' { $levels.Add(@{}) }
+            ')' { if ($levels.Count -eq 1) { throw "paréntesis sin abrir: $expr" }; $levels.RemoveAt($levels.Count - 1) }
+            default { $levels[$levels.Count - 1][$op.Value] = $true; if ($levels[$levels.Count - 1].Count -gt 1) { throw "&& y || mezclados sin paréntesis: $expr" } }
+        }
+    }
     $e = [regex]::Replace($e, $tokens, {
             param($m)
             $v = $m.Value
@@ -230,7 +245,10 @@ function Test-Condition([string] $expr, [hashtable] $ctx) {
             $val = $ctx[$v]
             if ($val -is [bool]) { if ($val) { '$true' } else { '$false' } } else { "'" + ([string]$val).Replace("'", "''") + "'" }
         })
-    $e = $e.Replace('always()', '$true').Replace('cancelled()', $(if ($ctx['cancelled']) { '$true' } else { '$false' }))
+    foreach ($key in 'success', 'cancelled') { if ($ctx[$key] -isnot [bool]) { throw "el escenario no define «$key»" } }
+    $bool = { param($b) if ($b) { '$true' } else { '$false' } }
+    $e = $e.Replace('always()', '$true').Replace('cancelled()', (& $bool $ctx['cancelled']))
+    $e = $e.Replace('success()', (& $bool $ctx['success'])).Replace('failure()', (& $bool (-not $ctx['success'])))
     $e = [regex]::Replace($e, "'(?:[^']|'')*'|!=|==|&&|\|\||!", {
             param($m)
             switch ($m.Value) { '!=' { ' -ne ' } '==' { ' -eq ' } '&&' { ' -and ' } '||' { ' -or ' } '!' { ' -not ' } default { $m.Value } }
@@ -245,6 +263,9 @@ $scenario = @{
     'github.actor'                                  = 'dueño'
     'needs.config.result'                           = 'success'
     'needs.review.result'                           = 'success'
+    # El estado de lo anterior: de los pasos previos del job para un `if:` de paso, de los jobs de needs para uno de
+    # job. success() es este valor, failure() su contrario.
+    'success'                                       = $true
     'cancelled'                                     = $false
 }
 function New-Scenario([hashtable] $changes) { $s = $scenario.Clone(); foreach ($k in $changes.Keys) { $s[$k] = $changes[$k] }; $s }
@@ -253,6 +274,23 @@ function Assert-Condition([string] $name, [string] $expr, [hashtable] $ctx, [boo
     try { $got = Test-Condition $expr $ctx } catch { $err = $_.Exception.Message }
     Assert-True $name ($err -eq '' -and $got -eq $expected) "condición «$expr» → $(if ($err) { $err } else { $got })"
 }
+function Assert-ConditionRejected([string] $name, [string] $expr, [hashtable] $ctx) {
+    $got = $null; $err = ''
+    try { $got = Test-Condition $expr $ctx } catch { $err = $_.Exception.Message }
+    Assert-True $name ($err -ne '') "condición «$expr» → $got, sin error"
+}
+
+# El evaluador mismo. En Actions, && va antes que ||: una mezcla sin paréntesis se rechaza en lugar de evaluarse con
+# la precedencia de PowerShell, que es la misma para -and y -or. Y un `if:` sin función de estado lleva un success()
+# implícito: con un paso anterior en rojo, no corre.
+Assert-ConditionRejected 'Evaluador: rechaza && y || mezclados sin paréntesis' 'true || false && false' $scenario
+Assert-Condition 'Evaluador: respeta los paréntesis (true || false) && false' '(true || false) && false' $scenario $false
+Assert-Condition 'Evaluador: respeta los paréntesis true || (false && false)' 'true || (false && false)' $scenario $true
+Assert-Condition 'Evaluador: sin función de estado, un paso anterior en rojo no deja correr (success() implícito)' "github.actor != 'x'" (New-Scenario @{ success = $false }) $false
+Assert-Condition 'Evaluador: sin función de estado y todo en verde, corre' "github.actor != 'x'" (New-Scenario @{ success = $true }) $true
+Assert-Condition 'Evaluador: always() quita el success() implícito' "always() && github.actor != 'x'" (New-Scenario @{ success = $false }) $true
+Assert-Condition 'Evaluador: failure() con un paso anterior en rojo' 'failure()' (New-Scenario @{ success = $false }) $true
+Assert-Condition 'Evaluador: success() explícito con un paso anterior en rojo' 'success()' (New-Scenario @{ success = $false }) $false
 
 # Ejecuta un script de paso con bash como lo hace Actions (bash --noprofile --norc -eo pipefail) y con estas variables.
 function Invoke-StepScript([string] $script, [hashtable] $vars, [string] $cwd) {
@@ -278,7 +316,9 @@ foreach ($title in 'Read the review configuration from the base', "Build the are
     Assert-True "BASE_SHA es el SHA de la base del evento en «$title»" ($stepEnv['BASE_SHA'] -ceq $baseShaExpr) "vale «$($stepEnv['BASE_SHA'])»"
 }
 
-# Un repositorio temporal: base1 sin el script del veredicto, base2 con él, y la cabeza que cambia src/.
+# Un repositorio temporal: base1 sin el script del veredicto; base2 con él, con la configuración (área «base») y con
+# el script de la configuración; y la cabeza, que cambia src/ y reemplaza la configuración (área «cabeza») y su script
+# por otros, para que se note si un paso los lee de la cabeza.
 $stepRepo = Join-Path ([IO.Path]::GetTempPath()) ('review-steps-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory $stepRepo | Out-Null
 & $git -C $stepRepo init -q -b main
@@ -288,13 +328,30 @@ Set-Content (Join-Path $stepRepo 'README.md') 'x'
 $base1 = (& $git -C $stepRepo rev-parse HEAD).Trim()
 New-Item -ItemType Directory (Join-Path $stepRepo '.github/scripts') -Force | Out-Null
 Copy-Item $summary (Join-Path $stepRepo '.github/scripts/claude-review-summary.sh')
+Copy-Item $configScript (Join-Path $stepRepo '.github/scripts/claude-review-config.sh')
+$stepConfig = '{"project": "P", "rules": "README.md", "hunt": "h", "report": "r", "blocker": "b", "areas": [{"area": "AREA", "title": "T", "paths": ".", "focus": "f"}]}'
+Set-Content -Encoding utf8 (Join-Path $stepRepo '.github/claude-review.json') $stepConfig.Replace('AREA', 'base')
 & $git -C $stepRepo add -A
 & $git -C $stepRepo -c core.hooksPath=/dev/null -c user.name=t -c user.email=t@t commit -q -m base2
 $base2 = (& $git -C $stepRepo rev-parse HEAD).Trim()
 New-Item -ItemType Directory (Join-Path $stepRepo 'src') | Out-Null
 Set-Content (Join-Path $stepRepo 'src/a.cs') 'x'
+Set-Content -Encoding utf8 (Join-Path $stepRepo '.github/claude-review.json') $stepConfig.Replace('AREA', 'cabeza')
+[IO.File]::WriteAllText((Join-Path $stepRepo '.github/scripts/claude-review-config.sh'), "echo area_ids=script-de-la-cabeza >> `"`$OUTPUT_FILE`"`n")
 & $git -C $stepRepo add -A
 & $git -C $stepRepo -c core.hooksPath=/dev/null -c user.name=t -c user.email=t@t commit -q -m head
+
+# «Read the review configuration from the base»: la configuración y su script salen de BASE_SHA, aunque el script
+# del paso cambie BASE_SHA o lea otra ruta.
+$readRun = Get-StepRun (Get-Step 'Read the review configuration from the base')
+$readTemp = Join-Path ([IO.Path]::GetTempPath()) ('runner-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory $readTemp | Out-Null
+$readOut = Join-Path $readTemp 'github-output'
+New-Item -ItemType File $readOut | Out-Null
+$r = Invoke-StepScript $readRun @{ BASE_SHA = $base2; RUNNER_TEMP = $readTemp; GITHUB_OUTPUT = $readOut } $stepRepo
+$written = Get-Content -Raw $readOut
+Remove-Item -Recurse -Force $readTemp
+Assert-True 'Read config: las salidas salen de la configuración y el script de la base' ($r.Code -eq 0 -and $written -match '(?m)^area_ids=base\s*$' -and $written -notmatch 'cabeza') "código $($r.Code); salida «$written»; $($r.Output)"
 
 # «Build the area's diff»: `empty` sale de la lista de archivos del área.
 $diffRun = Get-StepRun (Get-Step "Build the area's diff")
@@ -379,17 +436,19 @@ Remove-Item -Recurse -Force $stepRepo, $fakeBin
 # Las condiciones del job claude-review, evaluadas: el resumen se publica también cuando config o las áreas fallaron,
 # para no dejar a la vista el de un commit anterior; en borradores, forks y Dependabot no.
 $reviewJobIf = [regex]::Match($reviewJob, '(?m)^    if: (.+?)\s*$').Groups[1].Value
-Assert-Condition 'El job claude-review corre con config fallido' $reviewJobIf (New-Scenario @{ 'needs.config.result' = 'failure'; 'needs.review.result' = 'skipped' }) $true
+Assert-Condition 'El job claude-review corre con config fallido' $reviewJobIf (New-Scenario @{ 'needs.config.result' = 'failure'; 'needs.review.result' = 'skipped'; success = $false }) $true
 Assert-Condition 'El job claude-review no corre en un run cancelado' $reviewJobIf (New-Scenario @{ cancelled = $true }) $false
+# En el job claude-review, «Configuración no disponible», «Borrador sin revisar» y «Sin revisión posible» fallan antes
+# de estos pasos en sus escenarios: success() es falso ahí.
 $failedRuns = @{
-    'config fallido'   = New-Scenario @{ 'needs.config.result' = 'failure'; 'needs.review.result' = 'skipped' }
+    'config fallido'   = New-Scenario @{ 'needs.config.result' = 'failure'; 'needs.review.result' = 'skipped'; success = $false }
     'un área fallida'  = New-Scenario @{ 'needs.review.result' = 'failure' }
     'todo en verde'    = New-Scenario @{}
 }
 $noPublish = @{
-    'un borrador'  = New-Scenario @{ 'github.event.pull_request.draft' = $true; 'needs.config.result' = 'skipped'; 'needs.review.result' = 'skipped' }
-    'un fork'      = New-Scenario @{ 'github.event.pull_request.head.repo.full_name' = 'otro/repo'; 'needs.config.result' = 'skipped'; 'needs.review.result' = 'skipped' }
-    'Dependabot'   = New-Scenario @{ 'github.actor' = 'dependabot[bot]'; 'needs.config.result' = 'skipped'; 'needs.review.result' = 'skipped' }
+    'un borrador'  = New-Scenario @{ 'github.event.pull_request.draft' = $true; 'needs.config.result' = 'skipped'; 'needs.review.result' = 'skipped'; success = $false }
+    'un fork'      = New-Scenario @{ 'github.event.pull_request.head.repo.full_name' = 'otro/repo'; 'needs.config.result' = 'skipped'; 'needs.review.result' = 'skipped'; success = $false }
+    'Dependabot'   = New-Scenario @{ 'github.actor' = 'dependabot[bot]'; 'needs.config.result' = 'skipped'; 'needs.review.result' = 'skipped'; success = $false }
 }
 foreach ($pair in @(@('Publish review summary', $publish), @('Checkout repository (claude-review)', $checkout), @("Download the areas' results", $download))) {
     $cond = Get-StepIf $pair[1]
