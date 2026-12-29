@@ -82,6 +82,9 @@ Assert-Guard 'am -n con --work-tree y el valor separado' (Bash 'git --work-tree 
 Assert-Guard 'am -n con --attr-source y el valor separado' (Bash 'git --attr-source HEAD am -n 0001-x.patch') $repo $block
 Assert-Guard 'am -n con --config-env y el valor separado' (Bash 'git --config-env user.name=HOME am -n 0001-x.patch') $repo $block
 Assert-Guard 'am -n con --shallow-file y el valor separado' (Bash 'git --shallow-file /tmp/s am -n 0001-x.patch') $repo $block
+# Una opción global desconocida con el valor separado no corta la lectura: se prueba con y sin valor (falla cerrado).
+Assert-Guard 'am -n con una opción global desconocida y su valor' (Bash 'git --opcion-futura valor am -n 0001-x.patch') $repo $block
+Assert-Guard 'am sin -n con una opción global desconocida y su valor' (Bash 'git --opcion-futura valor am -3 0001-x.patch') $repo $allow
 Assert-Guard 'am sin -n con --git-dir y el valor separado' (Bash 'git --git-dir .git am -3 0001-x.patch') $repo $allow
 Assert-Guard 'PowerShell: am -n con git en una ruta entre comillas' (PowerShell '& "C:\Program Files\Git\cmd\git.exe" am -n 0001-x.patch') $repo $block
 Assert-Guard 'am con --3way (no es --no-verify)' (Bash 'git am --3way 0001-x.patch') $repo $allow
@@ -353,6 +356,13 @@ $falseMarker = New-Repo
 New-Item -ItemType Directory (Join-Path $falseMarker '.claude') | Out-Null
 Set-Content (Join-Path $falseMarker '.claude/fabrica.json') '{ "proyectoFabrica": false }'
 Assert-Guard 'R4 marcador con proyectoFabrica false: Write de un workflow' (WriteFile (Join-Path $falseMarker '.github/workflows/x.yml')) $forge $allow
+# Un marcador que no es un archivo (una carpeta con ese nombre) no demuestra ausencia: queda indeterminado.
+$dirMarker = New-Repo
+New-Item -ItemType Directory (Join-Path $dirMarker '.claude/fabrica.json') -Force | Out-Null
+Assert-Guard 'R4 marcador que es una carpeta: Write de un workflow' (WriteFile (Join-Path $dirMarker '.github/workflows/x.yml')) $forge $block
+$noGitDirMarker = New-Folder 'nogitdirmarker'
+New-Item -ItemType Directory (Join-Path $noGitDirMarker '.claude/fabrica.json') -Force | Out-Null
+Assert-Guard 'R4 sin .git, marcador que es una carpeta: Write de un workflow' (WriteFile (Join-Path $noGitDirMarker '.github/workflows/x.yml')) $forge $block
 # Un repositorio que git no puede leer es indeterminado. Sin root: core.repositoryformatversion desconocida (git sale
 # con «Expected git repo version», no con «not a git repository»); corre en Linux y en Windows.
 $unreadable = New-Repo
@@ -505,6 +515,8 @@ Assert-Guard 'R4 elif patch'                   (Bash 'if false; then true; elif 
 Assert-Guard 'R4 ! shred'                      (Bash '! shred -u .claude/hooks/guard.ps1') $factory $block
 Assert-Guard 'R4 git --attr-source … checkout de un workflow' (Bash 'git --attr-source HEAD checkout HEAD~3 -- .github/workflows/ci.yml') $factory $block
 Assert-Guard 'R4 git --config-env … checkout de un workflow' (Bash 'git --config-env user.name=HOME checkout HEAD~3 -- .github/workflows/ci.yml') $factory $block
+Assert-Guard 'R4 git con una opción global desconocida y su valor, checkout de un workflow' (Bash 'git --opcion-futura valor checkout HEAD~3 -- .github/workflows/ci.yml') $factory $block
+Assert-Guard 'R4 git con una opción global desconocida y su valor, log no escribe' (Bash 'git --opcion-futura valor log -- .github/workflows/ci.yml') $factory $allow
 # Un comodín que se expande a una ruta protegida también la nombra.
 Assert-Guard 'R4 rm -rf .github/*'             (Bash 'rm -rf .github/*') $factory $block
 Assert-Guard 'R4 Remove-Item .github\*'        (PowerShell 'Remove-Item .github\* -Recurse -Force') $factory $block

@@ -91,7 +91,7 @@ function Test-ImplementarText([string] $SkillText) {
     Add-Check 'push-explicito' '/implementar, «PR» paso 1: git push -u origin tNN-… y nunca git push a secas ni a main' (
         @(Get-CodeBlocks $pushStep | Where-Object { $_ -match '(?m)^\s*git push -u origin tNN-[\w-]+\s*$' }).Count -gt 0 -and
         $pushStep -match 'Nunca `git push` a secas ni a `main`' -and
-        @(Get-CodeBlocks $text | ForEach-Object { [regex]::Matches($_, '(?m)^.*\bgit(?:\.exe)?(?:\s+(?:-[Cc]\s*\S+|--(?:git-dir|work-tree|namespace|attr-source|config-env|shallow-file)\s+\S+|--?[A-Za-z]\S*))*\s+push\b.*$') } |
+        @(Get-CodeBlocks $text | ForEach-Object { [regex]::Matches($_, '(?m)^.*\bgit(?:\.exe)?(?:\s+(?:-[Cc]\s*\S+|--?[A-Za-z]\S*(?:\s+[^-\s]\S*)?))*\s+push\b.*$') } |
             Where-Object { $_.Value -notmatch '^\s*git push -u origin tNN-[\w-]+\s*$' }).Count -eq 0)
 
     # PR, paso 3: el rojo de claude-review se excluye solo en borrador.
@@ -148,7 +148,7 @@ function Test-ImplementarText([string] $SkillText) {
     # No fusiona: lo dice al inicio y ningún bloque de código fusiona.
     Add-Check 'no-fusiona' '/implementar: no fusiona, y ningún bloque de código hace merge' (
         $intro -match '\*\*No fusiona:\*\* en F3 el merge lo hace el propietario' -and
-        @(Get-CodeBlocks $text | Where-Object { $_ -match '/merges?\b|\bgh(?:\s+(?:-R\s*\S+|--repo(?:\s+|=)\S+|--?[A-Za-z]\S*))*\s+pr(?:\s+(?:-R\s*\S+|--repo(?:\s+|=)\S+|--?[A-Za-z]\S*))*\s+merge\b|mergePullRequest|mergeBranch|\bgit(?:\.exe)?(?:\s+(?:-[Cc]\s*\S+|--(?:git-dir|work-tree|namespace|attr-source|config-env|shallow-file)\s+\S+|--?[A-Za-z]\S*))*\s+merge\b|auto_merge|enablePullRequestAutoMerge' }).Count -eq 0)
+        @(Get-CodeBlocks $text | Where-Object { $_ -match '/merges?\b|\bgh(?:\s+(?:-R\s*\S+|--repo(?:\s+|=)\S+|--?[A-Za-z]\S*))*\s+pr(?:\s+(?:-R\s*\S+|--repo(?:\s+|=)\S+|--?[A-Za-z]\S*))*\s+merge\b|mergePullRequest|mergeBranch|\bgit(?:\.exe)?(?:\s+(?:-[Cc]\s*\S+|--?[A-Za-z]\S*(?:\s+[^-\s]\S*)?))*\s+merge\b|auto_merge|enablePullRequestAutoMerge' }).Count -eq 0)
 
     $results
 }
@@ -263,6 +263,10 @@ $implementarFixtures = @(
        Antes = ' Las rondas que solo traen MINOR también tienen tope:'; Despues = ' Las rondas que solo traen MINOR siguen:' }
     @{ Nombre = 'el workflow de la revisión no corre y se reporta como terminado'; Clave = 'retoma-head-nuevo'
        Antes = 'no la condición de terminado: el PR se reporta con el check en rojo'; Despues = 'y con eso el PR se reporta como terminado' }
+    @{ Nombre = 'un bloque con una opción global desconocida y push a main'; Clave = 'push-explicito'
+       Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push -u origin tNN-tema-corto`n   git --opcion-futura valor push origin HEAD:main`n" }
+    @{ Nombre = 'un bloque con una opción global desconocida y merge'; Clave = 'no-fusiona'
+       Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push -u origin tNN-tema-corto`n   git --opcion-futura valor merge tNN-tema-corto`n" }
     @{ Nombre = 'un bloque con gh pr merge'; Clave = 'no-fusiona'
        Antes = "   git push -u origin tNN-tema-corto`n"; Despues = "   git push -u origin tNN-tema-corto`n   gh pr merge N --squash`n" }
     @{ Nombre = 'un bloque con mergePullRequest'; Clave = 'no-fusiona'

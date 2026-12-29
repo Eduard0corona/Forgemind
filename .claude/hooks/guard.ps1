@@ -28,6 +28,10 @@ $HooksPathAllowed = '^\s*git\s+(-C\s+("[^"$`]*"|''[^'']*''|[\w./~:\\-]+)\s+)?con
 # Una invocación de git: con su ruta (también entre comillas, como "C:\Program Files\Git\cmd\git.exe"), como git.exe
 # y sin distinguir mayúsculas en el nombre. Es la misma forma que reconoce Get-TargetRepoRoots.
 $GitInvocation = '(?<![\w./\\:-])(?:"[^"\n]*[/\\]|''[^''\n]*[/\\]|[\w./\\:~-]*[/\\])?(?i:git(?:\.exe)?)[''"]?(?![\w.-])'
+# Opciones globales de git antes del subcomando, una sola gramática para RH y R4: -C y -c con su valor, y cualquier
+# otra opción con o sin un valor separado (--git-dir x, --attr-source x, una opción futura). El valor es opcional y
+# la regex prueba las dos lecturas, así que una opción desconocida no corta el análisis: falla cerrado.
+$GitGlobalOptions = '(?:\s+(?:-[Cc]\s*(?:"[^"]*"|''[^'']*''|\S+)|--?[A-Za-z][^\s;&|]*(?:\s+(?:"[^"]*"|''[^'']*''|[^-\s;&|][^\s;&|]*))?))*'
 
 function Test-GitHooks([string] $command, [string] $dir) {
     # git acepta prefijos únicos de una opción larga: --no-veri, --no-verif.
@@ -36,7 +40,7 @@ function Test-GitHooks([string] $command, [string] $dir) {
     # En git am, -n y cualquier prefijo de --no-verify desde --no-v (am no tiene otra opción --no-v…) omiten
     # pre-applypatch (R2 en am). am tiene que ser el subcomando de git, que puede ir con su ruta, como git.exe y con
     # opciones globales antes (-C, -c, --no-pager, -P, y --git-dir, --work-tree, --namespace, --attr-source, --config-env o --shallow-file con el valor separado).
-    if ($command -cmatch ($GitInvocation + '(?:\s+(?:-[Cc]\s*(?:"[^"]*"|''[^'']*''|\S+)|--(?:git-dir|work-tree|namespace|attr-source|config-env|shallow-file)\s+(?:"[^"]*"|''[^'']*''|\S+)|--?[A-Za-z][^\s;&|]*))*\s+am\b[^;&|\n]*\s(?:-(?!-)[A-Za-z0-9]*n|--no-v)')) { return 'omitir los hooks de git con am -n o --no-verify' }
+    if ($command -cmatch ($GitInvocation + $GitGlobalOptions + '\s+am\b[^;&|\n]*\s(?:-(?!-)[A-Za-z0-9]*n|--no-v)')) { return 'omitir los hooks de git con am -n o --no-verify' }
     # Cada comando que nombra core.hooksPath tiene que ser solo activarlo (.githooks) o leerlo (--get, --get-all).
     foreach ($segment in ($command -split '&&|\|\||[;|\n]')) {
         if ($segment -match 'core\.hookspath' -and $segment -cnotmatch $HooksPathAllowed) { return 'cambio a core.hooksPath' }
@@ -189,7 +193,7 @@ $ProtectedInCommandPattern += '|(?<=^|[\s;&|])(?:' + ($UpperGlobPrefixes -join '
 # '.[0]') no es una ruta.
 $ProtectedInCommandPattern += '|(?<=^|[\s;&|(''"])(?:\.|C)[*?](?=$|[\s;&|)''"])'
 # Los alias cortos (del, ni, mi, copy…) cuentan solo en posición de comando: en un mensaje son palabras comunes.
-$WriteIndicator = '>|\btee\b|\bsed\b[^;&|\n]*\s(?:-[A-Za-z]*i|--in-place)|\[(?:System\.)?IO\.File\]::(?:Write|Append|Delete|Copy|Move|Replace|Create|Open|SetAttributes)|\b(mv|cp|rm|truncate|touch|chmod|ln|dd|install|rsync)\b|' + $GitInvocation + '(?:\s+(?:-[Cc]\s*(?:"[^"]*"|''[^'']*''|\S+)|--(?:git-dir|work-tree|namespace|attr-source|config-env|shallow-file)\s+(?:"[^"]*"|''[^'']*''|\S+)|--?[A-Za-z][^\s;&|]*))*\s+(rm|mv|checkout|restore|apply)\b|\b(python3?|perl|ruby|node|deno|pwsh|powershell)\b|Set-Content|Add-Content|Out-File|Remove-Item|Move-Item|Copy-Item|New-Item|Rename-Item|Clear-Content|(?:^|[;&|(){\n=`!]|\b(?:if|elif|while|until|then|do|else|sudo|xargs|exec|command|nohup|time)\s)\s*(rmdir|rd|del|erase|ri|rni|ren|unlink|shred|copy|move|cpi|mi|ni|ac|xcopy|robocopy|patch)\b'
+$WriteIndicator = '>|\btee\b|\bsed\b[^;&|\n]*\s(?:-[A-Za-z]*i|--in-place)|\[(?:System\.)?IO\.File\]::(?:Write|Append|Delete|Copy|Move|Replace|Create|Open|SetAttributes)|\b(mv|cp|rm|truncate|touch|chmod|ln|dd|install|rsync)\b|' + $GitInvocation + $GitGlobalOptions + '\s+(rm|mv|checkout|restore|apply)\b|\b(python3?|perl|ruby|node|deno|pwsh|powershell)\b|Set-Content|Add-Content|Out-File|Remove-Item|Move-Item|Copy-Item|New-Item|Rename-Item|Clear-Content|(?:^|[;&|(){\n=`!]|\b(?:if|elif|while|until|then|do|else|sudo|xargs|exec|command|nohup|time)\s)\s*(rmdir|rd|del|erase|ri|rni|ren|unlink|shred|copy|move|cpi|mi|ni|ac|xcopy|robocopy|patch)\b'
 
 function Get-RepoRoot([string] $dir) {
     $root = (& git -C $dir rev-parse --show-toplevel 2>$null)
@@ -199,8 +203,19 @@ function Get-RepoRoot([string] $dir) {
 
 # Estado del marcador: 'fabrica' con "proyectoFabrica": true, 'externo' sin marcador o con false, e 'indeterminado'
 # si está vacío, no es JSON o proyectoFabrica no es booleano.
+# 'archivo', 'ausente' o 'indeterminado'. Solo un ItemNotFoundException demuestra la ausencia; un error de acceso o
+# del proveedor, o un objeto que no es un archivo, quedan indeterminados.
+function Get-PathKind([string] $path) {
+    try { $item = Get-Item -LiteralPath $path -Force -ErrorAction Stop }
+    catch [System.Management.Automation.ItemNotFoundException] { return 'ausente' }
+    catch { return 'indeterminado' }
+    if ($item -is [System.IO.FileInfo]) { return 'archivo' }
+    return 'indeterminado'
+}
 function Get-MarkerState([string] $marker) {
-    if (-not (Test-Path -LiteralPath $marker -PathType Leaf)) { return 'externo' }
+    $kind = Get-PathKind $marker
+    if ($kind -eq 'ausente') { return 'externo' }
+    if ($kind -ne 'archivo') { return 'indeterminado' }
     try { $value = (Get-Content -LiteralPath $marker -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop).proyectoFabrica }
     catch { return 'indeterminado' }
     if ($value -is [bool]) { if ($value) { return 'fabrica' } else { return 'externo' } }
@@ -233,7 +248,7 @@ function Get-ProjectState([string] $dir) {
     $d = $dir
     while ($d) {
         $marker = Join-Path $d '.claude/fabrica.json'
-        if (Test-Path -LiteralPath $marker) { return Get-MarkerState $marker }
+        if ((Get-PathKind $marker) -ne 'ausente') { return Get-MarkerState $marker }
         $parent = [IO.Path]::GetDirectoryName($d)
         if (-not $parent -or $parent -eq $d) { break }
         $d = $parent
@@ -282,7 +297,7 @@ function Get-CommandTargetDirs([string] $command, [string] $dir) {
     $cdPaths = [System.Collections.Generic.List[object]]::new()
     $paths = [System.Collections.Generic.List[string]]::new()
     # git con su ruta o como git.exe, y opciones globales antes de -C, como en Get-TargetRepoRoots.
-    foreach ($m in [regex]::Matches($command, $GitInvocation + '(?<opts>(?:\s+(?:-[Cc]\s*(?:"[^"]*"|''[^'']*''|\S+)|--(?:git-dir|work-tree|namespace|attr-source|config-env|shallow-file)(?:\s+|=)(?:"[^"]*"|''[^'']*''|\S+)|--?[A-Za-z][^\s;&|]*))*)')) {
+    foreach ($m in [regex]::Matches($command, $GitInvocation + '(?<opts>' + $GitGlobalOptions + ')')) {
         # Cada -C del bloque, en orden (git los compone), y --work-tree y --git-dir con el valor separado o con =.
         # De --git-dir se toma también la carpeta padre (../clon/.git es el repositorio ../clon).
         $opts = $m.Groups['opts']
