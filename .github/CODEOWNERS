@@ -6,11 +6,13 @@
 # Pruebas: tests/ruleset/ruleset.Tests.ps1.
 
 # Workflows, configuración de Claude Code y hooks de git: con ellos se podrían desactivar las guardas.
+# CLAUDE.md, .claude/ y .mcp.json van sin «/» inicial: Claude Code también los carga de subcarpetas, y la guarda R4
+# los protege en cualquier nivel.
 /.github/workflows/            @Eduard0corona
-/.claude/                      @Eduard0corona
+.claude/                       @Eduard0corona
 /.githooks/                    @Eduard0corona
-/CLAUDE.md                     @Eduard0corona
-/.mcp.json                     @Eduard0corona
+CLAUDE.md                      @Eduard0corona
+.mcp.json                      @Eduard0corona
 
 # Configuración de la revisión automática y lo que el revisor lee de la cabeza del PR: con ellos un PR podría dirigir a
 # su propio revisor. Los documentos de reglas son los que lista .github/claude-review.json.

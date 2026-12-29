@@ -15,40 +15,73 @@ function Assert-True([string] $name, [bool] $condition, [string] $detail = '') {
     else { $script:failures++; Write-Host "FAIL $name $detail" }
 }
 
-# Líneas «patrón dueño…» de un CODEOWNERS, sin comentarios. GitHub aplica la última regla que coincide.
-function Get-Owners([string] $path) {
-    $rules = @{}
-    if (-not (Test-Path $path)) { return $rules }
+# Reglas «patrón dueño…» de un CODEOWNERS, en orden y sin comentarios.
+function Get-Rules([string] $path) {
+    $rules = [System.Collections.Generic.List[object]]::new()
+    if (-not (Test-Path $path)) { return , $rules }
     foreach ($line in Get-Content -Encoding utf8 $path) {
         $l = ($line -replace '#.*$', '').Trim()
         if (-not $l) { continue }
         $parts = $l -split '\s+'
-        $rules[$parts[0]] = @($parts | Select-Object -Skip 1)
+        $rules.Add([pscustomobject]@{ Pattern = $parts[0]; Owners = @($parts | Select-Object -Skip 1) })
     }
-    $rules
+    , $rules
 }
 
-$protected = '/.github/workflows/', '/.claude/', '/.githooks/', '/CLAUDE.md', '/.mcp.json',
-    '/.github/claude-review.json', '/.github/scripts/', '/.github/CODEOWNERS'
+# Si un patrón coincide con una ruta, como lo aplica GitHub para los patrones que usan estos archivos:
+# «/x» se ancla en la raíz y «x» coincide en cualquier carpeta; «x/» es una carpeta y todo lo que tiene. Distingue
+# mayúsculas. Un comodín no está soportado aquí y hace fallar la prueba de patrones.
+function Test-Match([string] $pattern, [string] $path) {
+    $anchored = $pattern.StartsWith('/')
+    $p = $pattern.TrimStart('/')
+    $dir = $p.EndsWith('/')
+    $p = $p.TrimEnd('/')
+    $segments = $path -split '/'
+    for ($i = 0; $i -lt $segments.Count; $i++) {
+        if ($anchored -and $i -gt 0) { break }
+        $rest = ($segments[$i..($segments.Count - 1)]) -join '/'
+        if ($dir) { if ($rest.StartsWith("$p/", [StringComparison]::Ordinal)) { return $true } }
+        elseif ($rest -ceq $p -or $rest.StartsWith("$p/", [StringComparison]::Ordinal)) { return $true }
+    }
+    $false
+}
 
-# CODEOWNERS de ForgeMind
-$forge = Get-Owners (Join-Path $root '.github/CODEOWNERS')
-Assert-True 'ForgeMind tiene .github/CODEOWNERS' ($forge.Count -gt 0)
-$missing = @($protected | Where-Object { -not $forge.ContainsKey($_) -or $forge[$_] -notcontains $owner })
-Assert-True 'Cada ruta protegida de la condición 4 es del propietario en ForgeMind' ($missing.Count -eq 0) ($missing -join ', ')
+# Los dueños de una ruta: los de la última regla que coincide (vacío si ninguna).
+function Get-OwnersOf($rules, [string] $path) {
+    $owners = @()
+    foreach ($r in $rules) { if (Test-Match $r.Pattern $path) { $owners = $r.Owners } }
+    , $owners
+}
+
+# Rutas de ejemplo que tienen que quedar a nombre del propietario. Claude Code carga CLAUDE.md y .claude/ también de
+# subcarpetas, como la guarda R4, así que se protegen en cualquier nivel.
+$protectedPaths = '.github/workflows/ci.yml', '.claude/settings.json', '.claude/skills/x/SKILL.md',
+    'src/app/.claude/skills/x/SKILL.md', 'CLAUDE.md', 'src/app/CLAUDE.md', '.githooks/pre-push', '.mcp.json',
+    'src/app/.mcp.json', '.github/claude-review.json', '.github/scripts/claude-review-summary.sh',
+    '.github/pull_request_template.md', '.github/CODEOWNERS'
+# Y rutas que no son protegidas: el resto del código no necesita al propietario.
+$freePaths = 'src/app/Program.cs', 'tests/app/AppTests.cs', 'docs/notas.md', 'src/claude.md'
+
+function Test-Codeowners([string] $label, [string] $file, [string[]] $extra) {
+    $rules = Get-Rules (Join-Path $root $file)
+    Assert-True "$label existe" ($rules.Count -gt 0)
+    $wild = @($rules | Where-Object { $_.Pattern -match '[*?\[]' } | ForEach-Object Pattern)
+    Assert-True "$label no usa comodines (ni una regla general «*»)" ($wild.Count -eq 0) ($wild -join ', ')
+    $missing = @(@($protectedPaths) + @($extra) | Where-Object { (Get-OwnersOf $rules $_) -notcontains $owner })
+    Assert-True "${label}: cada ruta protegida es del propietario, con la última regla que coincide" ($missing.Count -eq 0) ($missing -join ', ')
+    $owned = @($freePaths | Where-Object { (Get-OwnersOf $rules $_).Count -gt 0 })
+    Assert-True "$label no pide al propietario en rutas no protegidas" ($owned.Count -eq 0) ($owned -join ', ')
+    $others = @($rules | Where-Object { @($_.Owners | Where-Object { $_ -ne $owner }).Count -gt 0 } | ForEach-Object Pattern)
+    Assert-True "$label no nombra a nadie más que al propietario" ($others.Count -eq 0) ($others -join ', ')
+}
+# CODEOWNERS de ForgeMind: además, los documentos de reglas que lista .github/claude-review.json.
 $config = Get-Content -Raw -Encoding utf8 (Join-Path $root '.github/claude-review.json') | ConvertFrom-Json
-$docs = @([regex]::Matches([string]$config.rules, '(?<![\w/.-])((?:docs/|\.github/)?[\w./-]+\.md)\b') | ForEach-Object { '/' + $_.Groups[1].Value } | Select-Object -Unique)
-$missingDocs = @($docs | Where-Object { -not $forge.ContainsKey($_) -or $forge[$_] -notcontains $owner })
-Assert-True 'Los documentos de reglas de la revisión son del propietario en ForgeMind' ($docs.Count -gt 0 -and $missingDocs.Count -eq 0) ($missingDocs -join ', ')
-$others = @($forge.Keys | Where-Object { @($forge[$_] | Where-Object { $_ -ne $owner }).Count -gt 0 })
-Assert-True 'CODEOWNERS de ForgeMind no nombra a nadie más que al propietario' ($others.Count -eq 0) ($others -join ', ')
-Assert-True 'CODEOWNERS de ForgeMind no tiene una regla general que cubra todo' (-not $forge.ContainsKey('*'))
+$docs = @([regex]::Matches([string]$config.rules, '(?<![\w/.-])((?:docs/|\.github/)?[\w./-]+\.md)\b') | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)
+Assert-True 'La configuración de la revisión lista documentos de reglas' ($docs.Count -gt 0)
+Test-Codeowners 'El CODEOWNERS de ForgeMind' '.github/CODEOWNERS' $docs
 
 # Plantilla de proyecto: CODEOWNERS
-$tpl = Get-Owners (Join-Path $root 'fabrica/proyecto/CODEOWNERS')
-$missingTpl = @($protected | Where-Object { -not $tpl.ContainsKey($_) -or $tpl[$_] -notcontains $owner })
-Assert-True 'La plantilla de CODEOWNERS cubre todas las rutas protegidas' ($tpl.Count -gt 0 -and $missingTpl.Count -eq 0) ($missingTpl -join ', ')
-Assert-True 'La plantilla de CODEOWNERS no tiene una regla general que cubra todo' (-not $tpl.ContainsKey('*'))
+Test-Codeowners 'La plantilla de CODEOWNERS' 'fabrica/proyecto/CODEOWNERS' @()
 
 # Plantilla de proyecto: ruleset de main
 $rs = $null
@@ -77,8 +110,10 @@ if ($rs) {
 
 # El README dice cómo aplicarlo y cuáles son los casos negativos (PLAN-003 §5).
 $readme = if (Test-Path (Join-Path $root 'fabrica/proyecto/README.md')) { Get-Content -Raw -Encoding utf8 (Join-Path $root 'fabrica/proyecto/README.md') } else { '' }
-foreach ($case in 'ruta protegida', 'MAJOR', 'status falso', 'push posterior a la aprobación', 'dos PRs en paralelo') {
-    Assert-True "El README describe el caso negativo «$case»" ($readme -match [regex]::Escape($case))
+# Cada caso es una fila de la tabla «Casos negativos», con el caso en la primera celda, cómo se prueba y su resultado.
+$table = [regex]::Match($readme, '(?ms)^## Casos negativos\s*$(.*?)(?=^## |\z)').Groups[1].Value
+foreach ($case in 'PR que toca una ruta protegida', 'PR con un hallazgo MAJOR', 'PR con un status falso', 'Push posterior a la aprobación', 'Dos PRs en paralelo') {
+    Assert-True "El README tiene la fila del caso negativo «$case»" ($table -cmatch ('(?m)^\| ' + [regex]::Escape($case) + ' \| [^|]*\S[^|]* \| [^|]*\S[^|]* \|\s*$'))
 }
 
 Write-Host ""
