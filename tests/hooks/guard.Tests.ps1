@@ -298,6 +298,8 @@ Assert-Guard 'bash: cabecera de heredoc dentro de una cadena doble' (Bash "x=`"`
 Assert-Guard 'bash: cabecera de heredoc dentro de un heredoc sin comillas' (Bash "cat <<Z`ncat >/dev/null <<'A'`n`$(git -C '$hooked' push origin HEAD)`nA`nZ") $repo $block $inactive
 Assert-Guard 'bash: cabecera de heredoc dentro de una cadena simple de varias líneas' (Bash "echo 'x`ncat > /tmp/f <<'EOF' ''`ngit -C '$hooked' push origin HEAD`nEOF") $repo $block $inactive
 Assert-Guard 'bash: cadena simple cerrada en la línea anterior y heredoc de cat se sigue quitando' (Bash "echo 'a b'`ncat > /tmp/f <<'EOF'`ngit -C '$hooked' push origin HEAD`nEOF") $repo $allow
+Assert-Guard 'bash: \'' antes de la cabecera del heredoc' (Bash "echo \'a 'b`ncat > /tmp/f <<'EOF'`n'; git -C '$hooked' push origin HEAD`nEOF") $repo $block $inactive
+Assert-Guard 'bash: $''…\''…'' antes de la cabecera del heredoc' (Bash "echo `$'it\'s`ncat > /tmp/f <<'EOF'`n'; git -C '$hooked' push origin HEAD`nEOF") $repo $block $inactive
 # Lado que permite de las opciones globales sin valor o con = opcional.
 Assert-Guard 'bash: git -P commit -m con cd se sigue tapando' (Bash "git -P commit -m 'usa cd al inicio'") $repo $allow
 Assert-Guard 'bash: git --bare commit -m con cd se sigue tapando' (Bash "git --bare commit -m 'usa cd al inicio'") $repo $allow
