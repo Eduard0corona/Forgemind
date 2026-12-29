@@ -187,7 +187,8 @@ function Get-TargetRepoRoots([string] $command, [string] $dir) {
     # En bash, \cd, "cd" y 'cd' saltan un alias y ejecutan el cd, así que ahí \ no lo descarta. Después del cd
     # también cuentan una redirección pegada (cd>/dev/null), una comilla de cierre, cd.. y cd\; un archivo como
     # cd.log no.
-    $before = if ($script:tool -eq 'PowerShell') { '(?<![\w./\\:-])' } else { '(?<![\w./:=-])' }
+    # Tampoco después de % @ + , (el marcador %cd de --format es la fecha del committer).
+    $before = if ($script:tool -eq 'PowerShell') { '(?<![\w./\\:%@+,-])' } else { '(?<![\w./:=%@+,-])' }
     $after = '(?=\s|$|[;&|()<>\\"'']|\.\.|\.[\\/]|\.(?:\s|$))'
     if ($rest -match ($before + '(?:cd|chdir|pushd|popd|Set-Location|Push-Location|Pop-Location|sl)' + $after)) { return $null }
     # En PowerShell, el cmdlet calificado por su módulo (Microsoft.PowerShell.Management\Set-Location) salta un alias.

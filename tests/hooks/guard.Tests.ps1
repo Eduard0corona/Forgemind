@@ -301,6 +301,9 @@ Assert-Guard 'bash: -m al final de la línea y "cd" en la siguiente' (Bash "git 
 # En bash, un $ entre comillas dobles que no es una variable simple (${x@P}, $[…]) puede ejecutar código: no se tapa.
 Assert-Guard 'bash: ${x@P} arma y ejecuta una sustitución en el mensaje' (Bash "git commit -am `"`${x:=`${y:-`$}(git -C '$hooked' push origin HEAD)}`${x@P}`"") $repo $block $inactive
 Assert-Guard 'bash: $HOME en un mensaje con cd se sigue tapando' (Bash "git commit -m `"usa cd al inicio en `$HOME`"") $repo $allow
+# %cd (fecha del committer en --format) es parte de otra palabra, no un cd.
+Assert-Guard 'bash: --format con %cd no es un cd' (Bash "git log -1 --format='%H %cd' && git commit -m m") $repo $allow
+Assert-Guard 'PowerShell: --format=%cd no es un cd' (PowerShell "git log -1 --format=%cd ; git commit -m m") $repo $allow
 Assert-Guard 'bash: -m al final de la línea y git -C en la siguiente' (Bash "git commit -m`n'git' -C '$hooked' push origin HEAD") $repo $block $inactive
 Assert-Guard 'bash: git commit con cd en el mensaje y >| después se sigue tapando' (Bash "git commit -m 'usa cd al inicio' >|/tmp/salida") $repo $allow
 Assert-Guard 'bash: redirección 2>&1 después del commit con cd en el mensaje se sigue tapando' (Bash "git commit -m 'usa cd al inicio' 2>&1") $repo $allow
