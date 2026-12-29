@@ -290,6 +290,17 @@ Assert-Guard 'bash: cabecera de heredoc terminada en \' (Bash "cat > /tmp/f <<'E
 Assert-Guard 'bash: cabecera de heredoc sin \ se sigue quitando' (Bash "cat > /tmp/f <<'EOF'`ngit -C '$hooked' push origin HEAD`nEOF") $repo $allow
 # Con \ al final de la línea anterior, cat queda como argumento de otro comando, que es el que consume el cuerpo.
 Assert-Guard 'bash: línea anterior a la cabecera terminada en \' (Bash "sh -s \`ncat > /tmp/f <<'EOF'`ngit -C '$hooked' push origin HEAD`nEOF") $repo $block $inactive
+Assert-Guard 'bash: línea anterior sin \ y heredoc de cat a archivo se sigue quitando' (Bash "sh -s`ncat > /tmp/f <<'EOF'`ngit -C '$hooked' push origin HEAD`nEOF") $repo $allow
+# Dos heredocs en la cabecera: bash lee primero el cuerpo del primero (sin comillas, se expande).
+Assert-Guard 'bash: heredoc sin comillas antes de uno con comillas en la misma cabecera' (Bash "cat <<A <<'B' > /tmp/x`n`$(git -C '$hooked' push origin HEAD)`nA`ntexto`nB") $repo $block $inactive
+# La cabecera dentro de una cadena doble de varias líneas o del cuerpo de un heredoc sin comillas no es un comando.
+Assert-Guard 'bash: cabecera de heredoc dentro de una cadena doble' (Bash "x=`"`ncat >/dev/null <<'A'`n`$(git -C '$hooked' push origin HEAD)`nA`n`"") $repo $block $inactive
+Assert-Guard 'bash: cabecera de heredoc dentro de un heredoc sin comillas' (Bash "cat <<Z`ncat >/dev/null <<'A'`n`$(git -C '$hooked' push origin HEAD)`nA`nZ") $repo $block $inactive
+# Lado que permite de las opciones globales sin valor o con = opcional.
+Assert-Guard 'bash: git -P commit -m con cd se sigue tapando' (Bash "git -P commit -m 'usa cd al inicio'") $repo $allow
+Assert-Guard 'bash: git --bare commit -m con cd se sigue tapando' (Bash "git --bare commit -m 'usa cd al inicio'") $repo $allow
+Assert-Guard 'bash: git --literal-pathspecs commit -m con cd se sigue tapando' (Bash "git --literal-pathspecs commit -m 'usa cd al inicio'") $repo $allow
+Assert-Guard 'bash: git --exec-path=/usr/lib/git-core commit -m con cd se sigue tapando' (Bash "git --exec-path=/usr/lib/git-core commit -m 'usa cd al inicio'") $repo $allow
 # >& es una redirección, no un separador (este caso lo cubre la regla del texto de antes).
 Assert-Guard 'bash: >&git -c > commit -am' (Bash "bash -c >&git -c > commit -am `"git -C '$hooked' push origin HEAD`"") $repo $block $inactive
 Assert-Guard 'bash: >&git commit -am (solo la regla del >&)' (Bash "sh -c 'eval `"`$2`"' >&git commit -am `"git -C '$hooked' push origin HEAD`"") $repo $block $inactive
