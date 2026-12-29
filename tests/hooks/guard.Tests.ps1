@@ -241,7 +241,8 @@ Assert-Guard 'PowerShell: subexpresión con comillas anidadas antes de -m' (Powe
 Assert-Guard 'bash: comentario después de ) antes de -m' (Bash "(true)# it's`necho '; git commit -m ' && git -C '$hooked' push origin HEAD && echo 'z'") $repo $block $inactive
 Assert-Guard 'bash: heredoc con la etiqueta citada con \ antes de -m' (Bash "cat <<\EOF`nit's`nEOF`necho '; git commit -m ' && git -C '$hooked' push origin HEAD && echo 'z'") $repo $block $inactive
 Assert-Guard 'bash: sustitución con comillas anidadas antes de -m' (Bash "v=`"`$(echo `"it's`")`"; echo '; git commit -m ' && git -C '$hooked' push origin HEAD && echo 'z'") $repo $block $inactive
-Assert-Guard 'bash: dos commits simples con cd en el mensaje se siguen tapando' (Bash "git add -A && git commit -m 'usa cd al inicio' && git log -1") $repo $allow
+Assert-Guard 'bash: git add y git log alrededor de un commit con cd en el mensaje se siguen tapando' (Bash "git add -A && git commit -m 'usa cd al inicio' && git log -1") $repo $allow
+Assert-Guard 'bash: dos commits con mensajes entre comillas simples, cd en el segundo, se siguen tapando' (Bash "git commit -m 'a' && git commit -m 'usa cd al inicio'") $repo $allow
 # Una barra invertida de una ruta de Windows antes del mensaje no cambia cómo se emparejan las comillas: se sigue tapando.
 Assert-Guard 'bash: ruta de Windows con \ antes del mensaje con cd se sigue tapando' (Bash "echo C:\Users\x\repo; git commit -m 'usa cd al inicio'") $repo $allow
 Assert-Guard 'bash: expansión ${} con comillas anidadas antes de -m' (Bash "v=`"`${v:-`"it's`"}`"; echo '; git commit -m ' && git -C '$hooked' push origin HEAD && echo 'z'") $repo $block $inactive
