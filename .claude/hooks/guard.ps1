@@ -83,21 +83,24 @@ function Hide-MessageText([string] $command) {
         # En bash, $'…' admite \' adentro, y una comilla escapada (\' o \") es un carácter, no abre ni cierra una cadena:
         # con una antes del mensaje o en él tampoco se sabe qué cadenas se emparejan, así que no se tapa.
         if ($script:tool -ne 'PowerShell' -and $command.Substring(0, $m.Index + $m.Length) -match "\`$'|\\['`"]") { return $m.Value }
-        # Frontera explícita: el mensaje solo se tapa si el texto de antes no tiene nada que cambie cómo se emparejan
-        # las comillas. En bash: una barra invertida antes de una comilla o de la etiqueta de un heredoc (\' \" <<\EOF;
-        # la de una ruta de Windows no cuenta), un acento grave, $( o ${ (comillas anidadas), un #
-        # (comentario) o un heredoc cuyo cuerpo sigue en el comando (etiqueta sin comillas, o entre comillas que
-        # Remove-HeredocBodies no quitó). En PowerShell: un acento grave (escape), $( (comillas anidadas), un # o <#
-        # (comentario) o un here-string. Con cualquiera de ellos no se sabe dónde termina el mensaje: no se tapa.
+        # Frontera explícita por lista blanca: el mensaje solo se tapa si el texto de antes tiene solo letras, dígitos,
+        # espacios, variables simples ($x) y . , : / = + @ % ; & | ' " ( ) { } < > - \. Cualquier otro carácter (un $ que
+        # no sea de una variable simple, como ${ o $(, el acento grave, #, [, *, !…)
+        # puede cambiar cómo se emparejan las comillas (expansiones, escapes, comentarios), así que no se tapa: una
+        # construcción nueva falla cerrado sin tener que nombrarla. Además, en bash, una \ antes de una comilla o de
+        # un salto de línea, o un heredoc cuyo cuerpo sigue en el comando (etiqueta sin comillas o con \, o entre
+        # comillas que Remove-HeredocBodies no quitó); en PowerShell, --% (las comillas son literales hasta el fin de
+        # línea) o un here-string.
         $before = $command.Substring(0, $m.Index)
+        if (($before -replace '\$\w+', '') -notmatch '^[\w\s.,:/=+@%;&|''"(){}<>\\-]*$') { return $m.Value }
         if ($script:tool -ne 'PowerShell') {
-            if ($before -match '[`#]|\$[({]|\\[''"]|<<-?[ \t]*\\') { return $m.Value }
+            if ($before -match '\\[''"\r\n]|<<-?[ \t]*\\') { return $m.Value }
             foreach ($h in [regex]::Matches($before, "(?<!<)<<-?[ \t]*(?<q>['`"]?)(?<t>[^'`"\s<>|;&()\\]+)\k<q>")) {
                 if (-not $h.Groups['q'].Value) { return $m.Value }
                 if ($command.Substring($h.Index) -match ('(?m)^\t*' + [regex]::Escape($h.Groups['t'].Value) + '[ \t]*$')) { return $m.Value }
             }
         }
-        elseif ($before -match '[`#]|\$\(|@[''"][ \t]*\r?\n') { return $m.Value }
+        elseif ($before -match '--%|@[''"][ \t]*\r?\n') { return $m.Value }
         # Entre comillas dobles, bash expande $(...) y el acento grave, y PowerShell expande $(...): eso se ejecuta y
         # se revisa. Solo se tapa el heredoc de cat con la etiqueta entre comillas, cuyo cuerpo es texto.
         $expands = if ($script:tool -eq 'PowerShell') { '\$\(' } else { '\$\(|`' }

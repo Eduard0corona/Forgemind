@@ -244,6 +244,11 @@ Assert-Guard 'bash: sustitución con comillas anidadas antes de -m' (Bash "v=`"`
 Assert-Guard 'bash: dos commits simples con cd en el mensaje se siguen tapando' (Bash "git add -A && git commit -m 'usa cd al inicio' && git log -1") $repo $allow
 # Una barra invertida de una ruta de Windows antes del mensaje no cambia cómo se emparejan las comillas: se sigue tapando.
 Assert-Guard 'bash: ruta de Windows con \ antes del mensaje con cd se sigue tapando' (Bash "echo C:\Users\x\repo; git commit -m 'usa cd al inicio'") $repo $allow
+Assert-Guard 'bash: expansión ${} con comillas anidadas antes de -m' (Bash "v=`"`${v:-`"it's`"}`"; echo '; git commit -m ' && git -C '$hooked' push origin HEAD && echo 'z'") $repo $block $inactive
+Assert-Guard 'bash: acento grave con comillas anidadas antes de -m' (Bash "v=`"``echo `"it's`"```"; echo '; git commit -m ' && git -C '$hooked' push origin HEAD && echo 'z'") $repo $block $inactive
+Assert-Guard 'PowerShell: comilla escapada con acento grave antes de -m' (PowerShell "git commit ``' '; git commit -m ' ; git -C '$hooked' push origin HEAD ; echo ' '") $repo $block $inactive
+Assert-Guard 'PowerShell: variable con llaves y apóstrofo antes de -m' (PowerShell "`${a'} = 1; echo '; git commit -m '; git -C '$hooked' push origin HEAD; echo 'z'") $repo $block $inactive
+Assert-Guard 'PowerShell: --% antes de -m' (PowerShell "git log --% -m '`ngit -C '$hooked' push origin HEAD`ngit log --% '") $repo $block $inactive
 Assert-Guard 'PowerShell: mensaje con cd sin comentario ni here-string antes se sigue tapando' (PowerShell "git status; git commit -m 'usa cd al inicio'") $repo $allow
 # El here-string de PowerShell y el heredoc de git commit -F - no se tapan: un cd mencionado ahí bloquea
 # (falso positivo conocido, documentado en CLAUDE.md), y ningún comando escondido detrás de su cierre pasa.
