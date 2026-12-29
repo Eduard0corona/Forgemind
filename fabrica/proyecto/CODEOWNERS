@@ -1,0 +1,20 @@
+# Plantilla de CODEOWNERS para un proyecto de la fábrica (PLAN-003 §5, condición 4). Va en .github/CODEOWNERS del
+# proyecto. Es una ruta protegida, así que la agrega el propietario en su propia sesión, nunca la fábrica.
+#
+# Al copiarla:
+# - cambia @Eduard0corona si el propietario del proyecto es otro;
+# - agrega una línea por cada documento de reglas que liste la línea "rules" del .github/claude-review.json del
+#   proyecto, porque el revisor los lee de la cabeza del PR.
+#
+# Solo rutas protegidas, sin una regla general: el resto del código lo puede fusionar la fábrica cuando se cumplen las
+# condiciones de merge automático.
+
+/.github/workflows/            @Eduard0corona
+/.claude/                      @Eduard0corona
+/.githooks/                    @Eduard0corona
+/CLAUDE.md                     @Eduard0corona
+/.mcp.json                     @Eduard0corona
+/.github/claude-review.json    @Eduard0corona
+/.github/scripts/              @Eduard0corona
+/.github/pull_request_template.md @Eduard0corona
+/.github/CODEOWNERS            @Eduard0corona

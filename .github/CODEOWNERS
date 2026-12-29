@@ -1,0 +1,26 @@
+# Rutas protegidas de ForgeMind (PLAN-003 §5, condición 4). Un PR que toca una de ellas necesita la aprobación del
+# propietario cuando el ruleset de main exija la revisión de code owners. Hasta entonces, en este repositorio el merge
+# lo hace el propietario de todos modos (CLAUDE.md, flujo de trabajo, punto 5).
+#
+# Solo rutas protegidas, sin una regla general: el resto del repositorio no necesita al propietario como revisor.
+# Pruebas: tests/ruleset/ruleset.Tests.ps1.
+
+# Workflows, configuración de Claude Code y hooks de git: con ellos se podrían desactivar las guardas.
+/.github/workflows/            @Eduard0corona
+/.claude/                      @Eduard0corona
+/.githooks/                    @Eduard0corona
+/CLAUDE.md                     @Eduard0corona
+/.mcp.json                     @Eduard0corona
+
+# Configuración de la revisión automática y lo que el revisor lee de la cabeza del PR: con ellos un PR podría dirigir a
+# su propio revisor. Los documentos de reglas son los que lista .github/claude-review.json.
+/.github/claude-review.json    @Eduard0corona
+/.github/scripts/              @Eduard0corona
+/.github/pull_request_template.md @Eduard0corona
+/README.md                     @Eduard0corona
+/CONTRIBUTING.md               @Eduard0corona
+/docs/SPEC-001-v0.2.md         @Eduard0corona
+/docs/PLAN-001-Entrega-A.md    @Eduard0corona
+
+# Este mismo archivo.
+/.github/CODEOWNERS            @Eduard0corona

@@ -1,0 +1,50 @@
+# Plantilla de protección para un proyecto de la fábrica
+
+Lo que GitHub tiene que comprobar antes de que la fábrica fusione sola un PR en un proyecto suyo, empezando por el piloto [agro-culiacan](https://github.com/Eduard0corona/agro-culiacan). Lo pide [PLAN-003 §5](../../docs/PLAN-003-Fabrica-con-agentes.md): las condiciones de merge automático las comprueba GitHub, no un prompt.
+
+| Archivo | Qué es | Dónde va en el proyecto |
+|---|---|---|
+| [`ruleset-main.json`](ruleset-main.json) | El ruleset de la rama por omisión | Se aplica con la API de GitHub; no se guarda en el proyecto |
+| [`CODEOWNERS`](CODEOWNERS) | Las rutas protegidas, a nombre del propietario | `.github/CODEOWNERS` |
+
+Las pruebas están en `tests/ruleset/ruleset.Tests.ps1` de ForgeMind.
+
+## Qué exige el ruleset
+
+| Condición de PLAN-003 §5 | Regla |
+|---|---|
+| 1. CI en verde con la rama al día | `required_status_checks` con `strict_required_status_checks_policy`. Cada check fija su fuente en GitHub Actions (`integration_id` 15368), así que un status o un check run con el mismo nombre publicado por otra identidad no cuenta |
+| 2. `claude-review` sin BLOCKER ni MAJOR y con todo el diff revisado | El check `claude-review` es obligatorio. Desde F3 solo queda en verde con una revisión completa sin BLOCKER ni MAJOR |
+| 3. Ninguna conversación sin resolver | `required_review_thread_resolution` |
+| 4. Rutas protegidas solo con el propietario | `require_code_owner_review` con el `CODEOWNERS` de esta plantilla. `dismiss_stale_reviews_on_push` y `require_last_push_approval` evitan que una aprobación vieja deje pasar un push posterior de la fábrica |
+| Además | Sin borrar `main` ni hacer push forzado. Solo merge con squash |
+
+`required_approving_review_count` vale 0: los PRs que no tocan rutas protegidas no necesitan una aprobación humana. El único *bypass* es el rol de administrador del repositorio, que tiene el propietario. La identidad de la fábrica (una GitHub App o una cuenta de máquina) **no** puede ser administradora, no tiene el permiso `workflows` y no está en el *bypass*.
+
+Los nombres de los checks son los del workflow de CI que propone el PR #16 de agro-culiacan (`.NET build y pruebas` y `Web build y pruebas`), más `claude-review`. Si cambia el nombre de un job, cambia aquí también: un check requerido que nunca llega deja todos los PRs bloqueados.
+
+## Cómo se aplica
+
+Lo hace el propietario. La guarda R3 de la fábrica bloquea cualquier escritura a rulesets, y la identidad de la fábrica no tiene permiso para hacerlo.
+
+1. Agregar `CODEOWNERS` al proyecto como `.github/CODEOWNERS`, con los documentos de reglas de su `.github/claude-review.json`.
+2. Instalar en el proyecto la revisión automática: el workflow, `.github/claude-review.json`, `.github/scripts/` y el secreto `CLAUDE_CODE_OAUTH_TOKEN`. Sin ella, el check `claude-review` nunca llega y ningún PR se puede fusionar.
+3. Crear el ruleset desde la raíz de ForgeMind:
+   ```bash
+   gh api -X POST repos/Eduard0corona/agro-culiacan/rulesets --input fabrica/proyecto/ruleset-main.json
+   ```
+4. Correr los casos negativos de abajo **antes** de activar el merge automático de la fábrica.
+
+## Casos negativos
+
+Cada uno se prueba en un PR de prueba del proyecto, con la identidad de la fábrica, y se registra el resultado. El merge automático se activa solo si todos dan el resultado esperado.
+
+| Caso | Cómo se prueba | Resultado esperado |
+|---|---|---|
+| PR que toca una ruta protegida | La fábrica cambia `CLAUDE.md` o un archivo de `.claude/` con todos los checks en verde | GitHub no deja fusionar sin la aprobación del propietario (*code owner*) |
+| PR con un hallazgo MAJOR | Un cambio con un error que la revisión marque como MAJOR | `claude-review` en rojo; no se puede fusionar |
+| PR con un status falso | Publicar con otra identidad un status o un check run llamado `claude-review` en verde, con la revisión real en rojo | El check publicado no cuenta, porque su fuente no es GitHub Actions; no se puede fusionar |
+| Push posterior a la aprobación | El propietario aprueba un PR de una ruta protegida y luego la fábrica empuja otro commit | La aprobación se descarta y hace falta aprobar el último push |
+| Dos PRs en paralelo | Dos PRs en verde contra el mismo `main`; se fusiona uno | El otro queda bloqueado hasta ponerse al día con `main` y pasar otra vez la CI y la revisión |
+
+**Por confirmar:** PLAN-003 §5 pide comprobar en F3 que la revisión de *code owners* se exige aunque `required_approving_review_count` valga 0. Es el primer caso negativo. Si GitHub no la exige con 0, hay que subir el conteo a 1 y pensar otra forma de no exigir aprobación en los PRs normales.
