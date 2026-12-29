@@ -92,14 +92,9 @@ function Hide-MessageText([string] $command) {
         # comillas que Remove-HeredocBodies no quitó); en PowerShell, --% (las comillas son literales hasta el fin de
         # línea) o un here-string.
         $before = $command.Substring(0, $m.Index)
-        # Las cadenas ya cerradas cuyo contenido es inerte en los dos shells (entre comillas simples, o dobles sin acento
-        # grave, $ ni \) se vacían antes: un # o un carácter no ASCII dentro de un mensaje anterior ((#25) en un título)
-        # no cambia cómo se emparejan las comillas. Las demás reglas (\', heredoc, CRLF, --%, here-string) miran el
-        # texto original.
-        # Un solo recorrido con $quoted, de izquierda a derecha: las cadenas no inertes se consumen enteras y quedan
-        # como están, así que un apóstrofo dentro de ellas no abre otra cadena.
-        $inert = [regex]::Replace($before, $quoted, { param($q) if ($q.Value[0] -eq [char]39 -or $q.Value -notmatch '[`$\\]') { "''" } else { $q.Value } })
-        if (($inert -replace '\$\w+', '') -notmatch '^[\w\s.,:/=+@%;&|''"(){}<>\\-]*$') { return $m.Value }
+        # El texto de antes incluye las cadenas anteriores tal cual: vaciarlas exigiría un análisis léxico por shell
+        # (falso positivo conocido: un # en un mensaje anterior deja sin tapar los siguientes).
+        if (($before -replace '\$\w+', '') -notmatch '^[\w\s.,:/=+@%;&|''"(){}<>\\-]*$') { return $m.Value }
         if ($script:tool -ne 'PowerShell') {
             if ($before -match '\\[''"\r\n]|<<-?[ \t]*\\') { return $m.Value }
             # Con un \r en el comando (CRLF), bash lo toma como parte de la etiqueta y del cierre de un heredoc, y la
