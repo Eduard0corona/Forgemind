@@ -283,6 +283,9 @@ Assert-Guard 'bash: \ + CRLF antes de bash -c -am' (Bash "git commit --dry-run \
 Assert-Guard 'PowerShell: \ + salto de línea antes de bash -c -am' (PowerShell "git commit --dry-run \`nbash -c -am `"git -C '$hooked' push origin HEAD`"") $repo $block $inactive
 # Dentro de $(…), bash acepta el cierre del heredoc seguido de ) en la misma línea (EOF)).
 Assert-Guard 'bash: heredoc de -m cerrado con EOF) y otro mensaje después' (Bash "git commit -m `"`$(cat <<'EOF'`nuno`nEOF)`" && git -C '$hooked' push origin HEAD && git -C '$hooked' commit -m `"`$(cat <<'EOF'`ndos`nEOF`n)`"") $repo $block $inactive
+# Con \ al final de la cabecera, bash une la línea siguiente al comando y el cuerpo empieza después: no se quita.
+Assert-Guard 'bash: cabecera de heredoc terminada en \' (Bash "cat > /tmp/f <<'EOF' \`n&& git -C '$hooked' push origin HEAD`nhola`nEOF") $repo $block $inactive
+Assert-Guard 'bash: cabecera de heredoc sin \ se sigue quitando' (Bash "cat > /tmp/f <<'EOF'`ngit -C '$hooked' push origin HEAD`nEOF") $repo $allow
 # Lado que permite de la gramática positiva: cada subcomando y forma combinada, con cd en el mensaje.
 Assert-Guard 'git merge -m con cd en el mensaje se tapa' (Bash "git merge --no-ff feature -m 'usa cd al inicio'") $repo $allow
 Assert-Guard 'git commit -vm con cd en el mensaje se tapa' (Bash "git commit -vm 'usa cd al inicio'") $repo $allow

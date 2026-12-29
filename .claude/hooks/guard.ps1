@@ -272,7 +272,8 @@ function Remove-HeredocBodies([string] $command) {
         param($m)
         $head = $m.Groups['head'].Value
         $plainWrite = $head -match '^\s*(cat\b[^|;&`$()]*>|tee\b)[^|;&`$()]*$'
-        if ($plainWrite) { return $head }
+        # Con \ al final de la cabecera, bash une la línea siguiente al comando y el cuerpo empieza después: no se quita.
+        if ($plainWrite -and $head -notmatch '\\\s*$') { return $head }
         return $m.Value
     })
 }
