@@ -249,7 +249,7 @@ Assert-Guard 'bash: expansión ${} con comillas anidadas antes de -m' (Bash "v=`
 # Remove-HeredocBodies). <<'EOF'X cierra en EOFX, <<'EO'F en EOF y <<'E F' no es esa forma: su cuerpo sigue.
 Assert-Guard 'bash: heredoc <<''EOF''X antes de -m' (Bash "cat > /tmp/n.txt <<'EOF'X`nit's`nEOFX`ngit commit -m 'a; git tag -m ' ; git -C '$hooked' push origin HEAD ; echo 'z'") $repo $block $inactive
 Assert-Guard 'bash: heredoc <<''EO''F antes de -m' (Bash "cat > /tmp/n.txt <<'EO'F`nit's`nEOF`ngit commit -m 'a; git tag -m ' ; git -C '$hooked' push origin HEAD ; echo 'z'") $repo $block $inactive
-Assert-Guard 'bash: heredoc <<''E F'' antes de -m' (Bash "cat <<'E F' | wc -l`nit's`nE F`ngit commit -m 'a; git tag -m ' ; git -C '$hooked' push origin HEAD ; echo 'z'") $repo $block $inactive
+Assert-Guard 'bash: heredoc <<''E F'' antes de -m' (Bash "cat > /tmp/n.txt <<'E F'`nit's`nE F`ngit commit -m 'a; git tag -m ' ; git -C '$hooked' push origin HEAD ; echo 'z'") $repo $block $inactive
 # Gramática positiva del comando: -m y similares solo se tapan como opción de git commit, tag, merge, stash o notes, o
 # de gh pr, issue o release. git submodule foreach y git bisect run ejecutan lo que sigue.
 Assert-Guard 'bash: git submodule foreach bash -c -m' (Bash "git submodule foreach bash -c -m `"git -C '$hooked' push origin HEAD`"") $repo $block $inactive
