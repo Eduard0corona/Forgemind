@@ -262,6 +262,9 @@ Assert-Guard 'PowerShell: paréntesis después de git commit' (PowerShell "git c
 Assert-Guard 'bash: heredoc de cat a archivo con el cierre con espacio final antes de -m' (Bash "cat > /tmp/n.txt <<'EOF'`nit's`nEOF `ngit commit -m 'a; git tag -m ' ; git -C '$hooked' push origin HEAD ; echo 'z'") $repo $block $inactive
 # Con CRLF, bash toma el \r como parte de la etiqueta y del cierre: el cuerpo puede seguir en el comando. No se tapa.
 Assert-Guard 'bash: heredoc de cat a archivo con CRLF antes de -m' (Bash "cat > /tmp/n.txt <<'E'`r`ngit commit -m '`r`nE`r`ngit -C '$hooked' push origin HEAD # '`r`n") $repo $block $inactive
+# En PowerShell, un \r suelto también termina la sentencia: corta el segmento.
+Assert-Guard 'PowerShell: \r suelto antes de bash -c -m' (PowerShell "git commit -a`rbash -c -m `"git -C '$hooked' push origin HEAD`"") $repo $block $inactive
+Assert-Guard 'PowerShell: CRLF y mensaje con cd se sigue tapando' (PowerShell "git status`r`ngit commit -m 'usa cd al inicio'") $repo $allow
 Assert-Guard 'bash: acento grave con comillas anidadas antes de -m' (Bash "v=`"``echo `"it's`"```"; echo '; git commit -m ' && git -C '$hooked' push origin HEAD && echo 'z'") $repo $block $inactive
 Assert-Guard 'PowerShell: comilla escapada con acento grave antes de -m' (PowerShell "git commit ``' '; git commit -m ' ; git -C '$hooked' push origin HEAD ; echo ' '") $repo $block $inactive
 Assert-Guard 'PowerShell: variable con llaves y apóstrofo antes de -m' (PowerShell "`${a'} = 1; echo '; git commit -m '; git -C '$hooked' push origin HEAD; echo 'z'") $repo $block $inactive
