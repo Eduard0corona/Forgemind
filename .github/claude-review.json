@@ -4,6 +4,7 @@
   "hunt": "empty, null, zero, negative, limits and overflow, duplicates, items arriving out of order, overlapping or boundary ranges, retries and two requests or two workers at the same time, an expired lease, a process that dies between two writes, data of another owner, an exception on an error path, SQLite versus SQL Server.",
   "report": "correctness bugs, broken invariants of the spec and the plan, security issues, contract drift (HTTP status codes and payloads, infra/initial.sql against the EF model), unsafe dependency changes and missing tests for what the PR changes.",
   "blocker": "access to another owner's data or an ID returned before authorization, idempotency that lets the same request create two executions or invoke the provider twice, a lease or recovery path that loses, duplicates or overwrites work, an artifact published without COMPLETED in the same transaction (or the reverse), a provider other than Mock enabled, a simulated result presented as real research or a verdict presented as an approval, credentials or secrets in the repository, schema drift between SQLite, SQL Server and infra/initial.sql, a known vulnerable dependency, or weakened tests.",
+  "protected": ["/.github/workflows/", ".claude/", "/.githooks/", "CLAUDE.md", "CLAUDE.local.md", ".mcp.json", "/.github/claude-review.json", "/.github/scripts/", "/.github/pull_request_template.md", "/README.md", "/CONTRIBUTING.md", "/docs/SPEC-001-v0.2.md", "/docs/PLAN-001-Entrega-A.md", "/.github/CODEOWNERS"],
   "areas": [
     {
       "area": "domain-application",
