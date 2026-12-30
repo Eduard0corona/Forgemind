@@ -342,6 +342,7 @@ Assert-Guard 'R4 sed -i sobre un documento de reglas' (Bash "sed -i 's/a/b/' doc
 Assert-Guard 'R4 sed -i con un comodín que alcanza un documento de reglas' (Bash "sed -i 's/a/b/' docs/*.md") $factory $block
 Assert-Guard 'R4 sed -i sobre un documento no listado' (Bash "sed -i 's/a/b/' docs/notas.md") $factory $allow
 Assert-Guard 'R4 leer un documento de reglas'        (Bash 'cat docs/SPEC-001-v0.2.md') $factory $allow
+Assert-Guard 'R4 copiar una carpeta docs de otra ruta sobre el proyecto' (Bash 'cp -r ../ForgeMind/docs .') $factory $block
 # Sin la configuración, README.md no es protegido; en ForgeMind (sin marcador) la configuración se sigue editando.
 Remove-Item (Join-Path $factory '.github/claude-review.json')
 Assert-Guard 'R4 sin configuración, README.md se edita' (Edit (Join-Path $factory 'README.md')) $factory $allow
@@ -372,6 +373,7 @@ Assert-Guard 'R4 sin marcador: editar claude-review.json' (Edit (Join-Path $noMa
 Assert-Guard 'R4 sin marcador: editar un script de la revisión' (Edit (Join-Path $noMarker '.github/scripts/claude-review-summary.sh')) $noMarker $allow
 Assert-Guard 'R4 sin marcador: editar README.md listado' (Edit (Join-Path $noMarker 'README.md')) $noMarker $allow
 Assert-Guard 'R4 sin marcador: sed -i sobre un documento listado' (Bash "sed -i 's/a/b/' docs/SPEC-001-v0.2.md") $noMarker $allow
+Assert-Guard 'R4 sin marcador: copiar una carpeta docs sobre el proyecto' (Bash 'cp -r ../ForgeMind/docs .') $noMarker $allow
 Assert-Guard 'R4 workflow con barras invertidas' (@{ tool_name = 'PowerShell'; tool_input = @{ command = 'Set-Content .github\workflows\deploy.yml x' } }) $factory $block
 Assert-Guard 'R4 borrar todo .github'         (Bash 'rm -rf .github') $factory $block
 Assert-Guard 'R4 git rm de .github'           (Bash 'git rm -r .github/') $factory $block

@@ -355,7 +355,7 @@ function Get-ReviewRuleDocs([string] $root) {
 }
 
 # ¿Nombra el comando alguno de los documentos? Por la ruta relativa, por su nombre suelto, por una carpeta que lo
-# contiene o por un comodín que se puede expandir a él (las llaves cuentan siempre).
+# contiene (también una carpeta de otra ruta con el mismo nombre: cp -r ../otro/docs .) o por un comodín que se puede expandir a él (las llaves cuentan siempre).
 function Test-CommandNamesDoc([string] $command, [string[]] $docs) {
     if (-not $docs) { return $false }
     $tokens = @(foreach ($m in [regex]::Matches($command, '"([^"]+)"|''([^'']+)''|([^\s;&|<>()''"]+)')) {
@@ -367,7 +367,7 @@ function Test-CommandNamesDoc([string] $command, [string[]] $docs) {
         $tLeaf = ($t -split '/')[-1]
         foreach ($d in $docs) {
             $dLeaf = ($d -split '/')[-1]
-            if ($t -eq $d -or $t.EndsWith('/' + $d) -or $tLeaf -eq $dLeaf -or $d.StartsWith($t + '/')) { return $true }
+            if ($t -eq $d -or $t.EndsWith('/' + $d) -or $tLeaf -eq $dLeaf -or $d.StartsWith($t + '/') -or $d.StartsWith($tLeaf + '/')) { return $true }
             if ($t -match '[*?\[{]') {
                 if ($t -match '\{') { return $true }
                 if ($d -like $t -or $dLeaf -like $tLeaf -or $d -like ('*/' + $t)) { return $true }
