@@ -101,6 +101,9 @@ jobs:
       # PLAN-003 §6, cambios 2 a 4: configuración de la revisión por proyecto y veredicto del check claude-review.
       - run: pwsh -NoProfile -NonInteractive -File tests/review/review.Tests.ps1
         shell: pwsh
+      # PLAN-003 §5: CODEOWNERS de ForgeMind y la plantilla de ruleset y CODEOWNERS de los proyectos de la fábrica.
+      - run: pwsh -NoProfile -NonInteractive -File tests/ruleset/ruleset.Tests.ps1
+        shell: pwsh
 
   hooks:
     strategy:
