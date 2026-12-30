@@ -153,6 +153,19 @@ git -C $g add b.cs
 git -C $g commit -q -m 'b'
 git -C $g switch -q feature
 Assert-Git 'pre-merge-commit permite un merge normal' $g @('merge', '-q', '--no-ff', '--no-edit', 'limpia') $true
+# El par que permite de pre-applypatch: un parche limpio se aplica y queda su commit. format-patch -o escribe
+# el archivo con git, sin pasar por Set-Content, para que en Windows no cambien los finales de línea.
+git -C $g switch -q -c parche
+Set-Content (Join-Path $g 'c.cs') 'var c = 3;'
+git -C $g add c.cs
+git -C $g commit -q -m 'parche limpio'
+$patchDir = Join-Path ([IO.Path]::GetTempPath()) ("githooks-am-" + [guid]::NewGuid().ToString('N'))
+$cleanAm = @(git -C $g format-patch -1 -o $patchDir)[0]
+git -C $g switch -q feature
+Assert-Git 'pre-applypatch permite un parche limpio' $g @('am', '-q', $cleanAm) $true
+$count++
+if ((git -C $g log -1 --format=%s) -eq 'parche limpio' -and (Test-Path (Join-Path $g 'c.cs'))) { Write-Host 'ok   el commit del parche limpio queda en feature' }
+else { $failures++; Write-Host 'FAIL el commit del parche limpio no quedó en feature' }
 
 # Fallan cerrado: sin pwsh en el PATH, el hook rechaza. En Windows, git arma su propio PATH para los
 # hooks, así que el caso corre solo donde se puede quitar pwsh del PATH sin quitar sh.
@@ -169,6 +182,32 @@ if (-not $IsWindows) {
         $savedPath = $env:PATH
         try { $env:PATH = $emptyPath; $out = (& $gitExe -C $f @($case.a) 2>&1) -join "`n"; $code = $LASTEXITCODE }
         finally { $env:PATH = $savedPath }
+        if ($code -ne 0 -and $out -match 'se requiere pwsh') { Write-Host "ok   $($case.n)" }
+        else { $script:failures++; Write-Host "FAIL $($case.n) (código $code) $out" }
+    }
+    # pre-merge-commit y pre-applypatch, en un repositorio aparte con el índice limpio: un merge --no-ff y un
+    # parche de am que, con pwsh, pasarían.
+    $h = New-HookedRepo
+    & $gitExe -C $h switch -q -c otra
+    Set-Content (Join-Path $h 'otra.cs') 'var o = 1;'
+    & $gitExe -C $h add otra.cs
+    & $gitExe -C $h commit -q -m 'otra'
+    $cleanPatch = Join-Path ([IO.Path]::GetTempPath()) ("githooks-patch-" + [guid]::NewGuid().ToString('N') + '.patch')
+    & $gitExe -C $h format-patch -1 --stdout | Set-Content $cleanPatch
+    & $gitExe -C $h switch -q feature
+    Set-Content (Join-Path $h 'avance.cs') 'var a = 1;'
+    & $gitExe -C $h add avance.cs
+    & $gitExe -C $h commit -q -m 'avance'
+    if ($LASTEXITCODE -ne 0) { throw 'no se pudo preparar el repositorio de merge y am sin pwsh' }
+    $before = (& $gitExe -C $h rev-parse HEAD)
+    foreach ($case in @(@{ n = 'pre-merge-commit rechaza sin pwsh'; a = @('merge', '-q', '--no-ff', '--no-edit', 'otra'); undo = @('merge', '--abort') },
+                        @{ n = 'pre-applypatch rechaza sin pwsh'; a = @('am', '-q', $cleanPatch); undo = @('am', '--abort') })) {
+        $script:count++
+        $savedPath = $env:PATH
+        try { $env:PATH = $emptyPath; $out = (& $gitExe -C $h @($case.a) 2>&1) -join "`n"; $code = $LASTEXITCODE }
+        finally { $env:PATH = $savedPath }
+        & $gitExe -C $h @($case.undo) 2>$null
+        & $gitExe -C $h reset -q --hard $before
         if ($code -ne 0 -and $out -match 'se requiere pwsh') { Write-Host "ok   $($case.n)" }
         else { $script:failures++; Write-Host "FAIL $($case.n) (código $code) $out" }
     }
