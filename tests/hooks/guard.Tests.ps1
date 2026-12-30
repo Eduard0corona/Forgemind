@@ -337,7 +337,8 @@ Assert-Guard 'R4 editar un documento de reglas'      (Edit (Join-Path $factory '
 Assert-Guard 'R4 editar README.md listado'           (Edit (Join-Path $factory 'README.md')) $factory $block
 Assert-Guard 'R4 editar un documento no listado'     (Edit (Join-Path $factory 'docs/notas.md')) $factory $allow
 Assert-Guard 'R4 sed -i sobre un script de la revisión' (Bash "sed -i 's/exit 1/exit 0/' .github/scripts/claude-review-summary.sh") $factory $block
-Assert-Guard 'R4 redirigir a claude-review.json'     (Bash 'echo {} > .github/claude-review.json') $factory $block
+Assert-Guard 'R4 redirigir a claude-review.json'     (Bash 'echo x > .github/claude-review.json') $factory $block 'comando que escribe en una ruta protegida'
+Assert-Guard 'R4 copiar sobre claude-review.json'    (Bash 'cp /tmp/c.json .github/claude-review.json') $factory $block 'comando que escribe en una ruta protegida'
 Assert-Guard 'R4 sed -i sobre un documento de reglas' (Bash "sed -i 's/a/b/' docs/SPEC-001-v0.2.md") $factory $block
 Assert-Guard 'R4 sed -i con un comodín que alcanza un documento de reglas' (Bash "sed -i 's/a/b/' docs/*.md") $factory $block
 Assert-Guard 'R4 sed -i sobre un documento no listado' (Bash "sed -i 's/a/b/' docs/notas.md") $factory $allow
