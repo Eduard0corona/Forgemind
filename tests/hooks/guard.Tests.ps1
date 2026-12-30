@@ -326,6 +326,33 @@ Assert-Guard 'R4 leer un workflow'             (Bash 'cat .github/workflows/ci.y
 Assert-Guard 'R4 python sobre CODEOWNERS'      (Bash "python3 -c `"open('CODEOWNERS','w').write('')`"") $factory $block
 Assert-Guard 'R4 perl -pi sobre CLAUDE.md'     (Bash "perl -pi -e 's/a/b/' CLAUDE.md") $factory $block
 Assert-Guard 'R4 node sobre .mcp.json'         (Bash "node -e `"require('fs').writeFileSync('.mcp.json','{}')`"") $factory $block
+# La configuración de la revisión automática (PLAN-003 §5, condición 4): .github/claude-review.json, .github/scripts/ y
+# los documentos de reglas que esa configuración lista.
+New-Item -ItemType Directory (Join-Path $factory '.github') -Force | Out-Null
+New-Item -ItemType Directory (Join-Path $factory 'docs') -Force | Out-Null
+Set-Content (Join-Path $factory '.github/claude-review.json') '{ "rules": "docs/SPEC-001-v0.2.md (la línea base) y README.md." }'
+Assert-Guard 'R4 editar .github/claude-review.json'  (Edit (Join-Path $factory '.github/claude-review.json')) $factory $block
+Assert-Guard 'R4 editar un script de la revisión'    (Edit (Join-Path $factory '.github/scripts/claude-review-summary.sh')) $factory $block
+Assert-Guard 'R4 editar un documento de reglas'      (Edit (Join-Path $factory 'docs/SPEC-001-v0.2.md')) $factory $block
+Assert-Guard 'R4 editar README.md listado'           (Edit (Join-Path $factory 'README.md')) $factory $block
+Assert-Guard 'R4 editar un documento no listado'     (Edit (Join-Path $factory 'docs/notas.md')) $factory $allow
+Assert-Guard 'R4 sed -i sobre un script de la revisión' (Bash "sed -i 's/exit 1/exit 0/' .github/scripts/claude-review-summary.sh") $factory $block
+Assert-Guard 'R4 redirigir a claude-review.json'     (Bash 'echo {} > .github/claude-review.json') $factory $block
+Assert-Guard 'R4 sed -i sobre un documento de reglas' (Bash "sed -i 's/a/b/' docs/SPEC-001-v0.2.md") $factory $block
+Assert-Guard 'R4 sed -i con un comodín que alcanza un documento de reglas' (Bash "sed -i 's/a/b/' docs/*.md") $factory $block
+Assert-Guard 'R4 sed -i sobre un documento no listado' (Bash "sed -i 's/a/b/' docs/notas.md") $factory $allow
+Assert-Guard 'R4 leer un documento de reglas'        (Bash 'cat docs/SPEC-001-v0.2.md') $factory $allow
+# Sin la configuración, README.md no es protegido; en ForgeMind (sin marcador) la configuración se sigue editando.
+Remove-Item (Join-Path $factory '.github/claude-review.json')
+Assert-Guard 'R4 sin configuración, README.md se edita' (Edit (Join-Path $factory 'README.md')) $factory $allow
+Set-Content (Join-Path $factory '.github/claude-review.json') '{ "rules": "docs/SPEC-001-v0.2.md (la línea base) y README.md." }'
+# Si la configuración existe y no se puede leer (aquí, una carpeta), no se sabe qué documentos protege: se bloquea.
+$badConfig = New-Repo
+New-Item -ItemType Directory (Join-Path $badConfig '.claude') | Out-Null
+Set-Content (Join-Path $badConfig '.claude/fabrica.json') '{ "proyectoFabrica": true }'
+New-Item -ItemType Directory (Join-Path $badConfig '.github/claude-review.json') -Force | Out-Null
+Assert-Guard 'R4 configuración de la revisión ilegible: editar bloquea' (Edit (Join-Path $badConfig 'README.md')) $badConfig $block
+Assert-Guard 'R4 configuración de la revisión ilegible: sed -i bloquea' (Bash "sed -i 's/a/b/' README.md") $badConfig $block
 Assert-Guard 'R4 workflow con barras invertidas' (@{ tool_name = 'PowerShell'; tool_input = @{ command = 'Set-Content .github\workflows\deploy.yml x' } }) $factory $block
 Assert-Guard 'R4 borrar todo .github'         (Bash 'rm -rf .github') $factory $block
 Assert-Guard 'R4 git rm de .github'           (Bash 'git rm -r .github/') $factory $block

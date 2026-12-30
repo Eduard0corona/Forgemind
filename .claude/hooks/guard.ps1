@@ -195,11 +195,11 @@ function Test-RepoSettings([string] $command) {
     return $null
 }
 
-$ProtectedPathPattern = '(^|/)\.github/workflows/|(^|/)\.claude/|(^|/)\.githooks/|(^|/)CLAUDE\.md$|(^|/)\.mcp\.json$|(^|/)CODEOWNERS$'
+$ProtectedPathPattern = '(^|/)\.github/workflows/|(^|/)\.github/claude-review\.json$|(^|/)\.github/scripts/|(^|/)\.claude/|(^|/)\.githooks/|(^|/)CLAUDE\.md$|(^|/)\.mcp\.json$|(^|/)CODEOWNERS$'
 # Separadores repetidos y segmentos . (.github//workflows, .github\\workflows, .github/./workflows) cuentan.
 # Un comodín (*, ?, [ o {) en una ruta de .github (con la barra: api.github.com/…?x es un dominio), o justo después de .claude o de CLAUDE., se puede expandir a una
 # ruta protegida y también cuenta.
-$ProtectedInCommandPattern = '\.github(?:[\\/]+\.(?=[\\/]))*[\\/]+workflows|\.github(?:[\\/]+\.(?=[\\/]))*[\\/]*([\s''";&|),}]|$)|\.github(?:[\\/]+\.(?=[\\/]))*[\\/]+[^\s''";&|]*[*?\[{]|\.github[*?\[{]|\.claude([\\/]|[\s''";&|),}*?\[{]|$)|\.githooks|CLAUDE\.(md|[*?\[{])|\.mcp\.json|CODEOWNERS'
+$ProtectedInCommandPattern = '\.github(?:[\\/]+\.(?=[\\/]))*[\\/]+(?:workflows|scripts|claude-review)|\.github(?:[\\/]+\.(?=[\\/]))*[\\/]*([\s''";&|),}]|$)|\.github(?:[\\/]+\.(?=[\\/]))*[\\/]+[^\s''";&|]*[*?\[{]|\.github[*?\[{]|\.claude([\\/]|[\s''";&|),}*?\[{]|$)|\.githooks|CLAUDE\.(md|[*?\[{])|\.mcp\.json|CODEOWNERS'
 # Un comodín después de un prefijo de dos o más caracteres de un nombre protegido (.githoo*, .git*, CLAUDE*,
 # CLAUDE?md, .mcp*, CODEOWN*) se puede expandir a él.
 $ProtectedGlobPrefixes = foreach ($name in '.github', '.githooks', '.claude', '.mcp.json') {
@@ -323,6 +323,46 @@ function Test-UncPath([string] $path) {
     return $path.Trim().Trim([char]39, [char]34) -match '^[\\/]{2}[\w.$-]+(?:@SSL)?(?:@\d+)?[\\/][^\\/\s]|^\\\\[?.]\\UNC\\'
 }
 
+# Documentos de reglas que lista la configuración de la revisión del proyecto (.github/claude-review.json): también son
+# rutas protegidas (PLAN-003 §5, condición 4). Se toman las rutas con extensión de documento que aparecen en el texto
+# del archivo, sin interpretar el JSON: si la lista cambia de campo, se protege de más, nunca de menos. Sin el archivo
+# no hay documentos; si existe y no se puede leer, devuelve $null (indeterminado) y quien llama bloquea.
+function Get-ReviewRuleDocs([string] $root) {
+    $config = Join-Path $root '.github/claude-review.json'
+    $kind = Get-PathKind $config
+    if ($kind -eq 'ausente') { return ,@() }
+    if ($kind -ne 'archivo') { return $null }
+    try { $text = Get-Content -LiteralPath $config -Raw -ErrorAction Stop } catch { return $null }
+    if ($null -eq $text) { return ,@() }
+    $docs = @(foreach ($m in [regex]::Matches($text, '(?<![\w./\\-])[\w-]+(?:[\\/][\w.-]+)*\.(?:md|markdown|txt|rst|adoc|json|ya?ml)(?![\w-])')) {
+        ($m.Value -replace '\\', '/') -replace '^\./', ''
+    })
+    return ,$docs
+}
+
+# ¿Nombra el comando alguno de los documentos? Por la ruta relativa, por su nombre suelto, por una carpeta que lo
+# contiene o por un comodín que se puede expandir a él (las llaves cuentan siempre).
+function Test-CommandNamesDoc([string] $command, [string[]] $docs) {
+    if (-not $docs) { return $false }
+    $tokens = @(foreach ($m in [regex]::Matches($command, '"([^"]+)"|''([^'']+)''|([^\s;&|<>()''"]+)')) {
+        $v = if ($m.Groups[1].Success) { $m.Groups[1].Value } elseif ($m.Groups[2].Success) { $m.Groups[2].Value } else { $m.Groups[3].Value }
+        (($v -replace '\\', '/') -replace '^(?:\./)+', '').TrimEnd('/')
+    })
+    foreach ($t in $tokens) {
+        if (-not $t -or $t -eq '.') { continue }
+        $tLeaf = ($t -split '/')[-1]
+        foreach ($d in $docs) {
+            $dLeaf = ($d -split '/')[-1]
+            if ($t -eq $d -or $t.EndsWith('/' + $d) -or $tLeaf -eq $dLeaf -or $d.StartsWith($t + '/')) { return $true }
+            if ($t -match '[*?\[{]') {
+                if ($t -match '\{') { return $true }
+                if ($d -like $t -or $dLeaf -like $tLeaf -or $d -like ('*/' + $t)) { return $true }
+            }
+        }
+    }
+    return $false
+}
+
 function Get-CommandTargetDirs([string] $command, [string] $dir) {
     # Directorios donde un comando puede escribir: el de la sesión, los de git -C y cd, los de las rutas absolutas,
     # los de las rutas pegadas a una opción y los de las rutas relativas que nombran una ruta protegida
@@ -441,6 +481,14 @@ try {
             @(Get-CommandTargetDirs $command $dir | Where-Object { $_ -eq 'unc:' -or (Test-FactoryProject $_) }).Count -gt 0) {
             $reason = 'comando que escribe en una ruta protegida'
         }
+        # Documentos de reglas de la revisión en los proyectos de la fábrica a los que llega el comando.
+        if (-not $reason -and $command -match $WriteIndicator) {
+            foreach ($d in @(Get-CommandTargetDirs $command $dir | Where-Object { $_ -ne 'unc:' -and (Test-FactoryProject $_) })) {
+                $docs = Get-ReviewRuleDocs (Get-RepoRoot $d)
+                if ($null -eq $docs) { $reason = 'comando en un proyecto cuya configuración de la revisión no se pudo leer'; break }
+                if (Test-CommandNamesDoc $command $docs) { $reason = 'comando que escribe en un documento de reglas de la revisión'; break }
+            }
+        }
     }
     elseif ($tool -in @('Edit', 'Write', 'MultiEdit', 'NotebookEdit')) {
         $path = [string]$(if ($event.tool_input.file_path) { $event.tool_input.file_path } else { $event.tool_input.notebook_path })
@@ -465,6 +513,12 @@ try {
             if (((Test-FactoryProject $dir) -and ($rel -match $ProtectedPathPattern -or $sessionRel -match $ProtectedPathPattern)) -or
                 ((Test-FactoryProject $targetDir) -and $rel -match $ProtectedPathPattern)) {
                 $reason = "edición de una ruta protegida: $path"
+            }
+            # Documentos de reglas que lista la configuración de la revisión del proyecto del archivo.
+            elseif ((Test-FactoryProject $targetDir) -or (Test-FactoryProject $dir)) {
+                $docs = Get-ReviewRuleDocs $(if ($root) { $root } else { $targetDir })
+                if ($null -eq $docs) { $reason = "edición en un proyecto cuya configuración de la revisión no se pudo leer: $path" }
+                elseif ($docs -contains $rel) { $reason = "edición de un documento de reglas de la revisión: $path" }
             }
         }
     }
