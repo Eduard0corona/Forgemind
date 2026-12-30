@@ -112,7 +112,7 @@ function Invoke-Config([string] $name, [string] $json, [int] $expected, [string]
     Assert-True $name ($code -eq $expected -and ($mustSay -eq '' -or ($out + $written) -match [regex]::Escape($mustSay))) "código $code; $out"
 }
 
-$common = '"project": "P", "rules": "README.md", "hunt": "h", "report": "r", "blocker": "b"'
+$common = '"project": "P", "rules": "README.md", "hunt": "h", "report": "r", "blocker": "b", "protected": ["CLAUDE.md"]'
 Invoke-Config 'Configuración que cubre todo el diff: válida y con salidas' ('{' + $common + ', "areas": [{"area": "code", "title": "Código", "paths": "src tests", "focus": "f"}, {"area": "rest", "title": "Lo demás", "paths": ". :(exclude)src :(exclude)tests", "focus": "f"}]}') 0 'area_ids=code rest'
 Invoke-Config 'Rojo: un archivo del diff fuera de todas las áreas (M1)' ('{' + $common + ', "areas": [{"area": "code", "title": "Código", "paths": "src tests", "focus": "f"}]}') 1 'scripts/deploy.sh'
 Invoke-Config 'Rojo: un renombre esconde el borrado de una ruta sin área' ('{' + $common + ', "areas": [{"area": "code", "title": "Código", "paths": "src tests scripts", "focus": "f"}]}') 1 'old/legacy.sh'

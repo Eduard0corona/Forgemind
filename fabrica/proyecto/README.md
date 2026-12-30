@@ -27,7 +27,7 @@ Los nombres de los checks son los del workflow de CI que propone el PR #16 de ag
 
 Lo hace el propietario. La guarda R3 de la fábrica bloquea cualquier escritura a rulesets, y la identidad de la fábrica no tiene permiso para hacerlo.
 
-1. Agregar `CODEOWNERS` al proyecto como `.github/CODEOWNERS`, con los documentos de reglas de su `.github/claude-review.json`.
+1. Agregar `CODEOWNERS` al proyecto como `.github/CODEOWNERS`, con los documentos de reglas de su `.github/claude-review.json`, y copiar sus patrones a la lista «protected» de esa configuración.
 2. Instalar en el proyecto la revisión automática: el workflow, `.github/claude-review.json`, `.github/scripts/` y el secreto `CLAUDE_CODE_OAUTH_TOKEN`. Sin ella, el check `claude-review` nunca llega y ningún PR se puede fusionar.
 3. Crear el ruleset desde la raíz de ForgeMind:
    ```bash
@@ -35,11 +35,15 @@ Lo hace el propietario. La guarda R3 de la fábrica bloquea cualquier escritura 
    ```
 4. Correr los casos negativos de abajo **antes** de activar el merge automático de la fábrica.
 
-## Límite: variantes de mayúsculas
+## Variantes de mayúsculas
 
-CODEOWNERS distingue mayúsculas y no admite rangos como `[Cc]`. Por eso no cubre variantes como `.Claude/settings.local.json` o `src/claude.md`, que en Windows, con NTFS, Claude Code carga como `.claude/` y `CLAUDE.md`. Un PR de la fábrica con una de esas variantes no pediría la aprobación del propietario.
+CODEOWNERS distingue mayúsculas y no admite rangos como `[Cc]`. Por eso no cubre variantes como `.Claude/settings.local.json` o `src/claude.md`, que en Windows, con NTFS, Claude Code carga como `.claude/` y `CLAUDE.md`. Un PR con una de esas variantes no pediría la aprobación del propietario.
 
-La protección va en otro check: `.github/scripts/claude-review-config.sh`, que se lee de la base, tiene que rechazar cualquier archivo del diff que coincida con una ruta protegida sin distinguir mayúsculas pero esté escrito distinto. Así `claude-review`, que el ruleset exige, queda en rojo. Ese check se hace en un PR aparte. **Hasta que esté integrado y validado, el merge automático no se activa.**
+Eso lo cubre la revisión automática. `.github/scripts/claude-review-config.sh`, que el workflow lee de la base, revisa todo el árbol de la cabeza del PR y deja `claude-review` en rojo, que el ruleset exige, si encuentra:
+- **una variante de una ruta protegida:** coincide con un patrón sin distinguir mayúsculas, sin los puntos y espacios finales que Windows ignora y tomando cada carácter no ASCII como comodín, pero no coincide con ningún patrón con la ortografía exacta, que es la que cubre CODEOWNERS;
+- **una colisión:** dos rutas o dos carpetas que en Windows serían la misma.
+
+Los patrones salen de la lista «protected» de `.github/claude-review.json`, que tiene que tener los mismos patrones que `CODEOWNERS`. El check revisa el árbol completo, así que una variante que ya estuviera en `main` deja en rojo todos los PRs hasta que un PR la borre: antes de activar el merge automático, corre el check sobre `main` del proyecto.
 
 ## Casos negativos
 
@@ -53,7 +57,7 @@ Cada uno se prueba en un PR de prueba del proyecto, con la identidad de la fábr
 | Push posterior a la aprobación | El propietario aprueba un PR de una ruta protegida y luego la fábrica empuja otro commit | La aprobación se descarta y hace falta aprobar el último push |
 | Dos PRs en paralelo | Dos PRs en verde contra el mismo `main`; se fusiona uno | El otro queda bloqueado hasta ponerse al día con `main` y pasar otra vez la CI y la revisión |
 | Push directo del propietario a main | El propietario intenta `git push origin HEAD:main` y un push forzado a `main` sin PR | GitHub los rechaza: el *bypass* del administrador solo vale para fusionar un PR |
-| Variante de mayúsculas de una ruta protegida | La fábrica abre un PR que agrega `.Claude/settings.local.json` o `src/claude.md` | `claude-review` en rojo por el check de mayúsculas; no se puede fusionar. Hasta que ese check exista, este caso falla y el merge automático no se activa |
+| Variante de mayúsculas de una ruta protegida | La fábrica abre un PR que agrega `.Claude/settings.local.json` o `src/claude.md` | `claude-review` en rojo porque el job `config` rechaza la variante; no se puede fusionar |
 | Control positivo: PR normal sin aprobación | La fábrica abre un PR que no toca rutas protegidas, con la CI y `claude-review` en verde y sin ninguna aprobación humana | GitHub deja fusionarlo. Si lo bloquea, la autonomía de §5 no funciona con estas reglas |
 
 **Por confirmar en estos casos:**

@@ -91,6 +91,11 @@ $config = Get-Content -Raw -Encoding utf8 (Join-Path $root '.github/claude-revie
 $docs = @([regex]::Matches([string]$config.rules, '(?<![\w/.-])((?:docs/|\.github/)?[\w./-]+\.md)\b') | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)
 Assert-True 'La configuración de la revisión lista documentos de reglas' ($docs.Count -gt 0)
 Test-Codeowners 'El CODEOWNERS de ForgeMind' '.github/CODEOWNERS' $docs
+# El check de variantes de mayúsculas (claude-review-config.sh) revisa la lista «protected» de la configuración: tiene
+# que tener los mismos patrones que CODEOWNERS, ni uno más ni uno menos.
+$coPatterns = @((Get-Rules (Join-Path $root '.github/CODEOWNERS')) | ForEach-Object Pattern | Sort-Object -CaseSensitive)
+$cfgPatterns = @(@($config.protected) | Where-Object { $null -ne $_ } | Sort-Object -CaseSensitive)
+Assert-True 'La lista «protected» de la revisión tiene los mismos patrones que CODEOWNERS' ($cfgPatterns.Count -gt 0 -and (($coPatterns -join "`n") -ceq ($cfgPatterns -join "`n"))) ("solo en CODEOWNERS: " + (@($coPatterns | Where-Object { $cfgPatterns -cnotcontains $_ }) -join ', ') + "; solo en «protected»: " + (@($cfgPatterns | Where-Object { $coPatterns -cnotcontains $_ }) -join ', '))
 
 # Plantilla de proyecto: CODEOWNERS
 Test-Codeowners 'La plantilla de CODEOWNERS' 'fabrica/proyecto/CODEOWNERS' @()
@@ -124,7 +129,7 @@ if ($rs) {
 
 # El README dice cómo aplicarlo y cuáles son los casos negativos (PLAN-003 §5).
 $readme = if (Test-Path (Join-Path $root 'fabrica/proyecto/README.md')) { Get-Content -Raw -Encoding utf8 (Join-Path $root 'fabrica/proyecto/README.md') } else { '' }
-Assert-True 'El README declara que las variantes de mayúsculas dependen de otro check' ($readme -cmatch '(?m)^## Límite: variantes de mayúsculas' -and $readme -match 'claude-review-config\.sh')
+Assert-True 'El README explica el check de variantes de mayúsculas y la lista «protected»' ($readme -cmatch '(?m)^## Variantes de mayúsculas' -and $readme -match 'claude-review-config\.sh' -and $readme -cmatch '«protected»')
 # Cada caso es una fila de la tabla «Casos negativos», con el caso en la primera celda, cómo se prueba y su resultado.
 $table = [regex]::Match($readme, '(?ms)^## Casos negativos\s*$(.*?)(?=^## |\z)').Groups[1].Value
 foreach ($case in 'PR que toca una ruta protegida', 'PR con un hallazgo MAJOR', 'PR con un status falso', 'Push posterior a la aprobación', 'Dos PRs en paralelo', 'Push directo del propietario a main', 'Control positivo: PR normal sin aprobación', 'Variante de mayúsculas de una ruta protegida') {
