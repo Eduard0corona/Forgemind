@@ -327,6 +327,19 @@ function Test-UncPath([string] $path) {
 # rutas protegidas (PLAN-003 §5, condición 4). Se toman las rutas con extensión de documento que aparecen en el texto
 # del archivo, sin interpretar el JSON: si la lista cambia de campo, se protege de más, nunca de menos. Sin el archivo
 # no hay documentos; si existe y no se puede leer, devuelve $null (indeterminado) y quien llama bloquea.
+# Raíz del proyecto para la configuración de la revisión: la del repositorio o, fuera de uno, la carpeta del marcador
+# más cercano (como Get-ProjectState). Si no hay ninguna, la propia carpeta.
+function Get-ProjectRoot([string] $dir) {
+    $root = (& git -C $dir rev-parse --show-toplevel 2>$null)
+    if ($LASTEXITCODE -eq 0 -and $root) { return [string]$root }
+    $d = $dir
+    while ($d) {
+        if ((Get-PathKind (Join-Path $d '.claude/fabrica.json')) -ne 'ausente') { return $d }
+        $d = [IO.Path]::GetDirectoryName($d)
+    }
+    return $dir
+}
+
 function Get-ReviewRuleDocs([string] $root) {
     $config = Join-Path $root '.github/claude-review.json'
     $kind = Get-PathKind $config
@@ -334,8 +347,9 @@ function Get-ReviewRuleDocs([string] $root) {
     if ($kind -ne 'archivo') { return $null }
     try { $text = Get-Content -LiteralPath $config -Raw -ErrorAction Stop } catch { return $null }
     if ($null -eq $text) { return ,@() }
-    $docs = @(foreach ($m in [regex]::Matches($text, '(?<![\w./\\-])[\w-]+(?:[\\/][\w.-]+)*\.(?:md|markdown|txt|rst|adoc|json|ya?ml)(?![\w-])')) {
-        ($m.Value -replace '\\', '/') -replace '^\./', ''
+    # Con . al inicio de un segmento (.github/REVIEW.md, ./docs/x.md) y sin distinguir mayúsculas en la extensión.
+    $docs = @(foreach ($m in [regex]::Matches($text, '(?i)(?<![\w/\\.-])(?:\.{1,2}[\\/])*\.?[\w-][\w.-]*(?:[\\/][\w.-]+)*\.(?:md|markdown|txt|rst|adoc|json|ya?ml)(?![\w-])')) {
+        ($m.Value -replace '\\', '/') -replace '^(?:\./)+', ''
     })
     return ,$docs
 }
@@ -484,9 +498,12 @@ try {
         # Documentos de reglas de la revisión en los proyectos de la fábrica a los que llega el comando.
         if (-not $reason -and $command -match $WriteIndicator) {
             foreach ($d in @(Get-CommandTargetDirs $command $dir | Where-Object { $_ -ne 'unc:' -and (Test-FactoryProject $_) })) {
-                $docs = Get-ReviewRuleDocs (Get-RepoRoot $d)
+                $projectRoot = Get-ProjectRoot $d
+                $docs = Get-ReviewRuleDocs $projectRoot
                 if ($null -eq $docs) { $reason = 'comando en un proyecto cuya configuración de la revisión no se pudo leer'; break }
-                if (Test-CommandNamesDoc $command $docs) { $reason = 'comando que escribe en un documento de reglas de la revisión'; break }
+                # Las rutas del comando se comparan también relativas a la raíz del proyecto (../docs/x.md desde src/).
+                $relDocs = @($docs | ForEach-Object { $full = Join-Path $projectRoot $_; [IO.Path]::GetRelativePath($d, $full) -replace '\\', '/' })
+                if ((Test-CommandNamesDoc $command $docs) -or (Test-CommandNamesDoc $command $relDocs)) { $reason = 'comando que escribe en un documento de reglas de la revisión'; break }
             }
         }
     }
@@ -516,9 +533,11 @@ try {
             }
             # Documentos de reglas que lista la configuración de la revisión del proyecto del archivo.
             elseif ((Test-FactoryProject $targetDir) -or (Test-FactoryProject $dir)) {
-                $docs = Get-ReviewRuleDocs $(if ($root) { $root } else { $targetDir })
+                $projectRoot = Get-ProjectRoot $targetDir
+                $docs = Get-ReviewRuleDocs $projectRoot
+                $projectRel = Get-RelativePath $target $projectRoot
                 if ($null -eq $docs) { $reason = "edición en un proyecto cuya configuración de la revisión no se pudo leer: $path" }
-                elseif ($docs -contains $rel) { $reason = "edición de un documento de reglas de la revisión: $path" }
+                elseif ($docs -contains $projectRel -or $docs -contains $rel) { $reason = "edición de un documento de reglas de la revisión: $path" }
             }
         }
     }

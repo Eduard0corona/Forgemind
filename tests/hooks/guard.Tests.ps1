@@ -353,6 +353,25 @@ Set-Content (Join-Path $badConfig '.claude/fabrica.json') '{ "proyectoFabrica": 
 New-Item -ItemType Directory (Join-Path $badConfig '.github/claude-review.json') -Force | Out-Null
 Assert-Guard 'R4 configuración de la revisión ilegible: editar bloquea' (Edit (Join-Path $badConfig 'README.md')) $badConfig $block
 Assert-Guard 'R4 configuración de la revisión ilegible: sed -i bloquea' (Bash "sed -i 's/a/b/' README.md") $badConfig $block
+# Documentos de reglas que empiezan con . o con la extensión en mayúsculas.
+$dotDocs = New-Repo
+New-Item -ItemType Directory (Join-Path $dotDocs '.claude') | Out-Null
+Set-Content (Join-Path $dotDocs '.claude/fabrica.json') '{ "proyectoFabrica": true }'
+New-Item -ItemType Directory (Join-Path $dotDocs '.github') -Force | Out-Null
+Set-Content (Join-Path $dotDocs '.github/claude-review.json') '{ "rules": ".github/REVIEW.md, ./docs/reglas.md y RULES.MD" }'
+Assert-Guard 'R4 documento de reglas en .github/' (Edit (Join-Path $dotDocs '.github/REVIEW.md')) $dotDocs $block
+Assert-Guard 'R4 documento de reglas listado con ./' (Edit (Join-Path $dotDocs 'docs/reglas.md')) $dotDocs $block
+Assert-Guard 'R4 documento de reglas con la extensión en mayúsculas' (Edit (Join-Path $dotDocs 'RULES.MD')) $dotDocs $block
+Assert-Guard 'R4 redirigir a un documento de reglas en .github/' (Bash 'echo x > .github/REVIEW.md') $dotDocs $block
+# Sin marcador (como ForgeMind), la configuración de la revisión y sus documentos se siguen editando.
+$noMarker = New-Repo
+New-Item -ItemType Directory (Join-Path $noMarker '.github/scripts') -Force | Out-Null
+New-Item -ItemType Directory (Join-Path $noMarker 'docs') -Force | Out-Null
+Set-Content (Join-Path $noMarker '.github/claude-review.json') '{ "rules": "docs/SPEC-001-v0.2.md y README.md" }'
+Assert-Guard 'R4 sin marcador: editar claude-review.json' (Edit (Join-Path $noMarker '.github/claude-review.json')) $noMarker $allow
+Assert-Guard 'R4 sin marcador: editar un script de la revisión' (Edit (Join-Path $noMarker '.github/scripts/claude-review-summary.sh')) $noMarker $allow
+Assert-Guard 'R4 sin marcador: editar README.md listado' (Edit (Join-Path $noMarker 'README.md')) $noMarker $allow
+Assert-Guard 'R4 sin marcador: sed -i sobre un documento listado' (Bash "sed -i 's/a/b/' docs/SPEC-001-v0.2.md") $noMarker $allow
 Assert-Guard 'R4 workflow con barras invertidas' (@{ tool_name = 'PowerShell'; tool_input = @{ command = 'Set-Content .github\workflows\deploy.yml x' } }) $factory $block
 Assert-Guard 'R4 borrar todo .github'         (Bash 'rm -rf .github') $factory $block
 Assert-Guard 'R4 git rm de .github'           (Bash 'git rm -r .github/') $factory $block
@@ -387,6 +406,17 @@ $noGitFactory = New-Folder 'nogit'
 New-Item -ItemType Directory (Join-Path $noGitFactory '.claude') | Out-Null
 Set-Content (Join-Path $noGitFactory '.claude/fabrica.json') '{ "proyectoFabrica": true }'
 $noGitPlain = New-Folder 'nogitplain'
+# Proyecto de la fábrica sin .git: la configuración se busca en la carpeta del marcador.
+$noGitRules = New-Folder 'nogitrules'
+New-Item -ItemType Directory (Join-Path $noGitRules '.claude') | Out-Null
+Set-Content (Join-Path $noGitRules '.claude/fabrica.json') '{ "proyectoFabrica": true }'
+New-Item -ItemType Directory (Join-Path $noGitRules '.github') -Force | Out-Null
+New-Item -ItemType Directory (Join-Path $noGitRules 'docs') -Force | Out-Null
+New-Item -ItemType Directory (Join-Path $noGitRules 'src') -Force | Out-Null
+Set-Content (Join-Path $noGitRules '.github/claude-review.json') '{ "rules": "docs/SPEC.md" }'
+Assert-Guard 'R4 sin .git: editar un documento de reglas' (Edit (Join-Path $noGitRules 'docs/SPEC.md')) $noGitRules $block
+Assert-Guard 'R4 sin .git: sed -i sobre un documento de reglas desde un subdirectorio' (Bash "sed -i 's/a/b/' ../docs/SPEC.md") (Join-Path $noGitRules 'src') $block
+Assert-Guard 'R4 sin .git: editar código' (Edit (Join-Path $noGitRules 'src/App.cs')) $noGitRules $allow
 Assert-Guard 'R4 fábrica sin .git: Write de un workflow con la carpeta existente' (WriteFile (Join-Path $noGitFactory '.github/workflows/x.yml')) $forge $block
 Assert-Guard 'R4 fábrica sin .git: redirección a un workflow' (Bash "echo x > '$(Join-Path $noGitFactory '.github/workflows/x.yml')'") $forge $block
 Assert-Guard 'R4 carpeta sin .git ni marcador: Write de un workflow' (WriteFile (Join-Path $noGitPlain '.github/workflows/x.yml')) $forge $allow

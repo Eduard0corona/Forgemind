@@ -126,8 +126,9 @@ function Test-ImplementarText([string] $SkillText) {
     # Rutas protegidas: no las edita, y si el propietario agrega el archivo, retoma desde el paso 3 sobre el head nuevo.
     $paths = '`.github/workflows/`', '`.claude/`', '`.githooks/`', '`CLAUDE.md`', '`.mcp.json`', '`CODEOWNERS`'
     $noEdit = [regex]::Match($protected, '(?m)^La fábrica \*\*no edita\*\*[^\n]*').Value
-    Add-Check 'no-edita-protegidas' '/implementar, «Rutas protegidas»: no edita ninguna de las seis rutas y no escribe el archivo protegido' (
+    Add-Check 'no-edita-protegidas' '/implementar, «Rutas protegidas»: no edita ninguna de las seis rutas ni la configuración de la revisión, y no escribe el archivo protegido' (
         @($paths | Where-Object { -not $noEdit.Contains($_) }).Count -eq 0 -and
+        $noEdit.Contains('ni la configuración de la revisión automática') -and
         (Get-NumberedStep $protected 2) -match '^2\. No escribas el archivo protegido\.')
     Add-Check 'retoma-head-nuevo' '/implementar, «Rutas protegidas»: con el archivo del propietario retoma desde el paso 3 sobre el head nuevo' (
         $protected -match 'retoma desde el paso 3 de «PR» sobre el head nuevo' -and
@@ -215,6 +216,8 @@ $implementarFixtures = @(
        Antes = 'la revisión cubrió todo el diff (sin «Revisión incompleta»), y '; Despues = '' }
     @{ Nombre = 'sin .githooks/ en las rutas protegidas'; Clave = 'no-edita-protegidas'
        Antes = '`.claude/`, `.githooks/`, '; Despues = '`.claude/`, ' }
+    @{ Nombre = 'sin la configuración de la revisión en las rutas protegidas'; Clave = 'no-edita-protegidas'
+       Antes = '`CODEOWNERS` ni la configuración de la revisión automática'; Despues = 'ni `CODEOWNERS`' }
     @{ Nombre = 'escribe el archivo protegido'; Clave = 'no-edita-protegidas'
        Antes = '2. No escribas el archivo protegido.'; Despues = '2. Escribe el archivo protegido.' }
     @{ Nombre = 'no retoma sobre el head nuevo'; Clave = 'retoma-head-nuevo'
