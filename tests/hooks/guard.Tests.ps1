@@ -374,6 +374,11 @@ Assert-Guard 'R4 sin marcador: editar un script de la revisión' (Edit (Join-Pat
 Assert-Guard 'R4 sin marcador: editar README.md listado' (Edit (Join-Path $noMarker 'README.md')) $noMarker $allow
 Assert-Guard 'R4 sin marcador: sed -i sobre un documento listado' (Bash "sed -i 's/a/b/' docs/SPEC-001-v0.2.md") $noMarker $allow
 Assert-Guard 'R4 sin marcador: copiar una carpeta docs sobre el proyecto' (Bash 'cp -r ../ForgeMind/docs .') $noMarker $allow
+# Una ruta UNC cuenta como de la fábrica y su configuración no se lee: un archivo con extensión de documento ahí se
+# bloquea (podría ser un documento de reglas); el código se sigue editando.
+Assert-Guard 'R4 UNC: escribir un documento' (WriteFile '\\srv\share\proj\docs\SPEC-001-v0.2.md') $noMarker $block
+Assert-Guard 'R4 UNC: escribir código' (WriteFile '\\srv\share\proj\src\App.cs') $noMarker $allow
+Assert-Guard 'R4 UNC: Set-Content sobre un documento' (PowerShell 'Set-Content \\srv\share\clon\docs\SPEC-001-v0.2.md x') $noMarker $block
 Assert-Guard 'R4 workflow con barras invertidas' (@{ tool_name = 'PowerShell'; tool_input = @{ command = 'Set-Content .github\workflows\deploy.yml x' } }) $factory $block
 Assert-Guard 'R4 borrar todo .github'         (Bash 'rm -rf .github') $factory $block
 Assert-Guard 'R4 git rm de .github'           (Bash 'git rm -r .github/') $factory $block
@@ -419,6 +424,11 @@ Set-Content (Join-Path $noGitRules '.github/claude-review.json') '{ "rules": "do
 Assert-Guard 'R4 sin .git: editar un documento de reglas' (Edit (Join-Path $noGitRules 'docs/SPEC.md')) $noGitRules $block
 Assert-Guard 'R4 sin .git: sed -i sobre un documento de reglas desde un subdirectorio' (Bash "sed -i 's/a/b/' ../docs/SPEC.md") (Join-Path $noGitRules 'src') $block
 Assert-Guard 'R4 sin .git: editar código' (Edit (Join-Path $noGitRules 'src/App.cs')) $noGitRules $allow
+New-Item -ItemType Directory (Join-Path $noGitRules 'otra') -Force | Out-Null
+Assert-Guard 'R4 sin .git: borrar desde src la carpeta de un documento de reglas' (Bash 'rm -rf ../docs') (Join-Path $noGitRules 'src') $block
+Assert-Guard 'R4 sin .git: borrar desde src una carpeta sin documentos de reglas' (Bash 'rm -rf ../otra') (Join-Path $noGitRules 'src') $allow
+# Solo la comparación relativa a la raíz del proyecto ve que .. desde src contiene docs/SPEC.md.
+Assert-Guard 'R4 sin .git: borrar desde src la carpeta padre con los documentos de reglas' (Bash 'rm -rf ..') (Join-Path $noGitRules 'src') $block
 Assert-Guard 'R4 fábrica sin .git: Write de un workflow con la carpeta existente' (WriteFile (Join-Path $noGitFactory '.github/workflows/x.yml')) $forge $block
 Assert-Guard 'R4 fábrica sin .git: redirección a un workflow' (Bash "echo x > '$(Join-Path $noGitFactory '.github/workflows/x.yml')'") $forge $block
 Assert-Guard 'R4 carpeta sin .git ni marcador: Write de un workflow' (WriteFile (Join-Path $noGitPlain '.github/workflows/x.yml')) $forge $allow

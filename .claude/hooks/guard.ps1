@@ -497,7 +497,12 @@ try {
         }
         # Documentos de reglas de la revisión en los proyectos de la fábrica a los que llega el comando.
         if (-not $reason -and $command -match $WriteIndicator) {
-            foreach ($d in @(Get-CommandTargetDirs $command $dir | Where-Object { $_ -ne 'unc:' -and (Test-FactoryProject $_) })) {
+            $targets = @(Get-CommandTargetDirs $command $dir)
+            # Con un destino UNC, su configuración no se lee: un argumento con extensión de documento podría ser uno de reglas.
+            if ($targets -contains 'unc:' -and $command -match '(?i)\.(?:md|markdown|txt|rst|adoc|json|ya?ml)(?=$|[\s;&|)''"])') {
+                $reason = 'comando que escribe un posible documento de reglas en una ruta de red'
+            }
+            foreach ($d in @($targets | Where-Object { -not $reason -and $_ -ne 'unc:' -and (Test-FactoryProject $_) })) {
                 $projectRoot = Get-ProjectRoot $d
                 $docs = Get-ReviewRuleDocs $projectRoot
                 if ($null -eq $docs) { $reason = 'comando en un proyecto cuya configuración de la revisión no se pudo leer'; break }
@@ -514,6 +519,8 @@ try {
         # Una ruta UNC no se resuelve: cuenta como de la fábrica.
         if (Test-UncPath $path) {
             if (($path -replace '\\', '/') -match $ProtectedPathPattern) { $reason = "edición de una ruta protegida: $path" }
+            # Su configuración de la revisión no se lee: un archivo con extensión de documento podría ser uno de reglas.
+            elseif ($path -match '(?i)\.(?:md|markdown|txt|rst|adoc|json|ya?ml)$') { $reason = "edición de un posible documento de reglas en una ruta de red: $path" }
         }
         else {
             $target = Resolve-TargetPath $path $dir
