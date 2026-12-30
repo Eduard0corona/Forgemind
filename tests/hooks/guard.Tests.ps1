@@ -380,6 +380,9 @@ Assert-Guard 'R4 sin marcador: copiar una carpeta docs sobre el proyecto' (Bash 
 Assert-Guard 'R4 UNC: escribir un documento' (WriteFile '\\srv\share\proj\docs\SPEC-001-v0.2.md') $noMarker $block
 Assert-Guard 'R4 UNC: escribir código' (WriteFile '\\srv\share\proj\src\App.cs') $noMarker $allow
 Assert-Guard 'R4 UNC: Set-Content sobre un documento' (PowerShell 'Set-Content \\srv\share\clon\docs\SPEC-001-v0.2.md x') $noMarker $block
+Assert-Guard 'R4 UNC: Set-Content sobre código' (PowerShell 'Set-Content \\srv\share\clon\src\App.cs x') $noMarker $allow
+# Solo cuenta un documento que está en la ruta de red: una URL o una ruta de red en el texto y un .md local, no.
+Assert-Guard 'R4 sin marcador: sed con //cdn sobre un README local' (Bash "sed -i 's|//cdn.old.com/lib|//cdn.new.com/lib|' README.md") $noMarker $allow
 Assert-Guard 'R4 workflow con barras invertidas' (@{ tool_name = 'PowerShell'; tool_input = @{ command = 'Set-Content .github\workflows\deploy.yml x' } }) $factory $block
 Assert-Guard 'R4 borrar todo .github'         (Bash 'rm -rf .github') $factory $block
 Assert-Guard 'R4 git rm de .github'           (Bash 'git rm -r .github/') $factory $block
@@ -617,10 +620,10 @@ Assert-Guard 'R4 git --config-env … checkout de un workflow' (Bash 'git --conf
 Assert-Guard 'R4 git con una opción global desconocida y su valor, checkout de un workflow' (Bash 'git --opcion-futura valor checkout HEAD~3 -- .github/workflows/ci.yml') $factory $block
 Assert-Guard 'R4 git con una opción global desconocida y su valor, log no escribe' (Bash 'git --opcion-futura valor log -- .github/workflows/ci.yml') $factory $allow
 # Un comodín que se expande a una ruta protegida también la nombra.
-Assert-Guard 'R4 rm -rf .github/*'             (Bash 'rm -rf .github/*') $factory $block
-Assert-Guard 'R4 Remove-Item .github\*'        (PowerShell 'Remove-Item .github\* -Recurse -Force') $factory $block
+Assert-Guard 'R4 rm -rf .github/*'             (Bash 'rm -rf .github/*') $factory $block 'comando que escribe en una ruta protegida'
+Assert-Guard 'R4 Remove-Item .github\*'        (PowerShell 'Remove-Item .github\* -Recurse -Force') $factory $block 'comando que escribe en una ruta protegida'
 Assert-Guard 'R4 rm .github/workflow*'         (Bash 'rm .github/workflow*') $factory $block
-Assert-Guard 'R4 rm .github/{workflows,x}'     (Bash 'rm -rf .github/{workflows,x}') $factory $block
+Assert-Guard 'R4 rm .github/{workflows,x}'     (Bash 'rm -rf .github/{workflows,x}') $factory $block 'comando que escribe en una ruta protegida'
 # Separadores repetidos y segmentos . (C:\\repo\\.github\\…, .github//workflows, .github/./workflows).
 Assert-Guard 'R4 cp a .github\\workflows entre comillas dobles' (Bash 'cp /tmp/ci.yml "C:\\repo\\.github\\workflows\\ci.yml"') $factory $block
 Assert-Guard 'R4 Set-Content a .github\\workflows'  (PowerShell "Set-Content '.github\\workflows\\ci.yml' x") $factory $block

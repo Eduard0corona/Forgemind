@@ -499,7 +499,12 @@ try {
         if (-not $reason -and $command -match $WriteIndicator) {
             $targets = @(Get-CommandTargetDirs $command $dir)
             # Con un destino UNC, su configuración no se lee: un argumento con extensión de documento podría ser uno de reglas.
-            if ($targets -contains 'unc:' -and $command -match '(?i)\.(?:md|markdown|txt|rst|adoc|json|ya?ml)(?=$|[\s;&|)''"])') {
+            # Solo cuenta el documento que está en la ruta de red: una URL o una ruta de red en el texto y un .md local, no.
+            $uncDoc = @(foreach ($m in [regex]::Matches($command, '"([^"]+)"|''([^'']+)''|([^\s;&|<>()''"]+)')) {
+                $v = @(@($m.Groups[1].Value, $m.Groups[2].Value, $m.Groups[3].Value) | Where-Object { $_ })[0]
+                if (((Test-UncPath $v) -or $v -match '^~[^\\/\s]' -or $v -match '^[\\/]{3}') -and $v -match '(?i)\.(?:md|markdown|txt|rst|adoc|json|ya?ml)$') { $v }
+            })
+            if ($targets -contains 'unc:' -and $uncDoc.Count -gt 0) {
                 $reason = 'comando que escribe un posible documento de reglas en una ruta de red'
             }
             foreach ($d in @($targets | Where-Object { -not $reason -and $_ -ne 'unc:' -and (Test-FactoryProject $_) })) {
